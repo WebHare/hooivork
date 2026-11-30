@@ -199,6 +199,18 @@ textarea {
   resize: vertical;
 }
 
+/* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
+.message__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.message__send {
+  margin-left: auto;
+}
+
 /* The lists (components/Grid.tsx, on React Aria's Table) */
 
 .list {

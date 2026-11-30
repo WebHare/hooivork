@@ -1,5 +1,5 @@
-/* The settings of a conversation: its name and, for a Claude conversation, its permission mode and model. They can
-   be changed while Claude works: the running Claude Code switches right away (see doc/conversations.md) */
+/* The settings of a conversation: its name. The permission mode and model of a Claude conversation are in the footer
+   below the message box (App.tsx), which uses the pulldowns below */
 
 import { useState } from "react";
 import { models, permissionModes } from "../../shared/conversations.ts";
@@ -9,19 +9,12 @@ import { Dialog, Field } from "./Dialog.tsx";
 export function ConversationDialog({ taskId, conversation, onClose }: { taskId: string; conversation: ConversationRow; onClose: () => void }) {
   const claude = conversation.type === "claude" ? conversation : null;
   //A name that follows Claude's title shows as empty, with that title as placeholder
-  const [name, setName] = useState(claude?.nameFromClaude ? "" : conversation.name);
-  const [permissionMode, setPermissionMode] = useState(claude?.permissionMode ?? "");
-  const [model, setModel] = useState(claude?.model ?? "");
+  const initialName = claude?.nameFromClaude ? "" : conversation.name;
+  const [name, setName] = useState(initialName);
 
   async function save() {
-    //Only send what changed, so an unchanged setting doesn't touch the running Claude Code
-    await api.updateConversation({
-      taskId,
-      convId: conversation.id,
-      ...(name !== (claude?.nameFromClaude ? "" : conversation.name) ? { name } : {}),
-      ...(claude && permissionMode !== claude.permissionMode ? { permissionMode } : {}),
-      ...(claude && model !== claude.model ? { model } : {})
-    });
+    if (name !== initialName)
+      await api.updateConversation({ taskId, convId: conversation.id, name });
   }
 
   return (
@@ -32,35 +25,49 @@ export function ConversationDialog({ taskId, conversation, onClose }: { taskId: 
           : <input type="text" value={name} onChange={e => setName(e.target.value)} required autoFocus />}
       </Field>
       {claude && <div className="hint">Leave the name empty to use Claude's title for the conversation.</div>}
-      {claude && <>
-        <PermissionModeField value={permissionMode} onChange={setPermissionMode} />
-        <ModelField value={model} onChange={setModel} />
-        {claude.canStop && <div className="hint">Claude is working: the new permission mode and model apply right away. Requests that are already waiting for you stay open.</div>}
-      </>}
     </Dialog>
   );
 }
 
-export function PermissionModeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+type SelectProps = { value: string; onChange: (value: string) => void; disabled?: boolean };
+
+/** The permission mode pulldown, "" being Claude Code's default */
+export function PermissionModeSelect({ value, onChange, disabled }: SelectProps) {
   return (
-    <Field label="Permission mode">
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">(default)</option>
-        {permissionModes.map(mode => <option key={mode} value={mode}>{mode}</option>)}
-        {value && !permissionModes.includes(value) && <option value={value}>{value}</option>}
-      </select>
-    </Field>
+    <select value={value} onChange={e => onChange(e.target.value)} disabled={disabled} title="Permission mode" aria-label="Permission mode">
+      <option value="">(default mode)</option>
+      {permissionModes.map(mode => <option key={mode} value={mode}>{mode}</option>)}
+      {value && !permissionModes.includes(value) && <option value={value}>{value}</option>}
+    </select>
   );
 }
 
-export function ModelField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/** The model pulldown, "" being Claude Code's default */
+export function ModelSelect({ value, onChange, disabled }: SelectProps) {
   return (
-    <Field label="Model">
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">(default)</option>
-        {models.map(([model, title]) => <option key={model} value={model}>{title}</option>)}
-        {value && !models.some(([model]) => model === value) && <option value={value}>{value}</option>}
-      </select>
-    </Field>
+    <select value={value} onChange={e => onChange(e.target.value)} disabled={disabled} title="Model" aria-label="Model">
+      <option value="">(default model)</option>
+      {models.map(([model, title]) => <option key={model} value={model}>{title}</option>)}
+      {value && !models.some(([model]) => model === value) && <option value={value}>{value}</option>}
+    </select>
   );
+}
+
+export function PermissionModeField(props: SelectProps) {
+  return <Field label="Permission mode"><PermissionModeSelect {...props} /></Field>;
+}
+
+export function ModelField(props: SelectProps) {
+  return <Field label="Model"><ModelSelect {...props} /></Field>;
+}
+
+/** The defaults for new conversations, as remembered in this browser. A remembered value that can no longer be
+    chosen (eg. a model that was dropped from the list) falls back to Claude Code's default */
+export type NewConversationDefaults = { permissionMode: string; model: string };
+
+export function validDefaults({ permissionMode, model }: NewConversationDefaults): NewConversationDefaults {
+  return {
+    permissionMode: permissionModes.includes(permissionMode) ? permissionMode : "",
+    model: models.some(([known]) => known === model) ? model : ""
+  };
 }

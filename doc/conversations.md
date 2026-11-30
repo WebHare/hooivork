@@ -103,11 +103,26 @@ other folders, as they are when the turn starts (and the primary folder, if the 
 additional directories, with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so Claude reads their `CLAUDE.md`
 files. See "Workspaces" in [ui.md](ui.md).
 
+## Starting a conversation
+
+A conversation starts with **New conversation** (in the toolbar, or the workspace's menu), or by sending a message
+while no conversation is selected. Both use the **defaults for new conversations** for the permission mode and model:
+
+- The defaults are the permission mode and model you last started a conversation with in the New conversation
+  dialog, or chose in the footer pulldowns while no conversation was selected. So the pulldowns keep their last value.
+- They are remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
+  `hooivork.newConversation.model`), not in the backend. Initially both are Claude Code's own default.
+- The New conversation dialog starts with the defaults. Starting the conversation makes the permission mode and model
+  chosen in it the new defaults; cancelling the dialog doesn't change them.
+- Sending a message with no conversation selected starts a new one for the selected task, with that message as its
+  prompt, the defaults, and a name that follows Claude's title.
+- A remembered value that can no longer be chosen (eg. a model that was dropped from the list) counts as Claude Code's default.
+
 ## Changing a conversation
 
-"Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name and, for a
-Claude conversation, its permission mode and model. They are stored in `tasks.yml` (API call
-`updateConversation`). A terminal only has a name.
+"Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name. The
+permission mode and model of a Claude conversation are in the footer below the message box (see "Permission mode
+and model" below). They are all stored in `tasks.yml` (API call `updateConversation`). A terminal only has a name.
 
 The name of a Claude conversation follows Claude's title for it, unless you gave it a name:
 
@@ -127,22 +142,35 @@ The name of a Claude conversation follows Claude's title for it, unless you gave
 - Conversations from before this feature have no `nameSetByUser`, so they follow Claude's title from their next
   turn on.
 
+### Permission mode and model
+
+Below the message box are two pulldowns, the permission mode and the model, next to Send:
+
+- With a Claude conversation selected, they show its permission mode and model as they are in effect, and choosing
+  another one changes the conversation right away (only the setting you changed is sent). If the change is refused,
+  the error is shown and the pulldown keeps showing the setting in effect.
+- With no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
+  new conversations"). See "Starting a conversation" above.
+- A terminal has no message box, so no pulldowns either.
+
+Changing them for a conversation:
+
 - They can be changed at any time, also while Claude works. When a Claude Code process runs for the conversation
   (a turn, or kept for background tasks), it switches right away, through the SDK's `setPermissionMode()` and
   `setModel()` (`ConversationRunner.applySettings`). Otherwise the next turn starts Claude Code with them.
 - Claude Code tells which permission mode is in effect after the switch, which isn't always the one asked for:
-  Hooivork stores that one. If Claude Code refuses the mode, the change fails and nothing is stored (also not the
-  other changes made in the dialog).
+  Hooivork stores that one. If Claude Code refuses the mode, the change fails and nothing is stored (the
+  pulldown keeps showing the mode in effect).
 - When Claude Code changes its permission mode by itself (eg. when leaving plan mode), it reports that with a
-  `system/status` message, and Hooivork stores that mode too. So the settings always show the mode in effect.
+  `system/status` message, and Hooivork stores that mode too. So the pulldown always shows the mode in effect.
 - A running Claude Code can only switch to `bypassPermissions` if it was started in that mode: the SDK requires
   `allowDangerouslySkipPermissions` at the start, and Hooivork only sets that for a conversation that starts in
   bypass mode. Otherwise the change is refused, with the advice to wait until Claude Code has finished (or stop
   it): the next turn then starts in bypass mode.
 - Requests that are already waiting for you stay open when the mode changes, also when the new mode would have
   allowed them: Claude Code doesn't decide again on a request it already asked.
-- The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default)"
-  for Claude Code's own default. The API also takes a full model id.
+- The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default mode)"
+  and "(default model)" for Claude Code's own default. The API also takes a full model id.
 
 ## Suggested next prompt
 
@@ -318,9 +346,6 @@ your input, Has a question or Unread), eg. "(2) Hooivork".
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
 see [settings.md](settings.md).
-
-Sending a message while no conversation is selected starts a new one for the selected task, with that message as
-its prompt, the default permission mode and model, and a name that follows Claude's title.
 
 ## Limitations
 

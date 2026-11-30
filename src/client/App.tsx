@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { api, type ConversationRow, type TaskDetails, type TaskRow } from "./api.ts";
 import { ChatPane } from "./components/ChatPane.tsx";
-import { ConversationDialog } from "./components/ConversationDialog.tsx";
+import { ConversationDialog, ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./components/ConversationDialog.tsx";
 import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { NewConversationDialog } from "./components/NewConversationDialog.tsx";
@@ -70,6 +70,15 @@ export function App() {
   const [suggestion, setSuggestion] = useState("");
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
+  /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
+      the footer below the message box while no conversation was selected */
+  const [storedPermissionMode, setStoredPermissionMode] = useStoredState("newConversation.permissionMode", "");
+  const [storedModel, setStoredModel] = useStoredState("newConversation.model", "");
+  const newConversationDefaults = validDefaults({ permissionMode: storedPermissionMode, model: storedModel });
+  const setNewConversationDefaults = ({ permissionMode, model }: NewConversationDefaults) => {
+    setStoredPermissionMode(permissionMode);
+    setStoredModel(model);
+  };
   /** Increased to fetch the lists again */
   const [refresh, setRefresh] = useState(0);
 
@@ -239,11 +248,22 @@ export function App() {
     if (conversation)
       await api.sendMessage({ taskId, convId: conversation.id, text: message });
     else
-      setConvId(await api.startConversation({ taskId, prompt: message }));
+      setConvId(await api.startConversation({ taskId, prompt: message, ...newConversationDefaults }));
     setMessage("");
   });
 
   const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true);
+
+  /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
+     right away, or without a selected conversation the defaults for new conversations */
+  const claudeConversation = conversation?.type === "claude" ? conversation : null;
+  const footerSettings = claudeConversation ?? newConversationDefaults;
+  const changeFooterSetting = (change: Partial<NewConversationDefaults>) => {
+    if (claudeConversation)
+      void run(() => api.updateConversation({ taskId: claudeConversation.taskId, convId: claudeConversation.id, ...change }));
+    else
+      setNewConversationDefaults({ ...newConversationDefaults, ...change });
+  };
   const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
 
   const taskColumns = useMemo((): GridColumn<TaskRow>[] => [
@@ -367,8 +387,11 @@ export function App() {
                     void sendMessage();
                 }
               }} />
-            <div className="buttons buttons--right">
-              <button className="primary" disabled={!canSend || !message.trim()} onClick={() => void sendMessage()}>Send</button>
+            <div className="message__footer">
+              <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
+              <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
+              {!conversation && <span className="hint">for new conversations</span>}
+              <button className="primary message__send" disabled={!canSend || !message.trim()} onClick={() => void sendMessage()}>Send</button>
             </div>
           </div>
         </>}
@@ -403,7 +426,11 @@ export function App() {
           selectTask(targetTaskId);
           setConvId(conversation.id);
         }} />}
-      {dialog === "conversation" && taskDetails && <NewConversationDialog task={taskDetails} onClose={() => setDialog("")} onStarted={setConvId} />}
+      {dialog === "conversation" && taskDetails && <NewConversationDialog task={taskDetails} defaults={newConversationDefaults} onClose={() => setDialog("")}
+        onStarted={(newConvId, used) => {
+          setNewConversationDefaults(used);
+          setConvId(newConvId);
+        }} />}
     </div>
   );
 }
