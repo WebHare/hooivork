@@ -6,6 +6,31 @@ The window has three columns: the workspaces, the conversations of the selected 
 list below them, and the selected conversation (a chat log or a terminal). The borders between the parts can be
 dragged; their sizes are remembered in the browser.
 
+Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
+right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
+conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
+conversation" in [conversations.md](conversations.md).
+
+### Images in the message box
+
+You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`, also used
+for the prompt in the New conversation dialog) takes them in two ways:
+
+- **Pasting** (Cmd+V) an image, eg. a screenshot copied to the clipboard. Pasting text still pastes the text.
+- **Dropping** image files onto it. While files are dragged over it, the box is outlined.
+
+The images are listed below the text, each with a small thumbnail and its name: the file's name, or "Screenshot 1.png",
+"Screenshot 2.png", ... for a pasted image that has no name of its own (the browser calls those `image.png`).
+
+- Clicking an image's name shows the image, large, in a popover over everything else. Clicking another one shows
+  that one instead. Clicking the image or outside it, or Escape, closes it.
+- The **×** after the name removes the image.
+- Only what Claude accepts can be added: PNG, JPEG, GIF and WebP images of at most 5 MB, at most 10 per message.
+  Other files are refused with a message below the box (click it to hide it), the rest are still added.
+- A message may be only images, without text: Send is enabled as soon as there is text or an image.
+- The images belong to the message being written, like its text: switching to another conversation keeps them, and
+  sending clears them.
+
 The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
 names of the workspaces then appears above the conversations, with a » button that shows the column again.
 Choosing a workspace in the pulldown selects it just like clicking it in the list: the conversations and todo list
@@ -19,8 +44,9 @@ browser.
 ## Lists
 
 All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`
-(`react-aria-components`) by `src/client/components/Grid.tsx`. It also supports drag and drop, which we may use later
-(eg. to move a conversation to another workspace).
+(`react-aria-components`) by `src/client/components/Grid.tsx`. A list can let its rows be dragged and accept drops
+on its rows (React Aria's `useDragAndDrop`); the conversation list and the workspace list use that to move a
+conversation, see "Moving a conversation" below.
 
 - **One selected row.** Clicking a row selects it, and so does moving to it with the keyboard. The selection stays on
   the same workspace or conversation when the list is sorted again (eg. because a workspace was updated).
@@ -53,7 +79,8 @@ when it started, until its next message.
 The workspace's menu: New conversation…, New terminal, Properties…, Delete…
 
 The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
-[conversations.md](conversations.md)), Settings…, Remove from task…
+[conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
+Settings…, Move to workspace…, Remove from workspace…
 
 The todo item's menu: Edit, Mark as done/not done, Delete…
 
@@ -99,8 +126,53 @@ left out; only a primary folder that can't be resolved stops a conversation or t
 Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
 a `tasks.yml` gives every task a copy of its workspace's folders, see [storage.md](storage.md).
 
+### Moving a conversation
+
+A Claude conversation or a terminal can move to another workspace, eg. when it was started in the wrong one or the
+work split off.
+
+- **Dragging** a row of the conversation list onto a row of the workspace list moves it to that workspace. The row
+  it would land on is outlined; dropping between rows, or on its own workspace, does nothing. It works from the
+  All workspaces list too, but needs the workspaces column: with it collapsed, use the menu.
+- **Move to workspace…** in the conversation's menu asks for the workspace in a dialog, so it also works with the
+  keyboard and with the workspaces column collapsed. It is greyed out when there is no other workspace.
+- Afterwards the workspace it went to is selected, with the moved conversation selected in it.
+- **Not while it runs.** A Claude conversation can't move while a turn runs or Claude Code is kept for its
+  background tasks, a terminal can't while its shell runs: those work for the workspace they started in (Claude's
+  todo tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
+  the API refuses with "stop it first". Stop it first, or wait until it's done.
+- What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
+  question it has), and its log or the terminal's folder (`tasks/<task id>/...`, see [storage.md](storage.md)). The
+  log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
+  an update ("Last update").
+- It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
+  its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
+  on the new workspace's todo list. A terminal's next shell starts in its last working directory, as before.
+
 The dialog is `src/client/components/TaskDialog.tsx`; the API calls are `addTask`, `updateTask`, `getTask` and
 `resolveFolders` in `src/server/api.ts`.
+
+### Archiving conversations and terminals
+
+Archiving puts away a conversation or terminal you're done with, without removing it: it disappears from the list,
+but its chat or terminal log stays, and you can get it back.
+
+- **Archive** in the conversation's menu archives it. Only a Claude conversation that is Done or Dismissed can be
+  archived, and only a terminal whose shell has ended. For others the item is greyed out, and the API refuses.
+- **Claude** can archive its own conversation with its `archive_this_conversation` tool, but only when you
+  explicitly ask it to, and only once the turn ends well (see "Archiving" in [conversations.md](conversations.md)).
+- **Hidden.** Archived conversations and terminals are left out of the conversation list, unless **Show archived
+  conversations** in the footer of the list is ticked (its label tells how many there are). Ticked, they are listed
+  greyed out, with the status Archived. The choice is remembered in the browser, for all workspaces, and applies to
+  the All workspaces list too. Archiving the selected one while archived ones are hidden clears the selection.
+- **Read-only.** An archived conversation shows its chat, but instead of the message box there is a line saying
+  it is archived, with an Unarchive button. Nothing can be sent to it, its name, permission mode and model can't
+  change (the settings dialog shows them read-only), and Stop, Dismiss and Open in Terminal are greyed out. An
+  archived terminal shows its log, but its shell can't be resumed: no Resume button, and Enter does nothing. The
+  backend refuses all of these too, with "unarchive it first". It can still be moved to another workspace or removed.
+- **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done, Dismissed or Shell ended,
+  as it was.
+- It no longer counts for the workspace's status, and archiving marks it read.
 
 ## Workspace todo lists
 

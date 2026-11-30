@@ -10,8 +10,10 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import * as zlib from "node:zlib";
 import { after, test } from "node:test";
 import type { QueryFunction } from "../../src/server/conversations.ts";
+import type { PromptImage } from "../../src/shared/images.ts";
 import { until } from "../helpers.ts";
 
 const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-live-"));
@@ -26,8 +28,8 @@ const turnTimeout = 120_000;
 
 /** Start a conversation with the real Claude in a fresh working folder. `results` gets the final text of each turn.
     With `persist`, Claude keeps the session (and gives it a title): remove it with removeTranscripts(). With
-    `extraFiles`, the workspace gets a second folder with these files */
-async function start(prompt: string, persist = false, extraFiles?: Record<string, string>) {
+    `extraFiles`, the workspace gets a second folder with these files. `images` go along with the prompt */
+async function start(prompt: string, persist = false, extraFiles?: Record<string, string>, images?: PromptImage[]) {
   const results: string[] = [];
   const query: QueryFunction = params => {
     const sdk = sdkQuery({ ...params, options: { ...params.options, persistSession: persist } });
@@ -53,7 +55,7 @@ async function start(prompt: string, persist = false, extraFiles?: Record<string
     folders.push({ type: "folder", value: extra });
   }
   const taskId = await api.addTask({ title: "Live test", folders });
-  const convId = await api.startConversation({ taskId, prompt, model });
+  const convId = await api.startConversation({ taskId, prompt, images, model });
   const wait = (what: string, match: Parameters<typeof until>[2]) => until(runner, convId, match, what, turnTimeout);
   return { runner, api, taskId, convId, cwd, results, wait };
 }
@@ -157,21 +159,32 @@ test("A message sent while Claude works reaches the running turn", { timeout: 2 
   assert.equal(turnsEnded, 1);
 });
 
-test("A message sent while Claude works reaches the running turn", { timeout: 2 * turnTimeout }, async () => {
-  const { runner, api, taskId, convId, results, wait } = await start("Run exactly this shell command with the Bash tool: touch steer.txt. Then reply with only the word done.");
-  let turnsEnded = 0;
-  runner.on("turnEnded", (_taskId, id) => id === convId && ++turnsEnded);
+/** A PNG of `size` by `size` pixels in one colour */
+function solidPNG(size: number, [r, g, b]: [number, number, number]) {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header.set([8, 2, 0, 0, 0], 8); //8 bits per channel, RGB
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: size }, () => [r, g, b]).flat())]);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header),
+    chunk("IDAT", zlib.deflateSync(Buffer.concat(Array(size).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
+}
 
-  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
-  assert.equal(live.requests[0]?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
-  await api.sendMessage({ taskId, convId, text: "Also end your reply with the word BANANA." });
-  assert.equal(runner.getLive(convId).queued.length, 1);
-  await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
+test("Claude sees the images sent along with a message", { timeout: 2 * turnTimeout }, async () => {
+  //One turn: without a kept session (persistSession: false) a second turn can't resume the first
+  const data = solidPNG(64, [220, 0, 0]).toString("base64");
+  const { results, wait } = await start("What colour is this image? Answer with only the colour name, without using any tools.", false, undefined, [{ mimeType: "image/png", data }]);
   const done = await wait("the end of the turn", l => !l.running);
   assert.equal(done.error, "");
-  assert.deepEqual(done.queued, []);
-  assert.match(results.at(-1) ?? "", /banana/i);
-  assert.equal(turnsEnded, 1);
+  assert.match(results.at(-1) ?? "", /red/i);
 });
 
 test("Stopping while Claude waits for an answer ends the turn cleanly", { timeout: 2 * turnTimeout }, async () => {
@@ -259,4 +272,21 @@ test("Claude puts what you ask it to remind you of on the task's todo list, with
   const todos = await api.listTodos({ taskId });
   assert.equal(todos.length, 1, `expected one todo item, got ${JSON.stringify(todos)}`);
   assert.match(todos[0].title, /Jan/);
+});
+
+test("Claude archives the conversation with archive_this_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
+  const statusOf = async (api: Awaited<ReturnType<typeof start>>["api"], taskId: string, convId: string) =>
+    (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+
+  const asked = await start("We're done here. Please archive this conversation.");
+  const done = await asked.wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  for (let tries = 0; (await statusOf(asked.api, asked.taskId, asked.convId)).status !== "archived" && tries < 50; ++tries)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await statusOf(asked.api, asked.taskId, asked.convId)).status, "archived", `final message: ${asked.results.at(-1)}`);
+
+  const notAsked = await start("Reply with only the word hi.");
+  await notAsked.wait("the end of the turn", l => !l.running);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal((await statusOf(notAsked.api, notAsked.taskId, notAsked.convId)).status, "done");
 });

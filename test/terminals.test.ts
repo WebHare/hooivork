@@ -3,7 +3,7 @@
    and working folder. The shells load your own bash startup files, as they do in the app */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -163,4 +163,41 @@ test("A terminal tells when a program wants attention, a command ends and the sh
   } finally {
     terminals.off("attention", listener);
   }
+});
+
+test("A terminal moves to another workspace with its folder, only while its shell doesn't run", { timeout: 30_000 }, async () => {
+  const { getTerminalDir } = await import("../src/server/config.ts");
+  const { api, taskId, convId, row, expect } = await setup();
+  await expect("shell");
+  const target = await api.addTask({ title: "Other shells", folders: [{ type: "folder", value: home }] });
+  assert.equal((await row()).canMove, false);
+  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /stop it first/);
+
+  await api.stopConversation({ taskId, convId });
+  await expect("ended");
+  assert.equal((await row()).canMove, true);
+  await api.moveConversation({ taskId, convId, targetTaskId: target });
+  assert.equal(existsSync(getTerminalDir(taskId, convId)), false);
+  assert.equal(existsSync(path.join(getTerminalDir(target, convId), "output.log")), true);
+  const moved = (await api.listConversations({ taskId: target })).find(c => c.id === convId);
+  assert.equal(moved?.type, "terminal");
+  assert.equal(moved?.status, "ended");
+});
+
+test("Only a terminal whose shell has ended can be archived", { timeout: 30_000 }, async () => {
+  const { api, taskId, convId, row, task, expect } = await setup();
+  await expect("shell", "Ready");
+  assert.equal((await row()).canArchive, false);
+  await assert.rejects(api.archiveConversation({ taskId, convId }), /Only a terminal whose shell has ended/);
+
+  await api.stopConversation({ taskId, convId });
+  await expect("ended");
+  assert.equal((await row()).canArchive, true);
+  await api.archiveConversation({ taskId, convId });
+  assert.equal((await row()).status, "archived");
+  assert.equal((await task()).status, "", "an archived terminal doesn't count for the task");
+  await assert.rejects(api.updateConversation({ taskId, convId, name: "Renamed" }), /This terminal is archived/);
+
+  await api.unarchiveConversation({ taskId, convId });
+  await expect("ended", "Shell ended");
 });

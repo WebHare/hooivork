@@ -8,9 +8,10 @@ import type { Attention } from "./attention.ts";
 import { renderMarkdown } from "./chatmodel.ts";
 import type { Services } from "./api.ts";
 import { settingsEvents, type Settings } from "./settings.ts";
-import { readState, stateEvents } from "./state.ts";
+import { getConversation, readState, stateEvents } from "./state.ts";
 import type { TerminalRef } from "./terminals.ts";
 import type { Viewers } from "./unread.ts";
+import type { UsageReport } from "../shared/usage.ts";
 
 /** Streaming text arrives per token: don't render and send it more often than this */
 const liveInterval = 100;
@@ -81,7 +82,7 @@ class Client {
       case "term.open": {
         const attachment = this.attachment;
         if (attachment) {
-          this.services.terminals.open(attachment.ref, { cols: msg.cols, rows: msg.rows }).catch((e: Error) => {
+          this.openTerminal(attachment, Number(msg.cols), Number(msg.rows)).catch((e: Error) => {
             this.send({ type: "term.error", attachId: attachment.attachId, message: e.message });
           });
         }
@@ -96,6 +97,14 @@ class Client {
           this.services.terminals.resize(this.attachment.ref, Number(msg.cols), Number(msg.rows));
         break;
     }
+  }
+
+  /** Start (resume) the shell of the attached terminal. Not when it is archived: that is read-only */
+  private async openTerminal(attachment: Attachment, cols: number, rows: number) {
+    const conv = getConversation(await readState(), attachment.ref.taskId, attachment.ref.convId);
+    if (conv.archived)
+      throw new Error("This terminal is archived: unarchive it to resume it");
+    await this.services.terminals.open(attachment.ref, { cols, rows });
   }
 
   private detach() {
@@ -153,7 +162,7 @@ class Client {
       partialHtml: live.partial ? renderMarkdown(live.partial) : "",
       activity: live.activity,
       error: live.error,
-      queued: live.queued.map(message => message.text),
+      queued: live.queued.map(message => ({ text: message.text, images: message.images })),
       requests: live.requests,
       transcriptVersion: live.transcriptVersion,
       suggestion: live.running ? "" : live.suggestion
@@ -183,6 +192,10 @@ export class PushServer extends EventEmitter implements Viewers {
     settingsEvents.on("changed", (settings: Settings) => {
       for (const client of this.clients)
         client.send({ type: "settings", settings });
+    });
+    services.usage?.on("changed", (usage: UsageReport) => {
+      for (const client of this.clients)
+        client.send({ type: "usage", usage });
     });
   }
 

@@ -53,6 +53,10 @@ export interface Conversation {
   /** You dismissed what the conversation wanted from you (a question, a request, or a turn to resume). Cleared
       when the next turn starts */
   dismissed?: boolean;
+  /** When you (or Claude, asked by you) archived the conversation or terminal (ISO date). It is then read-only and
+      hidden from the list unless archived ones are shown. Only a Claude conversation that is Done or Dismissed, or a
+      terminal whose shell has ended, can be archived */
+  archived?: string;
 }
 
 export type TurnState = "working" | "input" | "error";
@@ -235,7 +239,7 @@ export function setUnread(convId: string, unread: boolean): Promise<void> {
       return;
     await updateState(state => {
       const conv = findConversation(state, convId);
-      if (conv && unread)
+      if (conv && unread && !conv.archived) //an archived conversation is done with: nothing to read
         conv.unread = true;
       else if (conv)
         delete conv.unread;

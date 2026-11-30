@@ -5,6 +5,7 @@
 import { getSessionInfo, query as sdkQuery, type CanUseTool, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import type { PromptImage } from "../shared/images.ts";
 import { getClaudeEnv } from "./claude.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
@@ -43,6 +44,8 @@ export interface LiveState {
 export interface QueuedMessage {
   id: string;
   text: string;
+  /** How many images were sent along with it (only the number: the live state is pushed to the browser often) */
+  images: number;
 }
 
 export interface StartTurnOptions {
@@ -53,7 +56,10 @@ export interface StartTurnOptions {
   cwd: string;
   /** The other folders of the task's workspace, which Claude may also work in (`--add-dir`) */
   additionalDirectories?: string[];
+  /** The text of the message. May be empty if it has images */
   prompt: string;
+  /** Images sent along with the message, checked by checkPromptImages() */
+  images?: PromptImage[];
   model: string;
   permissionMode: string;
 }
@@ -97,6 +103,18 @@ export interface RunnerOptions {
   /** Gets Claude Code's title of a session, which a conversation's name follows. null: don't. Defaults to the SDK's,
       but to null when a fake `query` is given */
   sessionTitle?: TitleFunction | null;
+  /** While a turn runs and Claude Code has no title for the session yet: how often to look for one */
+  titlePollMs?: number;
+}
+
+/** The content of a message for Claude: just the text, or with images the images followed by the text (if any) */
+export function getMessageContent(text: string, images: PromptImage[]): SDKUserMessage["message"]["content"] {
+  if (!images.length)
+    return text;
+  return [
+    ...images.map(image => ({ type: "image" as const, source: { type: "base64" as const, media_type: image.mimeType as "image/png", data: image.data } })),
+    ...text.trim() ? [{ type: "text" as const, text }] : []
+  ];
 }
 
 /** The messages for Claude Code, as the stream that query() reads its prompt from. Claude Code runs until it ends */
@@ -106,8 +124,8 @@ class MessageQueue implements AsyncIterable<SDKUserMessage> {
   closed = false;
 
   /** `uuid` lets Claude Code tell when it takes the message in (command_lifecycle) and which turn answered it */
-  push(text: string, uuid: string) {
-    this.messages.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, uuid } as SDKUserMessage);
+  push(text: string, images: PromptImage[], uuid: string) {
+    this.messages.push({ type: "user", message: { role: "user", content: getMessageContent(text, images) }, parent_tool_use_id: null, uuid } as SDKUserMessage);
     this.wake?.();
   }
 
@@ -181,6 +199,11 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   stopped: boolean;
   /** Claude's final message of the turn, from a successful result */
   finalText: string;
+  /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
+  titleTimer?: ReturnType<typeof setTimeout>;
+  /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
+      requestArchive */
+  archiveAfterTurn?: boolean;
 }
 
 /** Emits "live" (convId) on every change of a conversation's live state, "status" when a turn starts or ends or
@@ -197,6 +220,7 @@ export class ConversationRunner extends EventEmitter {
   private continueGraceMs: number;
   private classify: Classifier | null;
   private sessionTitle: TitleFunction | null;
+  private titlePollMs: number;
   /** Stores the turn states and dismissals one at a time, see storeTurnState */
   private turnStateQueue: Promise<unknown> = Promise.resolve();
 
@@ -207,6 +231,7 @@ export class ConversationRunner extends EventEmitter {
     this.continueGraceMs = options.continueGraceMs ?? 60_000;
     this.classify = options.classify !== undefined ? options.classify : options.query ? null : createClassifier(sdkQuery);
     this.sessionTitle = options.sessionTitle !== undefined ? options.sessionTitle : options.query ? null : getSessionTitle;
+    this.titlePollMs = options.titlePollMs ?? 2000;
   }
 
   close() {
@@ -228,6 +253,67 @@ export class ConversationRunner extends EventEmitter {
       the turn was cut off by a restart */
   hasRun(convId: string) {
     return this.conversations.has(convId);
+  }
+
+  /** Whether Claude Code runs for the conversation: a turn, or a process kept for background tasks or still exiting.
+      It works for the task it was started for (its todo tools, the log after the turn), so the conversation can't
+      move to another task meanwhile */
+  isActive(convId: string) {
+    return Boolean(this.conversations.get(convId)?.running || this.processes.has(convId));
+  }
+
+  /** The conversation moved to another task (only while it isn't active) */
+  moveToTask(convId: string, taskId: string) {
+    const live = this.conversations.get(convId);
+    if (live)
+      live.taskId = taskId;
+  }
+
+  /** Claude's archive_this_conversation tool: archive the conversation once the running turn ends. Claude calls it
+      in the middle of its turn, so it can't be archived right away. Refuses (returns why) while Claude still waits
+      for the user (an open question or permission request), background tasks run, or the user sent another message
+      that the turn hasn't answered yet. Otherwise returns "", and the conversation is archived when the turn ends,
+      unless it ends with an error, is stopped, a background task runs by then, or Claude's final message turns out
+      to ask the user something (see endTurn) */
+  requestArchive(convId: string): string {
+    const live = this.conversations.get(convId);
+    if (!live?.running)
+      return "No turn of this conversation is running.";
+    if (live.requests.length)
+      return "Not archived: a question or permission request is still waiting for the user.";
+    const background = this.processes.get(convId)?.backgroundTasks ?? [];
+    if (background.length)
+      return `Not archived: background tasks are still running (${background.join("; ")}). Archive only once they have finished.`;
+    if (live.queued.length)
+      return "Not archived: the user sent another message that you haven't answered yet.";
+    live.archiveAfterTurn = true;
+    return "";
+  }
+
+  /** Archive the conversation after its turn, if Claude asked for it and the turn ended well. Returns whether it did */
+  private async archiveAfterTurn(live: LiveConversation, proc: ClaudeProcess | undefined): Promise<boolean> {
+    if (!live.archiveAfterTurn || live.running || live.stopped || live.error || this.conversations.get(live.convId) !== live)
+      return false;
+    if (proc && !proc.input.closed && proc.backgroundTasks.length)
+      return false;
+    const run = this.turnStateQueue.then(() => updateState(state => {
+      const conv = findConversation(state, live.convId);
+      if (!conv || conv.turnState || conv.question)
+        return false;
+      conv.archived = new Date().toISOString();
+      delete conv.unread;
+      return true;
+    }));
+    this.turnStateQueue = run.catch(() => { });
+    try {
+      const archived = await run;
+      if (archived)
+        this.emit("status");
+      return archived;
+    } catch (e) {
+      console.error(`Cannot archive the conversation: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   /** Store what the conversation's turn is doing now (`turnState`), so a restart can tell a turn was cut off.
@@ -284,7 +370,7 @@ export class ConversationRunner extends EventEmitter {
   startTurn(options: StartTurnOptions) {
     const existing = this.conversations.get(options.convId);
     if (existing?.running) {
-      this.queueMessage(existing, options.prompt);
+      this.queueMessage(existing, options.prompt, options.images ?? []);
       return;
     }
 
@@ -318,21 +404,22 @@ export class ConversationRunner extends EventEmitter {
     this.conversations.set(options.convId, live);
     const uuid = randomUUID();
     proc.unanswered.add(uuid);
-    proc.input.push(options.prompt, uuid);
+    proc.input.push(options.prompt, options.images ?? [], uuid);
     this.emit("live", live.convId);
     this.emit("status");
     this.storeTurnState(live.convId, true);
     void this.setQuestion(live, null); //the user answers it with this turn, or moved on
+    this.pollTitle(live);
   }
 
-  private queueMessage(live: LiveConversation, text: string) {
+  private queueMessage(live: LiveConversation, text: string, images: PromptImage[]) {
     const proc = this.processes.get(live.convId);
     if (live.stopped || !proc || proc.input.closed || proc.abort !== live.abort)
       throw new Error("Claude is stopping, try again when it has stopped");
     const id = randomUUID();
     proc.unanswered.add(id);
-    proc.input.push(text, id);
-    this.changed(live, { queued: [...live.queued, { id, text }] });
+    proc.input.push(text, images, id);
+    this.changed(live, { queued: [...live.queued, { id, text, images: images.length }] });
   }
 
   /** Stop the running turn. Without one, a Claude Code process that is only kept for its background tasks is
@@ -489,7 +576,7 @@ export class ConversationRunner extends EventEmitter {
           canUseTool: this.canUseTool(proc),
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, archive: () => this.requestArchive(proc.convId) }) },
           ...(model ? { model } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})
@@ -640,15 +727,16 @@ export class ConversationRunner extends EventEmitter {
     this.emit("status");
     this.storeTurnState(live.convId);
     this.emit("turnEnded", live.taskId, live.convId);
+    clearTimeout(live.titleTimer);
     void this.followTitle(live.convId);
     if (live.stopped || (aborted && !live.error)) {
       //the user stopped it, or it was removed or Hooivork is stopping: nothing to tell
     } else if (live.error) {
       this.attention(live, "error", `Error: ${live.error}`);
     } else if (this.classify && live.finalText) {
-      void this.classifyTurn(live, this.classify);
+      void this.classifyTurn(live, this.classify, proc);
     } else {
-      this.attentionDone(live);
+      void this.archiveAfterTurn(live, proc).then(archived => archived || this.attentionDone(live));
     }
     this.closeWhenDone(proc, 0);
   }
@@ -690,7 +778,7 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Find out whether Claude's final message waits for the user, and store what it wants */
-  private async classifyTurn(live: LiveConversation, classify: Classifier) {
+  private async classifyTurn(live: LiveConversation, classify: Classifier, proc: ClaudeProcess) {
     let question = "";
     try {
       const outcome = await classify(live.finalText);
@@ -705,7 +793,7 @@ export class ConversationRunner extends EventEmitter {
       return; //the next turn started: this one's outcome is old news
     if (question)
       this.attention(live, "question", `Has a question: ${question}`);
-    else
+    else if (!await this.archiveAfterTurn(live, proc)) //you asked to archive it: nothing to tell
       this.attentionDone(live);
   }
 
@@ -774,25 +862,48 @@ export class ConversationRunner extends EventEmitter {
   /** Name the conversation after Claude Code's title of its session, unless you gave it a name. Returns whether the
       name changed */
   async followTitle(convId: string): Promise<boolean> {
+    return await this.applyTitle(convId) === "changed";
+  }
+
+  /** followTitle, telling whether there is nothing to follow (yet): "none" while Claude Code has no title for the
+      session (or Hooivork doesn't know the session yet), "done" when there is one (or the name doesn't follow it) */
+  private async applyTitle(convId: string): Promise<"none" | "done" | "changed"> {
     try {
       const conv = findConversation(await readState(), convId);
-      if (!this.sessionTitle || !conv || conv.type === "terminal" || conv.nameSetByUser || !conv.sessionId)
-        return false;
+      if (!this.sessionTitle || !conv || conv.type === "terminal" || conv.nameSetByUser)
+        return "done";
+      if (!conv.sessionId)
+        return "none";
       const title = (await this.sessionTitle(conv.sessionId, conv.cwd))?.replace(/\s+/g, " ").trim();
       if (!title)
-        return false;
+        return "none";
       const name = title.length > maxTitleLength ? `${title.slice(0, maxTitleLength - 1).trimEnd()}…` : title;
       return await updateState(state => {
         const found = findConversation(state, convId);
         if (!found || found.nameSetByUser || found.name === name)
-          return false;
+          return "done";
         found.name = name;
-        return true;
+        return "changed";
       });
     } catch (e) {
       console.error(`Cannot get Claude's title of the conversation: ${(e as Error).message}`);
-      return false;
+      return "done";
     }
+  }
+
+  /** Claude Code writes its title for a session a few seconds into the first turn, not at its end: look for it
+      while the turn runs, until there is one. endTurn looks once more, for a title Claude Code changed */
+  private pollTitle(live: LiveConversation) {
+    if (!this.sessionTitle)
+      return;
+    live.titleTimer = setTimeout(async () => {
+      if (this.conversations.get(live.convId) !== live || !live.running)
+        return;
+      const result = await this.applyTitle(live.convId);
+      if (result === "none" && this.conversations.get(live.convId) === live && live.running)
+        this.pollTitle(live);
+    }, this.titlePollMs);
+    live.titleTimer.unref();
   }
 
   /** Store the permission mode Claude Code switched to by itself */

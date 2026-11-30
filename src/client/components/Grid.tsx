@@ -5,10 +5,11 @@
    - sorting by clicking a column header, remembered per list
    - the selection is dimmed while the list doesn't have the focus (in app.css)
    - a context menu: right click, the context menu key or Shift+F10
-   - double click or Enter opens the row; in a list with a cell you can edit, Enter, F2 or a click edits it */
+   - double click or Enter opens the row; in a list with a cell you can edit, Enter, F2 or a click edits it
+   - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`) */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
+import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, useDragAndDrop, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
 import { readStoredJSON, storeJSON } from "../storedstate.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 
@@ -65,6 +66,12 @@ interface GridProps<R> {
   /** Shown when there are no rows */
   empty?: ReactNode;
   rowClass?: (row: R) => string | undefined;
+  /** Rows can be dragged out of the list. `items` gives what a row carries, by drag type: a row that gives no type a
+      drop target accepts can still be dragged, but not dropped there */
+  drag?: { items: (row: R) => Record<string, string> };
+  /** Something of drag type `type` can be dropped on a row (not between rows), unless `canDrop` refuses the row.
+      `onDrop` gets the row and what was dropped (the text of that type) */
+  drop?: { type: string; canDrop?: (row: R) => boolean; onDrop: (row: R, data: string) => void };
 }
 
 function readLayout(id: string): StoredLayout {
@@ -80,7 +87,7 @@ function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
-export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, onKeyDown, empty, rowClass }: GridProps<R>) {
+export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, onKeyDown, empty, rowClass, drag, drop }: GridProps<R>) {
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => readLayout(id));
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
@@ -153,6 +160,26 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
 
   const editColumn = columns.find(c => c.edit);
 
+  const findRow = (key: Key) => sortedRows.find(r => rowKey(r) === String(key));
+  const { dragAndDropHooks } = useDragAndDrop<{ id: string; row: R }>({
+    ...drag ? { getItems: (_keys, items) => items.map(item => drag.items(item.row)) } : {},
+    ...drop ? {
+      acceptedDragTypes: [drop.type],
+      getDropOperation: target => {
+        if (target.type !== "item" || target.dropPosition !== "on")
+          return "cancel";
+        const row = findRow(target.key);
+        return row && (drop.canDrop?.(row) ?? true) ? "move" : "cancel";
+      },
+      onItemDrop: async event => {
+        const row = findRow(event.target.key);
+        const item = event.items.find(i => i.kind === "text" && i.types.has(drop.type));
+        if (row && item?.kind === "text")
+          drop.onDrop(row, await item.getText(drop.type));
+      }
+    } : {}
+  });
+
   /* Keys for the selected row. React Aria's rows don't take key handlers, so we catch them on the way to the row,
      before the table handles them */
   function onKeyDownCapture(event: KeyboardEvent) {
@@ -182,6 +209,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
     <div className="grid" onKeyDownCapture={onKeyDownCapture}>
       <ResizableTableContainer ref={container} className="grid__scroll" onResize={setWidths} onResizeEnd={saveWidths}>
         <Table aria-label={id} selectionMode="single" selectionBehavior="replace" disallowEmptySelection
+          dragAndDropHooks={drag || drop ? dragAndDropHooks : undefined}
           selectedKeys={selectedRow ? [selected] : []}
           onSelectionChange={keys => {
             const key = keys === "all" ? undefined : [...keys][0];

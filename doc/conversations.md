@@ -31,9 +31,10 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too).
+  - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
-  `canUseTool` allows all three without asking: `show_image` only reads a file, like `Read`, and the todo tools only
-  change the task's todo list, which you see and can change right away. They aren't in the SDK's `allowedTools`, as
+  `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
+  change the task's todo list, which you see and can change right away, and archiving can be undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
@@ -72,6 +73,25 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
   Text you sent is then not in the chat anymore: send it again.
 - While the turn is being stopped, sending is refused ("Claude is stopping").
 
+### Images in a message
+
+A message can have images, pasted or dropped into the message box (see "Images in the message box" in
+[ui.md](ui.md)).
+
+- The browser reads each image as base64 when it is added, and sends them along with the message (`images` of the
+  API calls `sendMessage` and `startConversation`, `{ mimeType, data }` each).
+- The backend checks them (`checkPromptImages` in `imagetool.ts`): at most 10, each at most 5 MB, and a PNG, JPEG,
+  GIF or WebP by its first bytes. The media type is taken from those bytes, not from the browser, as the Claude API
+  refuses an image whose type doesn't match its data. Anything else refuses the whole message. The HTTP request
+  limit is large enough for 10 images of 5 MB (`maxBodySize` in `main.ts`).
+- The message goes to Claude Code with the images as `image` content blocks (base64), followed by a `text` block
+  with the text, if there is any. Without images the content stays plain text.
+- A message with images sent while Claude works is queued with its images, like any other. The live state that
+  goes to the browser only has the number of images (`queued` in `chat.live`), shown below the queued text.
+- The images aren't stored anywhere by Hooivork: they are in Claude's transcript, like the text. The prompt that
+  `tasks.yml` keeps for a conversation, and that is shown until Claude has written the turn to its transcript, is
+  only the text.
+
 ### Background tasks
 
 Claude can start a background task (eg. a Bash command with `run_in_background`, or a background subagent) and end
@@ -103,17 +123,34 @@ other folders, as they are when the turn starts (and the primary folder, if the 
 additional directories, with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so Claude reads their `CLAUDE.md`
 files. See "Workspaces" in [ui.md](ui.md).
 
+## Starting a conversation
+
+A conversation starts with **New conversation** (in the toolbar, or the workspace's menu), or by sending a message
+while no conversation is selected. Both use the **defaults for new conversations** for the permission mode and model:
+
+- The defaults are the permission mode and model you last started a conversation with in the New conversation
+  dialog, or chose in the footer pulldowns while no conversation was selected. So the pulldowns keep their last value.
+- They are remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
+  `hooivork.newConversation.model`), not in the backend. Initially both are Claude Code's own default.
+- The New conversation dialog starts with the defaults. Starting the conversation makes the permission mode and model
+  chosen in it the new defaults; cancelling the dialog doesn't change them.
+- Sending a message with no conversation selected starts a new one for the selected task, with that message as its
+  prompt, the defaults, and a name that follows Claude's title.
+- A remembered value that can no longer be chosen (eg. a model that was dropped from the list) counts as Claude Code's default.
+
 ## Changing a conversation
 
-"Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name and, for a
-Claude conversation, its permission mode and model. They are stored in `tasks.yml` (API call
-`updateConversation`). A terminal only has a name.
+"Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name. The
+permission mode and model of a Claude conversation are in the footer below the message box (see "Permission mode
+and model" below). They are all stored in `tasks.yml` (API call `updateConversation`). A terminal only has a name.
 
 The name of a Claude conversation follows Claude's title for it, unless you gave it a name:
 
-- Claude Code gives a session a title (eg. "Why the sky is blue") at the end of its first turn. After every turn
-  Hooivork reads it with the SDK's `getSessionInfo()` (its `summary`) and makes it the conversation's name, with
-  whitespace collapsed and cut off at 80 characters (`ConversationRunner.followTitle`). Until there is a title
+- Claude Code gives a session a title (eg. "Why the sky is blue") a second or so into its first turn, and may
+  update it in later turns. Hooivork reads it with the SDK's `getSessionInfo()` (its `summary`) and makes it the
+  conversation's name, with whitespace collapsed and cut off at 80 characters (`ConversationRunner.followTitle`).
+  It reads it after every turn, and while a turn runs every 2 seconds until there is a title, so a new conversation
+  gets its name right away instead of only when its first turn is done (`pollTitle`). Until there is a title
   (`summary` is then the first prompt), the conversation keeps a temporary name: the task's title and a number.
 - A name you enter when starting the conversation, or in its settings, is yours: it is stored with
   `nameSetByUser` and Claude's title doesn't change it anymore.
@@ -125,22 +162,35 @@ The name of a Claude conversation follows Claude's title for it, unless you gave
 - Conversations from before this feature have no `nameSetByUser`, so they follow Claude's title from their next
   turn on.
 
+### Permission mode and model
+
+Below the message box are two pulldowns, the permission mode and the model, next to Send:
+
+- With a Claude conversation selected, they show its permission mode and model as they are in effect, and choosing
+  another one changes the conversation right away (only the setting you changed is sent). If the change is refused,
+  the error is shown and the pulldown keeps showing the setting in effect.
+- With no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
+  new conversations"). See "Starting a conversation" above.
+- A terminal has no message box, so no pulldowns either.
+
+Changing them for a conversation:
+
 - They can be changed at any time, also while Claude works. When a Claude Code process runs for the conversation
   (a turn, or kept for background tasks), it switches right away, through the SDK's `setPermissionMode()` and
   `setModel()` (`ConversationRunner.applySettings`). Otherwise the next turn starts Claude Code with them.
 - Claude Code tells which permission mode is in effect after the switch, which isn't always the one asked for:
-  Hooivork stores that one. If Claude Code refuses the mode, the change fails and nothing is stored (also not the
-  other changes made in the dialog).
+  Hooivork stores that one. If Claude Code refuses the mode, the change fails and nothing is stored (the
+  pulldown keeps showing the mode in effect).
 - When Claude Code changes its permission mode by itself (eg. when leaving plan mode), it reports that with a
-  `system/status` message, and Hooivork stores that mode too. So the settings always show the mode in effect.
+  `system/status` message, and Hooivork stores that mode too. So the pulldown always shows the mode in effect.
 - A running Claude Code can only switch to `bypassPermissions` if it was started in that mode: the SDK requires
   `allowDangerouslySkipPermissions` at the start, and Hooivork only sets that for a conversation that starts in
   bypass mode. Otherwise the change is refused, with the advice to wait until Claude Code has finished (or stop
   it): the next turn then starts in bypass mode.
 - Requests that are already waiting for you stay open when the mode changes, also when the new mode would have
   allowed them: Claude Code doesn't decide again on a request it already asked.
-- The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default)"
-  for Claude Code's own default. The API also takes a full model id.
+- The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default mode)"
+  and "(default model)" for Claude Code's own default. The API also takes a full model id.
 
 ## Suggested next prompt
 
@@ -211,6 +261,9 @@ record of it). While its form is open the question itself isn't repeated in the 
   result, and `chatmodel.ts` turns the image blocks of `show_image` results into an `image` item with
   `<img src="data:...">` and the caption. The media type and base64 data are checked before they go into the
   attribute. Images that other tools return (eg. `Read` of a PNG) aren't shown.
+- The images the user sent along with a message (see "Images in a message") are a `userimage` item before the
+  message's text: smaller, next to each other, on the user's side. Only image blocks of messages the user typed
+  (no `origin`, or one of kind `human`), checked the same way.
 - The live state is pushed over the WebSocket (`chat.live`), at most every 100 ms: the rendered partial text,
   whether a turn is running, and the activity.
 - Reading a transcript is too expensive to do for every streamed token. So `transcriptVersion` only increases when
@@ -249,6 +302,7 @@ After every turn (finished, failed or stopped) the conversation is written to
 | Resume - Working, Resume - Needed input, Resume - Error | The backend was restarted while the conversation was Working, Needed your input or had an Error (see below) |
 | Dismissed | You dismissed what the conversation wanted from you (see below). Otherwise the same as Done |
 | Not started | No session id yet |
+| Archived | You archived it, or Claude did when you asked it to (see "Archiving"). Read-only, and hidden unless archived conversations are shown |
 
 ### What Claude wants after a turn
 
@@ -306,19 +360,39 @@ terminals).
 - Dismissing Needs your input stops the turn, as Stop does: its open requests are denied.
 - The next turn clears it, also one Claude starts by itself.
 
+### Archiving
+
+Archiving (see "Archiving conversations and terminals" in [ui.md](ui.md)) is stored as `archived` (the date) on
+the conversation in `tasks.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
+own conversation with the `archive_this_conversation` tool:
+
+- **Only when you ask.** The tool's description and the server's instructions tell Claude to use it only when you
+  explicitly ask it to archive the conversation, never on its own, and not when your last request failed or isn't
+  finished, or when it still has a question for you.
+- **Refusals.** The tool refuses, and tells Claude why, while a question or permission request of the turn is still
+  open, while background tasks run, or when you sent another message that the turn hasn't answered yet
+  (`ConversationRunner.requestArchive`).
+- **After the turn.** Claude calls the tool in the middle of its turn, so the conversation isn't archived right
+  away: the tool tells Claude it will be archived when the turn ends, and to end with a short final message
+  without questions. When the turn ends the conversation is archived, unless the turn failed (Error) or was
+  stopped, a background task runs by then, or Claude's final message turns out to ask you something (Has a
+  question, see "What Claude wants after a turn"). Then it just keeps that status. Being archived this way gives
+  no "Done" notification and doesn't make it unread: you asked for it.
+
+An archived conversation is read-only: the API refuses to send it a message, change its settings, stop or dismiss
+it, or open it in Terminal ("unarchive it first"). It doesn't count for the task's status, and is never unread.
+Unarchiving removes `archived`, and it is Done or Dismissed again.
+
 ### A task's status
 
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
 Resume statuses), Needs your input, Has a question, Unread, Working (a turn or a command running), Background task, Error (also a
 terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt), Not started, Shell ended.
-A task without conversations has no status. The browser tab's title counts the tasks that need you (Resume, Needs
+Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab's title counts the tasks that need you (Resume, Needs
 your input, Has a question or Unread), eg. "(2) Hooivork".
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
 see [settings.md](settings.md).
-
-Sending a message while no conversation is selected starts a new one for the selected task, with that message as
-its prompt, the default permission mode and model, and a name that follows Claude's title.
 
 ## Limitations
 
@@ -330,6 +404,9 @@ its prompt, the default permission mode and model, and a name that follows Claud
 - "Open in Terminal" uses AppleScript and macOS Terminal.
 - Removing a conversation from a task, or deleting the task, keeps Claude's transcript (but deletes the log in
   the task's folder).
+- A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background
+  tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
+  and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
 - Messages sent while Claude works can't be taken back or edited before Claude reads them, and Stop drops them
   instead of putting them back in the message box.

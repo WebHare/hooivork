@@ -27,7 +27,8 @@ prints (or `/?token=<the token>`) once more; the token itself stays the same.
 ```
 
 The rule: small things that describe a task go into `tasks.yml`, anything that grows goes into the task's own
-folder `tasks/<task id>/`. Deleting a task deletes that folder.
+folder `tasks/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
+conversation" in [ui.md](ui.md)) moves its entry in `tasks.yml` and its log or terminal folder along.
 
 Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
 records its session id. What the task's folder does hold is a readable log of each Claude conversation, one
@@ -90,6 +91,7 @@ tasks:
         question: Which config file     # optional: what Claude wants after its last turn
         turnState: working              # optional: working, input or error, see "Resume" in conversations.md
         dismissed: true                 # optional: you dismissed what it wanted, until the next turn
+        archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
       - id: b126d0c25465
         type: terminal                  # a terminal (no type: a Claude conversation)
         name: Fix the frobnicator shell

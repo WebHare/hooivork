@@ -51,6 +51,8 @@ export class TerminalSession {
   private replaying = 0;
   private live = false;
   private connected = false;
+  /** An archived terminal is read-only: its shell is not resumed */
+  private archived: boolean;
   private closed = false;
   private commands: CommandEntry[] = [];
   private pendingCommand = "";
@@ -60,8 +62,9 @@ export class TerminalSession {
   private resizeObserver: ResizeObserver;
   private cleanup: Array<() => void> = [];
 
-  constructor(ui: TerminalElements, taskId: string, convId: string) {
+  constructor(ui: TerminalElements, taskId: string, convId: string, archived: boolean) {
     this.ui = ui;
+    this.archived = archived;
     this.taskId = taskId;
     this.convId = convId;
     this.term = new Terminal({
@@ -262,13 +265,23 @@ export class TerminalSession {
     this.live = live;
     this.connected = connected;
     this.ui.banner.hidden = live && connected;
-    this.ui.bannerText.textContent = !connected ? "Disconnected, reconnecting…" : "The shell has ended. Resume to start a new shell in this terminal (or press Enter).";
-    this.ui.resume.hidden = !connected || live;
+    this.ui.bannerText.textContent = !connected ? "Disconnected, reconnecting…"
+      : this.archived ? "This terminal is archived, and read-only. Unarchive it to start a new shell in it."
+      : "The shell has ended. Resume to start a new shell in this terminal (or press Enter).";
+    this.ui.resume.hidden = !connected || live || this.archived;
+  }
+
+  /** The terminal was archived or unarchived: an archived one can't be resumed */
+  setArchived(archived: boolean) {
+    if (archived === this.archived)
+      return;
+    this.archived = archived;
+    this.setState(this.live, this.connected);
   }
 
   /** Start a new shell on this terminal's log */
   private resume() {
-    if (!this.connected || this.live)
+    if (!this.connected || this.live || this.archived)
       return;
     socket.send({ type: "term.open", cols: this.term.cols, rows: this.term.rows });
     this.term.focus();

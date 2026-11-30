@@ -5,12 +5,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { api, type ConversationRow, type TaskDetails, type TaskRow } from "./api.ts";
 import { ChatPane } from "./components/ChatPane.tsx";
-import { ConversationDialog } from "./components/ConversationDialog.tsx";
+import { ConversationDialog, ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./components/ConversationDialog.tsx";
 import { Grid, type GridColumn } from "./components/Grid.tsx";
+import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { NewConversationDialog } from "./components/NewConversationDialog.tsx";
+import { PromptInput, toPromptImages, type Attachment } from "./components/PromptInput.tsx";
 import { describeSendKey, isSendKey, SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TerminalPane } from "./components/TerminalPane.tsx";
+import { UsageMeter } from "./components/UsageMeter.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { closeNotification, listenForNotifications } from "./notifications.ts";
 import { useSettings } from "./settings.ts";
@@ -19,6 +22,9 @@ import { useStoredState } from "./storedstate.ts";
 
 /** A conversation in the list, with the workspace it belongs to (the list can show those of all workspaces) */
 type ConversationItem = ConversationRow & { taskId: string; workspace: string };
+
+/** The drag type of a conversation that can move to another workspace. Its data: `{ taskId, convId }` as JSON */
+const conversationDragType = "application/x-hooivork-conversation";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -59,13 +65,26 @@ export function App() {
   const [taskDetails, setTaskDetails] = useState<TaskDetails | null>(null);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [convId, setConvId] = useState("");
+  /** "1": the conversation list also shows the archived conversations and terminals */
+  const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const now = useNow();
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  /** Images pasted or dropped into the message box, sent along with the message */
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [suggestion, setSuggestion] = useState("");
-  const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "settings">("");
+  const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
+  /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
+      the footer below the message box while no conversation was selected */
+  const [storedPermissionMode, setStoredPermissionMode] = useStoredState("newConversation.permissionMode", "");
+  const [storedModel, setStoredModel] = useStoredState("newConversation.model", "");
+  const newConversationDefaults = validDefaults({ permissionMode: storedPermissionMode, model: storedModel });
+  const setNewConversationDefaults = ({ permissionMode, model }: NewConversationDefaults) => {
+    setStoredPermissionMode(permissionMode);
+    setStoredModel(model);
+  };
   /** Increased to fetch the lists again */
   const [refresh, setRefresh] = useState(0);
 
@@ -73,7 +92,10 @@ export function App() {
   const collapsed = workspacesCollapsed === "1";
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
-  const conversation = conversations.find(c => c.id === convId);
+  /** The conversations in the list: archived ones only when you asked for them */
+  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
+  const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
+  const conversation = shownConversations.find(c => c.id === convId);
 
   /** Run something that talks to the backend, showing its error if it fails */
   const run = useCallback(async (action: () => Promise<unknown>) => {
@@ -219,18 +241,50 @@ export function App() {
     }
   });
 
+  /** Archive a conversation or terminal. If archived ones aren't shown it disappears from the list, and so does the
+      selection */
+  const archiveConversation = (c: ConversationItem) => run(async () => {
+    await api.archiveConversation({ taskId: c.taskId, convId: c.id });
+    if (!showArchived && c.id === convId)
+      setConvId("");
+  });
+
+  const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ taskId: c.taskId, convId: c.id }));
+
+  /** Move a conversation to another workspace, and select it there */
+  const moveConversation = (from: { taskId: string; convId: string }, targetTaskId: string) => run(async () => {
+    if (from.taskId === targetTaskId)
+      return;
+    await api.moveConversation({ ...from, targetTaskId });
+    selectTask(targetTaskId);
+    setConvId(from.convId);
+  });
+
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
-    if (!message.trim() || !taskId)
+    if ((!message.trim() && !attachments.length) || !taskId)
       return;
+    const images = toPromptImages(attachments);
     if (conversation)
-      await api.sendMessage({ taskId, convId: conversation.id, text: message });
+      await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
     else
-      setConvId(await api.startConversation({ taskId, prompt: message }));
+      setConvId(await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults }));
     setMessage("");
+    setAttachments([]);
   });
 
   const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true);
+
+  /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
+     right away, or without a selected conversation the defaults for new conversations */
+  const claudeConversation = conversation?.type === "claude" ? conversation : null;
+  const footerSettings = claudeConversation ?? newConversationDefaults;
+  const changeFooterSetting = (change: Partial<NewConversationDefaults>) => {
+    if (claudeConversation)
+      void run(() => api.updateConversation({ taskId: claudeConversation.taskId, convId: claudeConversation.id, ...change }));
+    else
+      setNewConversationDefaults({ ...newConversationDefaults, ...change });
+  };
   const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
 
   const taskColumns = useMemo((): GridColumn<TaskRow>[] => [
@@ -253,6 +307,14 @@ export function App() {
       <div className="list">
         <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} defaultSort={{ column: "updated", direction: "descending" }} selected={taskId} onSelect={selectTask}
           onOpen={() => setDialog("task")} empty="No workspaces yet. Add one with New workspace."
+          drop={{
+            type: conversationDragType,
+            onDrop: (t, data) => {
+              const from = JSON.parse(data) as { taskId: string; convId: string };
+              if (from.taskId !== t.id)
+                void moveConversation(from, t.id);
+            }
+          }}
           menu={t => [
             { label: "New conversation…", action: () => setDialog("conversation") },
             { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
@@ -291,25 +353,33 @@ export function App() {
       </div>}
       <div className="pane__bar hint">{taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}</div>
       <div className="list">
-        <Grid id="conversations" columns={conversationColumns} rows={conversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
-          onOpen={() => setDialog("conversationSettings")}
+        <Grid id="conversations" columns={conversationColumns} rows={shownConversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
+          onOpen={() => setDialog("conversationSettings")} rowClass={c => c.archived ? "conversation--archived" : undefined}
+          drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
           menu={c => [
-            { label: "Open in Terminal", disabled: c.type !== "claude", action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
+            { label: "Open in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
+            { label: "Archive", disabled: !c.canArchive, action: () => void archiveConversation(c) },
+            { label: "Unarchive", disabled: !c.archived, action: () => void unarchiveConversation(c) },
             "separator",
             { label: "Settings…", action: () => setDialog("conversationSettings") },
+            { label: "Move to workspace…", disabled: !c.canMove || tasks.length < 2, action: () => setDialog("moveConversation") },
             { label: "Remove from workspace…", action: () => void removeConversation(c) }
           ]} />
       </div>
       <div className="pane__bar pane__bar--bottom">
         <div className="buttons">
-          <button disabled={conversation?.type !== "claude"} onClick={() => void run(() => api.openConversationInTerminal({ taskId, convId }))}>Open in Terminal</button>
+          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => void run(() => api.openConversationInTerminal({ taskId, convId }))}>Open in Terminal</button>
           <button disabled={!conversation?.canStop} onClick={() => void run(() => api.stopConversation({ taskId, convId }))}>Stop</button>
           <button disabled={!conversation} onClick={() => setDialog("conversationSettings")}>Settings…</button>
           <button disabled={!conversation} onClick={() => void removeConversation(conversation)}>Remove from workspace</button>
         </div>
         {conversation && <div className="hint">Working in {conversation.cwd}</div>}
+        <label className="checkbox">
+          <input type="checkbox" checked={Boolean(showArchived)} onChange={e => setShowArchived(e.target.checked ? "1" : "")} />
+          Show archived conversations{archivedCount > 0 && ` (${archivedCount})`}
+        </label>
       </div>
     </div>
   );
@@ -325,29 +395,39 @@ export function App() {
   const chatPanel = (
     <div className="pane">
       {conversation?.type === "terminal"
-        ? <TerminalPane taskId={taskId} convId={conversation.id} />
+        ? <TerminalPane taskId={taskId} convId={conversation.id} archived={Boolean(conversation.archived)} />
         : <>
           {conversation
             ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} />
             : <div className="empty">{taskId ? "Select a conversation, or send a message to start one" : "Select a workspace"}</div>}
-          <div className="pane__bar pane__bar--bottom">
-            <textarea className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)})`} onChange={e => setMessage(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
-                  e.preventDefault();
-                  setMessage(shownSuggestion);
-                  return;
-                }
-                if (isSendKey(settings.sendKey, e)) {
-                  e.preventDefault();
-                  if (canSend)
-                    void sendMessage();
-                }
-              }} />
-            <div className="buttons buttons--right">
-              <button className="primary" disabled={!canSend || !message.trim()} onClick={() => void sendMessage()}>Send</button>
+          {conversation?.archived
+            ? <div className="pane__bar pane__bar--bottom archived">
+              <span>This conversation is archived, and read-only.</span>
+              <button onClick={() => void unarchiveConversation(conversation)}>Unarchive</button>
             </div>
-          </div>
+            : <div className="pane__bar pane__bar--bottom">
+              <PromptInput className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`} onChange={setMessage}
+                attachments={attachments} onAttachmentsChange={setAttachments}
+                onKeyDown={e => {
+                  if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
+                    e.preventDefault();
+                    setMessage(shownSuggestion);
+                    return;
+                  }
+                  if (isSendKey(settings.sendKey, e)) {
+                    e.preventDefault();
+                    if (canSend)
+                      void sendMessage();
+                  }
+                }} />
+              <div className="message__footer">
+                <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
+                <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
+                {!conversation && <span className="hint">for new conversations</span>}
+                <UsageMeter />
+                <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length)} onClick={() => void sendMessage()}>Send</button>
+              </div>
+            </div>}
         </>}
     </div>
   );
@@ -375,7 +455,16 @@ export function App() {
       {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
-      {dialog === "conversation" && taskDetails && <NewConversationDialog task={taskDetails} onClose={() => setDialog("")} onStarted={setConvId} />}
+      {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}
+        onMoved={targetTaskId => {
+          selectTask(targetTaskId);
+          setConvId(conversation.id);
+        }} />}
+      {dialog === "conversation" && taskDetails && <NewConversationDialog task={taskDetails} defaults={newConversationDefaults} onClose={() => setDialog("")}
+        onStarted={(newConvId, used) => {
+          setNewConversationDefaults(used);
+          setConvId(newConvId);
+        }} />}
     </div>
   );
 }

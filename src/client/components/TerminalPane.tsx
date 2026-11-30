@@ -11,7 +11,8 @@ import "../terminal/terminal.css";
 /** Width of the command log when collapsed: just enough for the button that expands it again */
 const collapsedWidth = 26;
 
-export function TerminalPane({ taskId, convId }: { taskId: string; convId: string }) {
+/** An `archived` terminal is read-only: its shell can't be resumed */
+export function TerminalPane({ taskId, convId, archived }: { taskId: string; convId: string; archived: boolean }) {
   const commands = useRef<HTMLOListElement>(null);
   const banner = useRef<HTMLDivElement>(null);
   const bannerText = useRef<HTMLSpanElement>(null);
@@ -20,17 +21,21 @@ export function TerminalPane({ taskId, convId }: { taskId: string; convId: strin
   const sidebar = usePanelRef();
   const [collapsed, setCollapsed] = useState(false);
   const layout = useDefaultLayout({ id: "hooivork.terminal", storage: localStorage });
+  const session = useRef<TerminalSession | null>(null);
 
   useEffect(() => {
-    const session = new TerminalSession({
+    const created = new TerminalSession({
       commands: commands.current!,
       banner: banner.current!,
       bannerText: bannerText.current!,
       resume: resume.current!,
       screen: screen.current!
-    }, taskId, convId);
-    return () => session.dispose();
-  }, [taskId, convId]);
+    }, taskId, convId, archived);
+    session.current = created;
+    return () => created.dispose();
+  }, [taskId, convId]); //changes of `archived` go through setArchived
+
+  useEffect(() => session.current?.setArchived(archived), [archived]);
 
   function toggle() {
     if (sidebar.current?.isCollapsed())

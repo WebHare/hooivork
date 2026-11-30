@@ -199,6 +199,130 @@ textarea {
   resize: vertical;
 }
 
+/* The message box with its attached images (components/PromptInput.tsx) */
+.prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* While images are dragged over it */
+.prompt--dragging textarea {
+  border-color: var(--accent);
+  outline: 2px dashed var(--accent);
+  outline-offset: -3px;
+}
+
+.prompt__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prompt__attachment {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+
+  button {
+    border: 0;
+    background: none;
+  }
+}
+
+.prompt__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 4px 2px 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  img {
+    width: 20px;
+    height: 20px;
+    object-fit: cover;
+    border-radius: 3px;
+    flex: none;
+  }
+}
+
+.prompt__remove {
+  padding: 0 6px 1px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+
+  &:hover:not(:disabled) {
+    color: var(--error);
+  }
+}
+
+.prompt__problem {
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* The image of an attachment, over everything else. Clicking it closes it, as does Escape or clicking elsewhere */
+.prompt__preview {
+  max-width: 90vw;
+  max-height: 90vh;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 25%);
+  cursor: zoom-out;
+
+  &::backdrop {
+    background: rgb(0 0 0 / 30%);
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  img {
+    display: block;
+    max-width: calc(90vw - 18px);
+    max-height: calc(90vh - 48px);
+  }
+
+  figcaption {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+  }
+}
+
+/* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
+.message__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.message__send {
+  margin-left: auto;
+}
+
 /* The lists (components/Grid.tsx, on React Aria's Table) */
 
 .list {
@@ -313,6 +437,16 @@ textarea {
 
   &[data-focus-visible] {
     box-shadow: inset 0 0 0 1px #8ab4f0;
+  }
+
+  /* Being dragged, and the row it would be dropped on */
+  &[data-dragging] {
+    opacity: 0.5;
+  }
+
+  &[data-drop-target] {
+    background: var(--grid-selected);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 }
 
@@ -633,4 +767,181 @@ textarea {
   display: flex;
   gap: 6px;
   align-items: center;
+}
+
+/* An archived conversation or terminal: read-only, only listed when "Show archived conversations" is ticked */
+.grid .conversation--archived {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.pane__bar--bottom.archived {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+}
+
+/* The usage meter left of the Send button (components/UsageMeter.tsx) */
+
+.usage {
+  position: relative;
+  margin-left: auto;
+
+  & + .message__send {
+    margin-left: 0;
+  }
+}
+
+.usage__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+.usage__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.usage__bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 48px;
+}
+
+.usage__track {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4e4e7;
+}
+
+.usage__track--large {
+  height: 6px;
+  margin: 4px 0 2px;
+}
+
+.usage__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s;
+}
+
+.usage__fill--normal {
+  background: #10b981;
+}
+
+.usage__fill--warning {
+  background: #f59e0b;
+}
+
+.usage__fill--critical {
+  background: #f43f5e;
+}
+
+.usage__fill--pulse {
+  animation: usage-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes usage-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.usage__value {
+  min-width: 3ch;
+  font: 500 11px/1 ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.usage__percent--warning {
+  color: #b45309;
+}
+
+.usage__percent--critical {
+  color: #e11d48;
+}
+
+.usage__popup {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 280px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+}
+
+.usage__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.usage__plan {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.usage__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  & + & {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.usage__rowhead {
+  display: flex;
+  justify-content: space-between;
+}
+
+.usage__percent {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.usage__reset,
+.usage__extra {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.usage__warning {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 12px;
+}
+
+.usage__error {
+  color: var(--error);
+  font-size: 12px;
+}
+
+.usage__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }

@@ -476,6 +476,12 @@ export class TerminalRunner extends EventEmitter {
     await rm(dir, { recursive: true, force: true });
   }
 
+  /** Whether the terminal's shell runs (or is being started). Its log and history are written in its folder then */
+  isRunning(ref: TerminalRef) {
+    const key = getKey(ref);
+    return this.sessions.has(key) || this.starting.has(key);
+  }
+
   /** Stop all shells of a task */
   killTask(taskId: string) {
     for (const session of [...this.sessions.values()]) {

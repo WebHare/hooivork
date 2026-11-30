@@ -7,7 +7,8 @@ import { showImageToolName } from "./tools.ts";
 
 export interface ChatItem {
   key: string;
-  role: "user" | "assistant" | "tool" | "image" | "question" | "notice";
+  /** "image": images Claude showed (show_image), "userimage": images the user sent along with a message */
+  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
 }
@@ -42,19 +43,28 @@ type ContentBlock = {
 
 const imageMimeTypes = new Set(Object.values(imageTypes));
 
-/** The images (and caption) of a show_image result as HTML, or "" if it has none. The data comes from the
-    transcript, so it is checked before it goes into an attribute */
+/** Whether a block is an image that can be shown. The data comes from the transcript, so it is checked before it
+    goes into an attribute */
+function isShowableImage(block: ContentBlock) {
+  return block.type === "image"
+    && block.source?.type === "base64"
+    && imageMimeTypes.has(block.source.media_type ?? "")
+    && /^[A-Za-z0-9+/]+={0,2}$/.test(block.source.data ?? "");
+}
+
+function renderImage(block: ContentBlock) {
+  return `<img src="data:${block.source!.media_type};base64,${block.source!.data}" alt="">`;
+}
+
+/** The images (and caption) of a show_image result as HTML, or "" if it has none */
 export function renderImageResult(content: ContentBlock["content"]): string {
   if (!Array.isArray(content))
     return "";
-  const images = content.filter(block => block.type === "image"
-    && block.source?.type === "base64"
-    && imageMimeTypes.has(block.source.media_type ?? "")
-    && /^[A-Za-z0-9+/]+={0,2}$/.test(block.source.data ?? ""));
+  const images = content.filter(isShowableImage);
   if (!images.length)
     return "";
   const caption = content.filter(block => block.type === "text" && block.text?.trim()).map(block => block.text!.trim()).join("\n");
-  return `<figure class="chat-image">${images.map(block => `<img src="data:${block.source!.media_type};base64,${block.source!.data}" alt="">`).join("")}`
+  return `<figure class="chat-image">${images.map(renderImage).join("")}`
     + (caption ? `<figcaption>${renderUserText(caption)}</figcaption>` : "")
     + `</figure>`;
 }
@@ -118,6 +128,11 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
     const message = msg.message as { content?: string | ContentBlock[] } | undefined;
     const content = typeof message?.content === "string" ? [{ type: "text", text: message.content }] : message?.content ?? [];
 
+    //The images the user sent along with a message, together in one item before its text
+    const userImages = msg.type === "user" && !isNotFromUser(msg) ? content.filter(isShowableImage) : [];
+    if (userImages.length)
+      items.push({ key: `${msg.uuid}-images`, role: "userimage", html: `<figure class="chat-image">${userImages.map(renderImage).join("")}</figure>` });
+
     content.forEach((block, idx) => {
       const key = `${msg.uuid}-${idx}`;
       if (block.type === "text" && block.text?.trim()) {
@@ -148,7 +163,7 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         if (html)
           items.push({ key, role: "image", html });
       }
-      //other tool results, thinking and image blocks aren't shown
+      //other tool results, thinking and other image blocks aren't shown
     });
   }
   return items;

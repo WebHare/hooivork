@@ -1,12 +1,16 @@
-/* The show_image tool (see tools.ts): it puts an image file in the chat.
+/* Images for Claude: the show_image tool (see tools.ts), which puts an image file in the chat, and checking the
+   images the user sends along with a message.
 
-   The image is returned as an MCP image block. Claude Code writes it into the transcript as part of the tool result,
-   and chatmodel.ts shows the image blocks of show_image results in the chat. */
+   show_image returns the image as an MCP image block. Claude Code writes it into the transcript as part of the tool
+   result, and chatmodel.ts shows the image blocks of show_image results in the chat. */
 
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import { readFile, stat } from "node:fs/promises";
 import * as path from "node:path";
 import { z } from "zod";
+import { maxImageBytes, maxPromptImages, type PromptImage } from "../shared/images.ts";
+
+export { maxImageBytes };
 
 /** Image types the Claude API accepts, by extension */
 export const imageTypes: Record<string, string> = {
@@ -17,8 +21,42 @@ export const imageTypes: Record<string, string> = {
   ".webp": "image/webp"
 };
 
-/** The API refuses larger images */
-export const maxImageBytes = 5 * 1024 * 1024;
+/** The image type of a file by its first bytes, or "" if it isn't one the Claude API accepts */
+export function sniffImageType(bytes: Buffer): string {
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
+    return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff)
+    return "image/jpeg";
+  const start = bytes.subarray(0, 12).toString("latin1");
+  if (start.startsWith("GIF87a") || start.startsWith("GIF89a"))
+    return "image/gif";
+  if (start.startsWith("RIFF") && start.slice(8, 12) === "WEBP")
+    return "image/webp";
+  return "";
+}
+
+/** Check the images sent along with a message (from the browser, so anything can be in there). The media type
+    comes from the image's bytes, as the Claude API refuses an image whose type doesn't match them */
+export function checkPromptImages(images: unknown): PromptImage[] {
+  if (images === undefined)
+    return [];
+  if (!Array.isArray(images))
+    throw new Error("Invalid images");
+  if (images.length > maxPromptImages)
+    throw new Error(`At most ${maxPromptImages} images per message`);
+  return images.map((image: unknown) => {
+    const data = (image as { data?: unknown } | null)?.data;
+    if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data))
+      throw new Error("Invalid image data");
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.length > maxImageBytes)
+      throw new Error(`An image is larger than ${maxImageBytes / 1024 / 1024} MB`);
+    const mimeType = sniffImageType(bytes);
+    if (!mimeType)
+      throw new Error("Not a PNG, JPEG, GIF or WebP image");
+    return { mimeType, data };
+  });
+}
 
 /** Read an image for show_image. Relative paths are resolved against cwd */
 export async function loadImage(file: string, cwd: string): Promise<{ mimeType: string; data: string }> {

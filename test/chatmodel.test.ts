@@ -68,3 +68,17 @@ test("renderNotice shows a task notification's summary, and other text escaped",
   assert.equal(renderNotice(notification.replace("Wait 5 seconds", "<wait>")), `<span class="tool__name">Background task</span> Background command &#34;&#60;wait&#62;&#34; completed (exit code 0)`);
   assert.equal(renderNotice("<b>other</b>"), "&#60;b&#62;other&#60;/b&#62;");
 });
+
+test("Images the user sent along with a message are shown before its text", async () => {
+  const image = (media_type: string, data: string) => ({ type: "image", source: { type: "base64", media_type, data } });
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: [image("image/png", "iVBORw0KGgo="), image("image/svg+xml", "PHN2Zz4="), image("image/jpeg", "bad\"data"), { type: "text", text: "What is this?" }] }, origin: { kind: "human" } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "A picture." }] } },
+    { type: "user", message: { role: "user", content: [image("image/gif", "R0lGODlh")] }, origin: { kind: "human" } }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.role), ["userimage", "user", "assistant", "userimage"]);
+  assert.equal(items[0].html, `<figure class="chat-image"><img src="data:image/png;base64,iVBORw0KGgo=" alt=""></figure>`, "only the valid image");
+  assert.equal(items[1].html, "What is this?");
+  assert.equal(items[3].html, `<figure class="chat-image"><img src="data:image/gif;base64,R0lGODlh" alt=""></figure>`);
+});
