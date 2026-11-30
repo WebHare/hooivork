@@ -159,23 +159,6 @@ test("A message sent while Claude works reaches the running turn", { timeout: 2 
   assert.equal(turnsEnded, 1);
 });
 
-test("A message sent while Claude works reaches the running turn", { timeout: 2 * turnTimeout }, async () => {
-  const { runner, api, taskId, convId, results, wait } = await start("Run exactly this shell command with the Bash tool: touch steer.txt. Then reply with only the word done.");
-  let turnsEnded = 0;
-  runner.on("turnEnded", (_taskId, id) => id === convId && ++turnsEnded);
-
-  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
-  assert.equal(live.requests[0]?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
-  await api.sendMessage({ taskId, convId, text: "Also end your reply with the word BANANA." });
-  assert.equal(runner.getLive(convId).queued.length, 1);
-  await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
-  const done = await wait("the end of the turn", l => !l.running);
-  assert.equal(done.error, "");
-  assert.deepEqual(done.queued, []);
-  assert.match(results.at(-1) ?? "", /banana/i);
-  assert.equal(turnsEnded, 1);
-});
-
 /** A PNG of `size` by `size` pixels in one colour */
 function solidPNG(size: number, [r, g, b]: [number, number, number]) {
   const chunk = (type: string, data: Buffer) => {
