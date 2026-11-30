@@ -359,6 +359,8 @@ export function createAPI(services: Services) {
             statusDetail: "",
             cwd: term?.cwd || conv.cwd,
             started: conv.started,
+            /** When the last message was exchanged (ISO date), see Conversation.lastMessage */
+            lastMessage: conv.lastMessage ?? conv.started,
             canStop: Boolean(term?.live),
             canDismiss: false,
             canSend: false,
@@ -377,6 +379,7 @@ export function createAPI(services: Services) {
           statusDetail: status === "question" ? conv.question ?? "" : status === "background" ? live.background.join("; ") : "",
           cwd: conv.cwd,
           started: conv.started,
+          lastMessage: conv.lastMessage ?? conv.started,
           canStop: live.running,
           /** It has a question, needs input or has to be resumed: see dismissConversation */
           canDismiss: dismissable.includes(status),
@@ -471,6 +474,7 @@ export function createAPI(services: Services) {
         if (isTerminal(found))
           throw new Error("Cannot send a message to a terminal");
         delete found.unread;
+        found.lastMessage = new Date().toISOString();
         touchTask(getTask(state, taskId));
         return found;
       });

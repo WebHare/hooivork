@@ -80,6 +80,8 @@ tasks:
         name: "Fix the frobnicator #1"
         prompt: ...                     # the first prompt
         started: 2026-11-27T10:40:42.958Z
+        lastMessage: 2026-11-27T11:02:10.311Z # optional: you sent a message or a turn ended (a terminal: a command
+                                        # ended). Missing for older conversations: `started` counts instead
         startFolder: /Users/.../x       # where we started it
         cwd: /Users/.../x               # where it actually runs, as reported by Claude at the start of each turn
         permissionMode: auto            # optional, otherwise the user's Claude Code settings decide

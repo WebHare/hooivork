@@ -33,14 +33,22 @@ All lists (workspaces, conversations and todo items) behave the same. They are b
   column headers, where Enter sorts and the arrow keys move between them.
 - **Sorting.** Clicking a column header sorts the list on that column, ascending (▲). Clicking it again sorts
   descending (▼), and a third click goes back to the list's own order: the workspaces and conversations newest
-  first, the todo items in the order they were added. The workspaces start sorted on Last update and the
-  conversations on Started, both newest first. Each list remembers its sorting in the browser.
+  first, the todo items in the order they were added. The workspaces start sorted on Last update (newest
+  first) and the conversations in their own order (newest started first). Each list remembers its sorting in the
+  browser.
 - **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
   content changes; only you change it. Columns can't be moved.
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
   Actions that don't apply to the row are greyed out.
+
+The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
+workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),
+`5m`, `2h`, `3d`. It updates as time passes (every 30 seconds) and sorts on the time itself. Hovering it shows the
+exact local date and time of that message, and when the conversation started. The last message is when you sent one, or when a turn ended (for a
+terminal: when a command ended or the shell exited). A conversation from before Hooivork stored this counts from
+when it started, until its next message.
 
 The workspace's menu: New conversation…, New terminal, Properties…, Delete…
 
