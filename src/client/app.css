@@ -351,7 +351,8 @@ textarea {
   .unread {
     font-weight: 600;
 
-    &::before {
+    /* Inside .grid__content (a block) so the dot stays on the title's line and ellipsizes with it */
+    > .grid__content::before {
       content: "● ";
       color: var(--accent);
     }
