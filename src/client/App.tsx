@@ -272,8 +272,7 @@ export function App() {
       key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`, title: c => c.statusDetail || undefined,
       render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
     },
-    { key: "last", name: "Last", width: 50, render: c => formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}` },
-    { key: "started", name: "Started", width: 150, render: c => formatDate(c.started), sortValue: c => c.started }
+    { key: "last", name: "Last", width: 50, render: c => formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
   ], [showAll, now]);
 
   const conversationsPanel = (
@@ -292,7 +291,7 @@ export function App() {
       </div>}
       <div className="pane__bar hint">{taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}</div>
       <div className="list">
-        <Grid id="conversations" columns={conversationColumns} rows={conversations} rowKey={c => c.id} defaultSort={{ column: "started", direction: "descending" }} selected={convId} onSelect={selectConversation}
+        <Grid id="conversations" columns={conversationColumns} rows={conversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
           onOpen={() => setDialog("conversationSettings")}
           menu={c => [
             { label: "Open in Terminal", disabled: c.type !== "claude", action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
