@@ -7,6 +7,7 @@ import { api, type ConversationRow, type TaskDetails, type TaskRow } from "./api
 import { ChatPane } from "./components/ChatPane.tsx";
 import { ConversationDialog } from "./components/ConversationDialog.tsx";
 import { Grid, type GridColumn } from "./components/Grid.tsx";
+import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { NewConversationDialog } from "./components/NewConversationDialog.tsx";
 import { describeSendKey, isSendKey, SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
@@ -19,6 +20,9 @@ import { useStoredState } from "./storedstate.ts";
 
 /** A conversation in the list, with the workspace it belongs to (the list can show those of all workspaces) */
 type ConversationItem = ConversationRow & { taskId: string; workspace: string };
+
+/** The drag type of a conversation that can move to another workspace. Its data: `{ taskId, convId }` as JSON */
+const conversationDragType = "application/x-hooivork-conversation";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -64,7 +68,7 @@ export function App() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [suggestion, setSuggestion] = useState("");
-  const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "settings">("");
+  const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
   /** Increased to fetch the lists again */
   const [refresh, setRefresh] = useState(0);
@@ -219,6 +223,15 @@ export function App() {
     }
   });
 
+  /** Move a conversation to another workspace, and select it there */
+  const moveConversation = (from: { taskId: string; convId: string }, targetTaskId: string) => run(async () => {
+    if (from.taskId === targetTaskId)
+      return;
+    await api.moveConversation({ ...from, targetTaskId });
+    selectTask(targetTaskId);
+    setConvId(from.convId);
+  });
+
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
     if (!message.trim() || !taskId)
@@ -253,6 +266,14 @@ export function App() {
       <div className="list">
         <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} defaultSort={{ column: "updated", direction: "descending" }} selected={taskId} onSelect={selectTask}
           onOpen={() => setDialog("task")} empty="No workspaces yet. Add one with New workspace."
+          drop={{
+            type: conversationDragType,
+            onDrop: (t, data) => {
+              const from = JSON.parse(data) as { taskId: string; convId: string };
+              if (from.taskId !== t.id)
+                void moveConversation(from, t.id);
+            }
+          }}
           menu={t => [
             { label: "New conversation…", action: () => setDialog("conversation") },
             { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
@@ -293,12 +314,14 @@ export function App() {
       <div className="list">
         <Grid id="conversations" columns={conversationColumns} rows={conversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
           onOpen={() => setDialog("conversationSettings")}
+          drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
           menu={c => [
             { label: "Open in Terminal", disabled: c.type !== "claude", action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
             "separator",
             { label: "Settings…", action: () => setDialog("conversationSettings") },
+            { label: "Move to workspace…", disabled: !c.canMove || tasks.length < 2, action: () => setDialog("moveConversation") },
             { label: "Remove from workspace…", action: () => void removeConversation(c) }
           ]} />
       </div>
@@ -375,6 +398,11 @@ export function App() {
       {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
+      {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}
+        onMoved={targetTaskId => {
+          selectTask(targetTaskId);
+          setConvId(conversation.id);
+        }} />}
       {dialog === "conversation" && taskDetails && <NewConversationDialog task={taskDetails} onClose={() => setDialog("")} onStarted={setConvId} />}
     </div>
   );

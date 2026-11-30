@@ -4,12 +4,13 @@
    The API is request/response only. What changes by itself (streaming text, terminal output, "something changed")
    is pushed over the WebSocket, see push.ts. */
 
-import { rm } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
+import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
-import { removeChatLog } from "./chatlog.ts";
+import { removeChatLog, writeChatLog } from "./chatlog.ts";
 import { getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
 import { getResumeCommand, openInTerminal } from "./claude.ts";
-import { getTaskDir } from "./config.ts";
+import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getWorkFolderType, getWorkFolderTypes } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
@@ -362,6 +363,8 @@ export function createAPI(services: Services) {
             /** When the last message was exchanged (ISO date), see Conversation.lastMessage */
             lastMessage: conv.lastMessage ?? conv.started,
             canStop: Boolean(term?.live),
+            /** It can move to another workspace: only while its shell doesn't run, see moveConversation */
+            canMove: !terminals.isRunning({ taskId, convId: conv.id }),
             canDismiss: false,
             canSend: false,
             /** A command ended, or the shell exited, since you last looked at it */
@@ -381,6 +384,8 @@ export function createAPI(services: Services) {
           started: conv.started,
           lastMessage: conv.lastMessage ?? conv.started,
           canStop: live.running,
+          /** It can move to another workspace: only while Claude Code doesn't run for it, see moveConversation */
+          canMove: !conversations.isActive(conv.id),
           /** It has a question, needs input or has to be resumed: see dismissConversation */
           canDismiss: dismissable.includes(status),
           //Also while Claude works: the message goes to the running turn (see doc/conversations.md)
@@ -572,6 +577,45 @@ export function createAPI(services: Services) {
       });
       if (!isTerminal(conv))
         await removeChatLog(taskId, convId);
+    },
+
+    /** Move a conversation or terminal to another task, with its log. Not while Claude Code runs for it or its shell
+        runs: they work for the task they started in. It keeps its working folder (Claude keeps its transcripts per
+        folder), and gets the new task's other folders from its next turn on */
+    async moveConversation({ taskId, convId, targetTaskId }: { taskId: string; convId: string; targetTaskId: string }) {
+      const state = await readState();
+      const conv = getConversation(state, taskId, convId);
+      getTask(state, targetTaskId);
+      if (targetTaskId === taskId)
+        return;
+      if (isTerminal(conv) ? terminals.isRunning({ taskId, convId }) : conversations.isActive(convId))
+        throw new Error(isTerminal(conv) ? "The shell of this terminal is running: stop it first" : "Claude is working on this conversation: stop it first");
+      //The paths also check the ids
+      const [from, to] = isTerminal(conv)
+        ? [getTerminalDir(taskId, convId), getTerminalDir(targetTaskId, convId)]
+        : [getConversationLogPath(taskId, convId), getConversationLogPath(targetTaskId, convId)];
+
+      await updateState(newState => {
+        const source = getTask(newState, taskId);
+        const target = getTask(newState, targetTaskId);
+        const moving = getConversation(newState, taskId, convId);
+        source.conversations = source.conversations.filter(c => c !== moving);
+        target.conversations.push(moving);
+        touchTask(source);
+        touchTask(target);
+      });
+      conversations.moveToTask(convId, targetTaskId);
+
+      await mkdir(path.dirname(to), { recursive: true });
+      try {
+        await rm(to, { recursive: true, force: true });
+        await rename(from, to);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
+          throw e;
+      }
+      if (!isTerminal(conv)) //its header names the task
+        await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
     },
 
     /** The global settings (see settings.ts) */

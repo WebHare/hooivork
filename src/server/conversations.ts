@@ -236,6 +236,20 @@ export class ConversationRunner extends EventEmitter {
     return this.conversations.has(convId);
   }
 
+  /** Whether Claude Code runs for the conversation: a turn, or a process kept for background tasks or still exiting.
+      It works for the task it was started for (its todo tools, the log after the turn), so the conversation can't
+      move to another task meanwhile */
+  isActive(convId: string) {
+    return Boolean(this.conversations.get(convId)?.running || this.processes.has(convId));
+  }
+
+  /** The conversation moved to another task (only while it isn't active) */
+  moveToTask(convId: string, taskId: string) {
+    const live = this.conversations.get(convId);
+    if (live)
+      live.taskId = taskId;
+  }
+
   /** Store what the conversation's turn is doing now (`turnState`), so a restart can tell a turn was cut off.
       A turn that `started` also clears a dismissal (also when it has ended by the time this runs). These run one at
       a time, and store the state at the time they run */

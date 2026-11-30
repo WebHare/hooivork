@@ -72,6 +72,10 @@ browser: the Resume button, or Enter.
 Stop ends the shell and keeps the log. Removing the terminal from its task, or deleting the task, ends the shell
 and deletes the log.
 
+A terminal whose shell doesn't run can move to another workspace (see "Moving a conversation" in [ui.md](ui.md)):
+its folder (`output.log`, `history`, `meta.json`) moves to the new task's folder, and resuming starts the new shell
+there. While its shell runs it can't move, as the shell writes its log and history in the old task's folder.
+
 ## In the browser
 
 The terminal talks to the backend over the WebSocket (see `src/shared/protocol.ts`, `src/server/push.ts`):

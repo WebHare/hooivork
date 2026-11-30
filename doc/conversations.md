@@ -332,6 +332,9 @@ its prompt, the default permission mode and model, and a name that follows Claud
 - "Open in Terminal" uses AppleScript and macOS Terminal.
 - Removing a conversation from a task, or deleting the task, keeps Claude's transcript (but deletes the log in
   the task's folder).
+- A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background
+  tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
+  and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
 - Messages sent while Claude works can't be taken back or edited before Claude reads them, and Stop drops them
   instead of putting them back in the message box.

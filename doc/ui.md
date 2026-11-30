@@ -19,8 +19,9 @@ browser.
 ## Lists
 
 All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`
-(`react-aria-components`) by `src/client/components/Grid.tsx`. It also supports drag and drop, which we may use later
-(eg. to move a conversation to another workspace).
+(`react-aria-components`) by `src/client/components/Grid.tsx`. A list can let its rows be dragged and accept drops
+on its rows (React Aria's `useDragAndDrop`); the conversation list and the workspace list use that to move a
+conversation, see "Moving a conversation" below.
 
 - **One selected row.** Clicking a row selects it, and so does moving to it with the keyboard. The selection stays on
   the same workspace or conversation when the list is sorted again (eg. because a workspace was updated).
@@ -53,7 +54,7 @@ when it started, until its next message.
 The workspace's menu: New conversation…, New terminal, Properties…, Delete…
 
 The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
-[conversations.md](conversations.md)), Settings…, Remove from task…
+[conversations.md](conversations.md)), Settings…, Move to workspace…, Remove from workspace…
 
 The todo item's menu: Edit, Mark as done/not done, Delete…
 
@@ -98,6 +99,29 @@ left out; only a primary folder that can't be resolved stops a conversation or t
 
 Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
 a `tasks.yml` gives every task a copy of its workspace's folders, see [storage.md](storage.md).
+
+### Moving a conversation
+
+A Claude conversation or a terminal can move to another workspace, eg. when it was started in the wrong one or the
+work split off.
+
+- **Dragging** a row of the conversation list onto a row of the workspace list moves it to that workspace. The row
+  it would land on is outlined; dropping between rows, or on its own workspace, does nothing. It works from the
+  All workspaces list too, but needs the workspaces column: with it collapsed, use the menu.
+- **Move to workspace…** in the conversation's menu asks for the workspace in a dialog, so it also works with the
+  keyboard and with the workspaces column collapsed. It is greyed out when there is no other workspace.
+- Afterwards the workspace it went to is selected, with the moved conversation selected in it.
+- **Not while it runs.** A Claude conversation can't move while a turn runs or Claude Code is kept for its
+  background tasks, a terminal can't while its shell runs: those work for the workspace they started in (Claude's
+  todo tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
+  the API refuses with "stop it first". Stop it first, or wait until it's done.
+- What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
+  question it has), and its log or the terminal's folder (`tasks/<task id>/...`, see [storage.md](storage.md)). The
+  log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
+  an update ("Last update").
+- It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
+  its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
+  on the new workspace's todo list. A terminal's next shell starts in its last working directory, as before.
 
 The dialog is `src/client/components/TaskDialog.tsx`; the API calls are `addTask`, `updateTask`, `getTask` and
 `resolveFolders` in `src/server/api.ts`.

@@ -3,7 +3,7 @@
 
 import type { PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -526,6 +526,66 @@ test("Removing a conversation stops a Claude Code that only runs for its backgro
   await api.removeConversation({ taskId, convId });
   assert.equal(claude.turns[0].options.abortController!.signal.aborted, true);
   assert.equal(runner.getLive(convId).running, false);
+});
+
+/* Moving a conversation to another workspace (see "Moving a conversation" in doc/ui.md) */
+
+test("A conversation moves to another workspace with its log, and its next turn gets that workspace's folders", async () => {
+  const { getConversationLogPath } = await import("../src/server/config.ts");
+  const extra = mkdtempSync(path.join(home, "move-"));
+  const { claude, runner, api, taskId, convId, status } = await setup(async function* () {
+    yield init("fake-session-move", home);
+    yield resultMessage(false, "Done");
+  });
+  await until(runner, convId, ended, "the end of the first turn");
+  await eventually(async () => assert.equal((await status()).canMove, true, "once Claude Code has exited"));
+  const log = getConversationLogPath(taskId, convId);
+  mkdirSync(path.dirname(log), { recursive: true });
+  writeFileSync(log, "the log");
+
+  const target = await api.addTask({ title: "Other", folders: [{ type: "folder", value: extra }] });
+  await api.moveConversation({ taskId, convId, targetTaskId: target });
+  assert.equal((await api.listConversations({ taskId })).some(c => c.id === convId), false);
+  const moved = (await api.listConversations({ taskId: target })).find(c => c.id === convId);
+  assert.equal(moved?.cwd, home, "it keeps its working folder");
+  assert.equal(existsSync(log), false);
+  assert.equal(readFileSync(getConversationLogPath(target, convId), "utf8"), "the log");
+
+  await api.sendMessage({ taskId: target, convId, text: "Again" });
+  await until(runner, convId, ended, "the end of the turn after the move");
+  assert.equal(claude.turns.at(-1)!.options.cwd, home);
+  assert.equal(claude.turns.at(-1)!.options.resume, "fake-session-move");
+  assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [extra], "the new workspace's folders");
+
+  await api.moveConversation({ taskId: target, convId, targetTaskId: target }); //its own workspace: nothing changes
+  await assert.rejects(api.moveConversation({ taskId: target, convId, targetTaskId: "00000000-0000-0000-0000-000000000000" }), /No such workspace/);
+  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /No such conversation/);
+});
+
+test("A conversation can't move while Claude works on it or Claude Code runs for its background tasks", async () => {
+  let release = () => {}, finish = () => {};
+  const taskEnded = new Promise<void>(resolve => release = resolve);
+  const turnDone = new Promise<void>(resolve => finish = resolve);
+  const { runner, api, taskId, convId, status } = await setup(async function* () {
+    yield init("fake-session-move-bg", home);
+    yield streamText("Working");
+    await turnDone;
+    yield backgroundTasks("build");
+    yield resultMessage(false, "Started");
+    await taskEnded;
+    yield backgroundTasks();
+  }, new FakeViewers, 30);
+  const target = await api.addTask({ title: "Other", folders: [{ type: "folder", value: home }] });
+  assert.equal((await status()).canMove, false);
+  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /stop it first/);
+  finish();
+  await until(runner, convId, ended, "the end of the turn");
+  assert.equal((await status()).canMove, false, "Claude Code still runs for the background task");
+  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /stop it first/);
+  release();
+  await eventually(async () => assert.equal((await status()).canMove, true));
+  await api.moveConversation({ taskId, convId, targetTaskId: target });
+  assert.ok((await api.listConversations({ taskId: target })).some(c => c.id === convId));
 });
 
 /** The settings of a Claude conversation as the API lists them */

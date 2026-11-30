@@ -27,7 +27,8 @@ prints (or `/?token=<the token>`) once more; the token itself stays the same.
 ```
 
 The rule: small things that describe a task go into `tasks.yml`, anything that grows goes into the task's own
-folder `tasks/<task id>/`. Deleting a task deletes that folder.
+folder `tasks/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
+conversation" in [ui.md](ui.md)) moves its entry in `tasks.yml` and its log or terminal folder along.
 
 Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
 records its session id. What the task's folder does hold is a readable log of each Claude conversation, one
