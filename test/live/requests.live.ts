@@ -290,3 +290,20 @@ test("Claude puts what you ask it to remind you of on the task's todo list, with
   assert.equal(todos.length, 1, `expected one todo item, got ${JSON.stringify(todos)}`);
   assert.match(todos[0].title, /Jan/);
 });
+
+test("Claude archives the conversation with archive_this_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
+  const statusOf = async (api: Awaited<ReturnType<typeof start>>["api"], taskId: string, convId: string) =>
+    (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+
+  const asked = await start("We're done here. Please archive this conversation.");
+  const done = await asked.wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  for (let tries = 0; (await statusOf(asked.api, asked.taskId, asked.convId)).status !== "archived" && tries < 50; ++tries)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await statusOf(asked.api, asked.taskId, asked.convId)).status, "archived", `final message: ${asked.results.at(-1)}`);
+
+  const notAsked = await start("Reply with only the word hi.");
+  await notAsked.wait("the end of the turn", l => !l.running);
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal((await statusOf(notAsked.api, notAsked.taskId, notAsked.convId)).status, "done");
+});

@@ -933,3 +933,157 @@ test("Images sent along with a message reach Claude as image blocks before the t
   await until(runner, imageOnly, ended, "the image-only conversation");
   assert.deepEqual(claude.turns.at(-1)!.content, [imageBlock("image/png", png)]);
 });
+
+test("Only a Done or Dismissed conversation can be archived; then it is read-only and doesn't count for the task", async () => {
+  const viewers = new FakeViewers;
+  const runner = new ConversationRunner({
+    query: fakeClaude(async function* (turn) {
+      yield init(`fake-session-archive-${turn.prompt}`, home);
+      if (turn.prompt === "hang")
+        await new Promise(() => { });
+      yield resultMessage(false, turn.prompt === "question" ? "Which file?" : "Done");
+    }).query,
+    classify: async text => text === "Which file?" ? { kind: "question", summary: "Which file" } : { kind: "done", summary: "" },
+    stopGraceMs: 50
+  });
+  trackUnread([runner], viewers);
+  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const taskId = await api.addTask({ title: "Archive", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string) => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+  const taskStatus = async () => (await api.listTasks()).find(t => t.id === taskId)!.status;
+
+  const question = await api.startConversation({ taskId, prompt: "question" });
+  await eventually(async () => assert.equal((await statusOf(question)).status, "question"));
+  assert.equal((await statusOf(question)).canArchive, false);
+  await assert.rejects(api.archiveConversation({ taskId, convId: question }), /Only a conversation that is Done or Dismissed/);
+  await api.dismissConversation({ taskId, convId: question });
+  assert.equal((await statusOf(question)).canArchive, true, "a dismissed one can be archived");
+
+  const hanging = await api.startConversation({ taskId, prompt: "hang" });
+  await until(runner, hanging, l => l.running);
+  assert.equal((await statusOf(hanging)).canArchive, false);
+  await assert.rejects(api.archiveConversation({ taskId, convId: hanging }), /Done or Dismissed/);
+
+  const done = await api.startConversation({ taskId, prompt: "done" });
+  await until(runner, done, ended);
+  await eventually(async () => assert.equal((await statusOf(done)).unread, true));
+  assert.equal((await statusOf(done)).canArchive, true);
+  await api.archiveConversation({ taskId, convId: done });
+  const archived = await statusOf(done);
+  assert.equal(archived.status, "archived");
+  assert.equal(archived.statusLabel, "Archived");
+  assert.notEqual(archived.archived, "");
+  assert.equal(archived.unread, false, "archiving marks it read");
+  assert.equal(archived.canSend, false);
+  assert.equal(archived.canArchive, false);
+  assert.equal(archived.canDismiss, false);
+
+  //Read-only
+  await assert.rejects(api.sendMessage({ taskId, convId: done, text: "more" }), /archived: unarchive it first/);
+  await assert.rejects(api.updateConversation({ taskId, convId: done, name: "New name" }), /archived/);
+  await assert.rejects(api.openConversationInTerminal({ taskId, convId: done }), /archived/);
+  await assert.rejects(api.stopConversation({ taskId, convId: done }), /archived/);
+
+  //Archived ones don't count for the task's status
+  await api.stopConversation({ taskId, convId: hanging });
+  await until(runner, hanging, ended);
+  await api.archiveConversation({ taskId, convId: hanging });
+  viewers.look(question);
+  await api.archiveConversation({ taskId, convId: question });
+  assert.equal(await taskStatus(), "", "only archived conversations: no status");
+
+  await api.unarchiveConversation({ taskId, convId: done });
+  assert.equal((await statusOf(done)).status, "done");
+  assert.equal((await statusOf(done)).archived, "");
+  await api.unarchiveConversation({ taskId, convId: question });
+  assert.equal((await statusOf(question)).status, "dismissed", "it is Dismissed again");
+  assert.equal(await taskStatus(), "done");
+  await api.sendMessage({ taskId, convId: done, text: "more" });
+  await until(runner, done, ended);
+});
+
+test("Claude's archive_this_conversation archives the conversation after the turn, if it ends well", async () => {
+  /** The conversation of each prompt (the prompts differ), for the script to archive */
+  const convIds = new Map<string, string>();
+  const convIdOf = async (prompt: string) => {
+    while (!convIds.has(prompt))
+      await new Promise(resolve => setTimeout(resolve, 1));
+    return convIds.get(prompt)!;
+  };
+  const refusals = new Map<string, string>();
+  let runner: InstanceType<typeof ConversationRunner>;
+  runner = new ConversationRunner({
+    query: fakeClaude(async function* (turn) {
+      yield init(`fake-session-selfarchive-${turn.prompt}`, home);
+      const convId = await convIdOf(turn.prompt);
+      if (turn.prompt === "background")
+        yield backgroundTasks("server");
+      if (turn.prompt === "open request") {
+        void turn.ask("AskUserQuestion", colourQuestions, "toolu_archive_q");
+        while (!runner.getLive(convId).requests.length)
+          await new Promise(resolve => setTimeout(resolve, 1));
+      }
+      refusals.set(turn.prompt, runner.requestArchive(convId));
+      if (turn.prompt === "open request")
+        await new Promise(() => { }); //stopped by the test
+      if (turn.prompt === "fail")
+        yield resultMessage(true, "API error");
+      else
+        yield resultMessage(false, turn.prompt === "question" ? "Archive it, or keep it?" : "Archiving it.");
+    }).query,
+    classify: async text => text.endsWith("?") ? { kind: "question", summary: "Archive or keep" } : { kind: "done", summary: "" },
+    stopGraceMs: 50
+  });
+  const notified: string[] = [];
+  runner.on("attention", (_taskId: string, convId: string) => notified.push(convId));
+  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const taskId = await api.addTask({ title: "Self-archive", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string) => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+  const start = async (prompt: string) => {
+    const convId = await api.startConversation({ taskId, prompt });
+    convIds.set(prompt, convId);
+    return convId;
+  };
+
+  const fine = await start("archive");
+  await until(runner, fine, ended);
+  assert.equal(refusals.get("archive"), "");
+  await eventually(async () => assert.equal((await statusOf(fine)).status, "archived"));
+  assert.ok(!notified.includes(fine), "no notification: you asked for it");
+
+  const failing = await start("fail");
+  await until(runner, failing, ended);
+  assert.equal(refusals.get("fail"), "", "the tool can't know yet");
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal((await statusOf(failing)).status, "error", "a failed turn isn't archived");
+
+  const asking = await start("question");
+  await eventually(async () => assert.equal((await statusOf(asking)).status, "question"));
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal((await statusOf(asking)).status, "question", "a turn that ends with a question isn't archived");
+
+  const background = await start("background");
+  await until(runner, background, ended);
+  assert.match(refusals.get("background")!, /background tasks are still running \(server\)/);
+  assert.equal((await statusOf(background)).status, "background");
+  await api.stopConversation({ taskId, convId: background });
+
+  const open = await start("open request");
+  await eventually(async () => assert.ok(refusals.has("open request")));
+  assert.match(refusals.get("open request")!, /question or permission request is still waiting/);
+  await api.stopConversation({ taskId, convId: open });
+  await until(runner, open, ended);
+  assert.notEqual((await statusOf(open)).status, "archived");
+
+  //The tool tells Claude what happens, or why it refused
+  const { archiveTool, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
+  const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
+  const accepted = await archiveTool(() => "").handler({}, undefined);
+  assert.equal(accepted.isError, undefined);
+  assert.match(text(accepted), /will be archived when this turn ends/);
+  const refused = await archiveTool(() => "Not archived: because.").handler({}, undefined);
+  assert.equal(refused.isError, true);
+  assert.equal(text(refused), "Not archived: because.");
+  assert.ok(allowedTools.has("mcp__hooivork__archive_this_conversation"));
+  assert.match(toolInstructions, /explicitly asks you to archive/);
+});

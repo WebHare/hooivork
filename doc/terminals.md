@@ -43,6 +43,7 @@ attention. That gives the terminal's status in the conversation list:
 | Failed (exit *n*) | The last command ended with an exit code other than 0 |
 | Ready | The shell is at its prompt |
 | Shell ended | No shell is running |
+| Archived | You archived it (only possible once its shell has ended), see "Ending and resuming" |
 
 - The bell only counts while a command runs: at the prompt bash rings it itself, eg. when tab completion finds
   nothing. Programs that wait for input without ringing the bell (most password prompts, y/n questions) just look
@@ -68,6 +69,10 @@ pty closes with the backend, so bash gets a SIGHUP and exits.
 
 Resuming starts a new shell on the same log, in the last working directory, with a "new shell" divider. In the
 browser: the Resume button, or Enter.
+
+An archived terminal (see "Archiving conversations and terminals" in [ui.md](ui.md)) can't be resumed: the
+browser shows that it is archived instead of the Resume button, and the backend refuses `term.open` for it. Only a
+terminal whose shell has ended can be archived.
 
 Stop ends the shell and keeps the log. Removing the terminal from its task, or deleting the task, ends the shell
 and deletes the log.

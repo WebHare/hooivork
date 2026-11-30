@@ -64,6 +64,8 @@ export function App() {
   const [taskDetails, setTaskDetails] = useState<TaskDetails | null>(null);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [convId, setConvId] = useState("");
+  /** "1": the conversation list also shows the archived conversations and terminals */
+  const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const now = useNow();
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
@@ -89,7 +91,10 @@ export function App() {
   const collapsed = workspacesCollapsed === "1";
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
-  const conversation = conversations.find(c => c.id === convId);
+  /** The conversations in the list: archived ones only when you asked for them */
+  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
+  const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
+  const conversation = shownConversations.find(c => c.id === convId);
 
   /** Run something that talks to the backend, showing its error if it fails */
   const run = useCallback(async (action: () => Promise<unknown>) => {
@@ -235,6 +240,16 @@ export function App() {
     }
   });
 
+  /** Archive a conversation or terminal. If archived ones aren't shown it disappears from the list, and so does the
+      selection */
+  const archiveConversation = (c: ConversationItem) => run(async () => {
+    await api.archiveConversation({ taskId: c.taskId, convId: c.id });
+    if (!showArchived && c.id === convId)
+      setConvId("");
+  });
+
+  const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ taskId: c.taskId, convId: c.id }));
+
   /** Move a conversation to another workspace, and select it there */
   const moveConversation = (from: { taskId: string; convId: string }, targetTaskId: string) => run(async () => {
     if (from.taskId === targetTaskId)
@@ -337,13 +352,15 @@ export function App() {
       </div>}
       <div className="pane__bar hint">{taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}</div>
       <div className="list">
-        <Grid id="conversations" columns={conversationColumns} rows={conversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
-          onOpen={() => setDialog("conversationSettings")}
+        <Grid id="conversations" columns={conversationColumns} rows={shownConversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
+          onOpen={() => setDialog("conversationSettings")} rowClass={c => c.archived ? "conversation--archived" : undefined}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
           menu={c => [
-            { label: "Open in Terminal", disabled: c.type !== "claude", action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
+            { label: "Open in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
+            { label: "Archive", disabled: !c.canArchive, action: () => void archiveConversation(c) },
+            { label: "Unarchive", disabled: !c.archived, action: () => void unarchiveConversation(c) },
             "separator",
             { label: "Settings…", action: () => setDialog("conversationSettings") },
             { label: "Move to workspace…", disabled: !c.canMove || tasks.length < 2, action: () => setDialog("moveConversation") },
@@ -352,12 +369,16 @@ export function App() {
       </div>
       <div className="pane__bar pane__bar--bottom">
         <div className="buttons">
-          <button disabled={conversation?.type !== "claude"} onClick={() => void run(() => api.openConversationInTerminal({ taskId, convId }))}>Open in Terminal</button>
+          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => void run(() => api.openConversationInTerminal({ taskId, convId }))}>Open in Terminal</button>
           <button disabled={!conversation?.canStop} onClick={() => void run(() => api.stopConversation({ taskId, convId }))}>Stop</button>
           <button disabled={!conversation} onClick={() => setDialog("conversationSettings")}>Settings…</button>
           <button disabled={!conversation} onClick={() => void removeConversation(conversation)}>Remove from workspace</button>
         </div>
         {conversation && <div className="hint">Working in {conversation.cwd}</div>}
+        <label className="checkbox">
+          <input type="checkbox" checked={Boolean(showArchived)} onChange={e => setShowArchived(e.target.checked ? "1" : "")} />
+          Show archived conversations{archivedCount > 0 && ` (${archivedCount})`}
+        </label>
       </div>
     </div>
   );
@@ -373,33 +394,38 @@ export function App() {
   const chatPanel = (
     <div className="pane">
       {conversation?.type === "terminal"
-        ? <TerminalPane taskId={taskId} convId={conversation.id} />
+        ? <TerminalPane taskId={taskId} convId={conversation.id} archived={Boolean(conversation.archived)} />
         : <>
           {conversation
             ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} />
             : <div className="empty">{taskId ? "Select a conversation, or send a message to start one" : "Select a workspace"}</div>}
-          <div className="pane__bar pane__bar--bottom">
-            <PromptInput className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`} onChange={setMessage}
-              attachments={attachments} onAttachmentsChange={setAttachments}
-              onKeyDown={e => {
-                if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
-                  e.preventDefault();
-                  setMessage(shownSuggestion);
-                  return;
-                }
-                if (isSendKey(settings.sendKey, e)) {
-                  e.preventDefault();
-                  if (canSend)
-                    void sendMessage();
-                }
-              }} />
-            <div className="message__footer">
-              <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
-              <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
-              {!conversation && <span className="hint">for new conversations</span>}
-              <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length)} onClick={() => void sendMessage()}>Send</button>
+          {conversation?.archived
+            ? <div className="pane__bar pane__bar--bottom archived">
+              <span>This conversation is archived, and read-only.</span>
+              <button onClick={() => void unarchiveConversation(conversation)}>Unarchive</button>
             </div>
-          </div>
+            : <div className="pane__bar pane__bar--bottom">
+              <PromptInput className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`} onChange={setMessage}
+                attachments={attachments} onAttachmentsChange={setAttachments}
+                onKeyDown={e => {
+                  if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
+                    e.preventDefault();
+                    setMessage(shownSuggestion);
+                    return;
+                  }
+                  if (isSendKey(settings.sendKey, e)) {
+                    e.preventDefault();
+                    if (canSend)
+                      void sendMessage();
+                  }
+                }} />
+              <div className="message__footer">
+                <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
+                <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
+                {!conversation && <span className="hint">for new conversations</span>}
+                <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length)} onClick={() => void sendMessage()}>Send</button>
+              </div>
+            </div>}
         </>}
     </div>
   );

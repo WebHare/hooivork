@@ -91,6 +91,7 @@ tasks:
         question: Which config file     # optional: what Claude wants after its last turn
         turnState: working              # optional: working, input or error, see "Resume" in conversations.md
         dismissed: true                 # optional: you dismissed what it wanted, until the next turn
+        archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
       - id: b126d0c25465
         type: terminal                  # a terminal (no type: a Claude conversation)
         name: Fix the frobnicator shell

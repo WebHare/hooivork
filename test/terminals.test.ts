@@ -183,3 +183,21 @@ test("A terminal moves to another workspace with its folder, only while its shel
   assert.equal(moved?.type, "terminal");
   assert.equal(moved?.status, "ended");
 });
+
+test("Only a terminal whose shell has ended can be archived", { timeout: 30_000 }, async () => {
+  const { api, taskId, convId, row, task, expect } = await setup();
+  await expect("shell", "Ready");
+  assert.equal((await row()).canArchive, false);
+  await assert.rejects(api.archiveConversation({ taskId, convId }), /Only a terminal whose shell has ended/);
+
+  await api.stopConversation({ taskId, convId });
+  await expect("ended");
+  assert.equal((await row()).canArchive, true);
+  await api.archiveConversation({ taskId, convId });
+  assert.equal((await row()).status, "archived");
+  assert.equal((await task()).status, "", "an archived terminal doesn't count for the task");
+  await assert.rejects(api.updateConversation({ taskId, convId, name: "Renamed" }), /This terminal is archived/);
+
+  await api.unarchiveConversation({ taskId, convId });
+  await expect("ended", "Shell ended");
+});

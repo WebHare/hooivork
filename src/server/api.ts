@@ -21,7 +21,7 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 
-export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended";
+export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived";
 
 const statusLabels: Record<StatusKey, string> = {
   resume: "Resume",
@@ -35,7 +35,8 @@ const statusLabels: Record<StatusKey, string> = {
   error: "Error",
   new: "Not started",
   shell: "Ready",
-  ended: "Shell ended"
+  ended: "Shell ended",
+  archived: "Archived"
 };
 
 export interface Services {
@@ -97,6 +98,15 @@ function getClaudeStatus(conv: Conversation, conversations: ConversationRunner) 
 
 /** You can dismiss what a conversation wants from you: a question, a request or a turn to resume */
 const dismissable: StatusKey[] = ["resume", "input", "question"];
+
+/** You can archive a Claude conversation that is done (also when dismissed), and a terminal whose shell has ended */
+const archivable: StatusKey[] = ["done", "dismissed", "ended"];
+
+/** An archived conversation or terminal is read-only: refuse what would change it or continue it */
+function checkNotArchived(conv: Conversation) {
+  if (conv.archived)
+    throw new Error(`This ${isTerminal(conv) ? "terminal" : "conversation"} is archived: unarchive it first`);
+}
 
 /** A terminal's status, from what its shell is doing (see shellstate.ts) */
 function getTerminalStatus(term: TerminalStatus): { status: StatusKey; label: string } {
@@ -197,10 +207,12 @@ export function createAPI(services: Services) {
     async listTasks() {
       const state = await readState();
       return await Promise.all(state.tasks.map(async task => {
-        const statuses = await Promise.all(task.conversations.map(conv => getConversationStatus(task.id, conv, services)));
+        //Archived conversations and terminals are done with: they don't count
+        const active = task.conversations.filter(conv => !conv.archived);
+        const statuses = await Promise.all(active.map(conv => getConversationStatus(task.id, conv, services)));
         const working = statuses.filter(s => s.status === "working").length;
-        const unread = task.conversations.filter(conv => conv.unread).length;
-        const best = Math.min(...task.conversations.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread))));
+        const unread = active.filter(conv => conv.unread).length;
+        const best = Math.min(...active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread))));
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
         return {
           id: task.id,
@@ -357,8 +369,8 @@ export function createAPI(services: Services) {
             id: conv.id,
             name: conv.name,
             type: "terminal" as const,
-            status,
-            statusLabel: label,
+            status: conv.archived ? "archived" as const : status,
+            statusLabel: conv.archived ? statusLabels.archived : label,
             statusDetail: "",
             cwd: term?.cwd || conv.cwd,
             started: conv.started,
@@ -369,6 +381,10 @@ export function createAPI(services: Services) {
             canMove: !terminals.isRunning({ taskId, convId: conv.id }),
             canDismiss: false,
             canSend: false,
+            /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
+            archived: conv.archived ?? "",
+            /** Its shell has ended: see archiveConversation */
+            canArchive: !conv.archived && archivable.includes(status),
             /** A command ended, or the shell exited, since you last looked at it */
             unread: Boolean(conv.unread)
           };
@@ -378,20 +394,24 @@ export function createAPI(services: Services) {
           id: conv.id,
           name: conv.name,
           type: "claude" as const,
-          status,
-          statusLabel: label,
+          status: conv.archived ? "archived" as const : status,
+          statusLabel: conv.archived ? statusLabels.archived : label,
           /** For "question": what Claude wants, in a few words. For "background": what the background tasks do */
-          statusDetail: status === "question" ? conv.question ?? "" : status === "background" ? live.background.join("; ") : "",
+          statusDetail: conv.archived ? "" : status === "question" ? conv.question ?? "" : status === "background" ? live.background.join("; ") : "",
           cwd: conv.cwd,
           started: conv.started,
           lastMessage: conv.lastMessage ?? conv.started,
-          canStop: live.running,
+          canStop: live.running && !conv.archived,
           /** It can move to another workspace: only while Claude Code doesn't run for it, see moveConversation */
           canMove: !conversations.isActive(conv.id),
           /** It has a question, needs input or has to be resumed: see dismissConversation */
-          canDismiss: dismissable.includes(status),
-          //Also while Claude works: the message goes to the running turn (see doc/conversations.md)
-          canSend: true,
+          canDismiss: !conv.archived && dismissable.includes(status),
+          //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
+          canSend: !conv.archived,
+          /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
+          archived: conv.archived ?? "",
+          /** It is Done or Dismissed: see archiveConversation */
+          canArchive: !conv.archived && archivable.includes(status),
           /** "" is Claude Code's default */
           /** The name follows Claude's title of the conversation */
           nameFromClaude: !conv.nameSetByUser,
@@ -483,6 +503,7 @@ export function createAPI(services: Services) {
         const found = getConversation(state, taskId, convId);
         if (isTerminal(found))
           throw new Error("Cannot send a message to a terminal");
+        checkNotArchived(found);
         delete found.unread;
         found.lastMessage = new Date().toISOString();
         touchTask(getTask(state, taskId));
@@ -499,6 +520,7 @@ export function createAPI(services: Services) {
         An empty name lets a Claude conversation follow Claude's title again. What's left out stays as it is */
     async updateConversation({ taskId, convId, name, permissionMode, model }: { taskId: string; convId: string; name?: string; permissionMode?: string; model?: string }) {
       const conv = getConversation(await readState(), taskId, convId);
+      checkNotArchived(conv);
       if (name !== undefined && !name.trim() && isTerminal(conv))
         throw new Error("A terminal needs a name");
       if (isTerminal(conv) && (permissionMode !== undefined || model !== undefined))
@@ -537,13 +559,15 @@ export function createAPI(services: Services) {
 
     /** Answer a question Claude asked, or allow or deny a tool call that needs permission (see toolrequests.ts) */
     async answerRequest({ taskId, convId, requestId, ...answer }: { taskId: string; convId: string; requestId: string } & RequestAnswer) {
-      getConversation(await readState(), taskId, convId); //check that it exists in this task
+      checkNotArchived(getConversation(await readState(), taskId, convId)); //also checks that it exists in this task
       conversations.answerRequest(convId, String(requestId), { allow: answer.allow === true, answers: answer.answers, message: answer.message, always: answer.always === true });
     },
 
     /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */
     async stopConversation({ taskId, convId }: { taskId: string; convId: string }) {
-      if (isTerminal(getConversation(await readState(), taskId, convId)))
+      const conv = getConversation(await readState(), taskId, convId);
+      checkNotArchived(conv);
+      if (isTerminal(conv))
         terminals.kill({ taskId, convId });
       else
         conversations.interrupt(convId);
@@ -553,14 +577,39 @@ export function createAPI(services: Services) {
         questions and permission requests (that stops the turn). Its status becomes Dismissed */
     async dismissConversation({ taskId, convId }: { taskId: string; convId: string }) {
       const conv = getConversation(await readState(), taskId, convId);
+      checkNotArchived(conv);
       if (isTerminal(conv) || !dismissable.includes(getClaudeStatus(conv, conversations).status))
         throw new Error("This conversation doesn't wait for you");
       await conversations.dismiss(convId);
     },
 
+    /** Archive a Claude conversation that is Done or Dismissed, or a terminal whose shell has ended. It is then
+        read-only (nothing can be sent to it, its settings can't change, a terminal can't be resumed) and the UI hides
+        it unless archived ones are shown. It no longer counts for the workspace's status, and isn't unread */
+    async archiveConversation({ taskId, convId }: { taskId: string; convId: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      if (conv.archived)
+        return;
+      if (!archivable.includes((await getConversationStatus(taskId, conv, services)).status))
+        throw new Error(isTerminal(conv) ? "Only a terminal whose shell has ended can be archived" : "Only a conversation that is Done or Dismissed can be archived");
+      await updateState(state => {
+        const found = getConversation(state, taskId, convId);
+        found.archived = new Date().toISOString();
+        delete found.unread;
+      });
+    },
+
+    /** Make an archived conversation or terminal normal again: it is Done, Dismissed or Shell ended as before */
+    async unarchiveConversation({ taskId, convId }: { taskId: string; convId: string }) {
+      await updateState(state => {
+        delete getConversation(state, taskId, convId).archived;
+      });
+    },
+
     /** Continue a Claude conversation in macOS Terminal with `claude --resume` */
     async openConversationInTerminal({ taskId, convId }: { taskId: string; convId: string }) {
       const conv = getConversation(await readState(), taskId, convId);
+      checkNotArchived(conv); //it would continue the conversation
       const command = getResumeCommand(conv, await getAdditionalFolders(taskId, conv.cwd));
       if (!command)
         throw new Error("This conversation hasn't started yet");

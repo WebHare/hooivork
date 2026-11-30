@@ -201,6 +201,9 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   finalText: string;
   /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
   titleTimer?: ReturnType<typeof setTimeout>;
+  /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
+      requestArchive */
+  archiveAfterTurn?: boolean;
 }
 
 /** Emits "live" (convId) on every change of a conversation's live state, "status" when a turn starts or ends or
@@ -264,6 +267,53 @@ export class ConversationRunner extends EventEmitter {
     const live = this.conversations.get(convId);
     if (live)
       live.taskId = taskId;
+  }
+
+  /** Claude's archive_this_conversation tool: archive the conversation once the running turn ends. Claude calls it
+      in the middle of its turn, so it can't be archived right away. Refuses (returns why) while Claude still waits
+      for the user (an open question or permission request), background tasks run, or the user sent another message
+      that the turn hasn't answered yet. Otherwise returns "", and the conversation is archived when the turn ends,
+      unless it ends with an error, is stopped, a background task runs by then, or Claude's final message turns out
+      to ask the user something (see endTurn) */
+  requestArchive(convId: string): string {
+    const live = this.conversations.get(convId);
+    if (!live?.running)
+      return "No turn of this conversation is running.";
+    if (live.requests.length)
+      return "Not archived: a question or permission request is still waiting for the user.";
+    const background = this.processes.get(convId)?.backgroundTasks ?? [];
+    if (background.length)
+      return `Not archived: background tasks are still running (${background.join("; ")}). Archive only once they have finished.`;
+    if (live.queued.length)
+      return "Not archived: the user sent another message that you haven't answered yet.";
+    live.archiveAfterTurn = true;
+    return "";
+  }
+
+  /** Archive the conversation after its turn, if Claude asked for it and the turn ended well. Returns whether it did */
+  private async archiveAfterTurn(live: LiveConversation, proc: ClaudeProcess | undefined): Promise<boolean> {
+    if (!live.archiveAfterTurn || live.running || live.stopped || live.error || this.conversations.get(live.convId) !== live)
+      return false;
+    if (proc && !proc.input.closed && proc.backgroundTasks.length)
+      return false;
+    const run = this.turnStateQueue.then(() => updateState(state => {
+      const conv = findConversation(state, live.convId);
+      if (!conv || conv.turnState || conv.question)
+        return false;
+      conv.archived = new Date().toISOString();
+      delete conv.unread;
+      return true;
+    }));
+    this.turnStateQueue = run.catch(() => { });
+    try {
+      const archived = await run;
+      if (archived)
+        this.emit("status");
+      return archived;
+    } catch (e) {
+      console.error(`Cannot archive the conversation: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   /** Store what the conversation's turn is doing now (`turnState`), so a restart can tell a turn was cut off.
@@ -526,7 +576,7 @@ export class ConversationRunner extends EventEmitter {
           canUseTool: this.canUseTool(proc),
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, archive: () => this.requestArchive(proc.convId) }) },
           ...(model ? { model } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})
@@ -684,9 +734,9 @@ export class ConversationRunner extends EventEmitter {
     } else if (live.error) {
       this.attention(live, "error", `Error: ${live.error}`);
     } else if (this.classify && live.finalText) {
-      void this.classifyTurn(live, this.classify);
+      void this.classifyTurn(live, this.classify, proc);
     } else {
-      this.attentionDone(live);
+      void this.archiveAfterTurn(live, proc).then(archived => archived || this.attentionDone(live));
     }
     this.closeWhenDone(proc, 0);
   }
@@ -728,7 +778,7 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Find out whether Claude's final message waits for the user, and store what it wants */
-  private async classifyTurn(live: LiveConversation, classify: Classifier) {
+  private async classifyTurn(live: LiveConversation, classify: Classifier, proc: ClaudeProcess) {
     let question = "";
     try {
       const outcome = await classify(live.finalText);
@@ -743,7 +793,7 @@ export class ConversationRunner extends EventEmitter {
       return; //the next turn started: this one's outcome is old news
     if (question)
       this.attention(live, "question", `Has a question: ${question}`);
-    else
+    else if (!await this.archiveAfterTurn(live, proc)) //you asked to archive it: nothing to tell
       this.attentionDone(live);
   }
 

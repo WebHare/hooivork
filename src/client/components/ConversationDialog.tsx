@@ -13,7 +13,7 @@ export function ConversationDialog({ taskId, conversation, onClose }: { taskId: 
   const [name, setName] = useState(initialName);
 
   async function save() {
-    if (name !== initialName)
+    if (name !== initialName && !conversation.archived)
       await api.updateConversation({ taskId, convId: conversation.id, name });
   }
 
@@ -21,10 +21,12 @@ export function ConversationDialog({ taskId, conversation, onClose }: { taskId: 
     <Dialog title={`Settings of '${conversation.name}'`} okLabel="Save" onClose={onClose} onSubmit={save}>
       <Field label="Name">
         {claude
-          ? <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder={`${conversation.name} (Claude's title)`} autoFocus />
-          : <input type="text" value={name} onChange={e => setName(e.target.value)} required autoFocus />}
+          ? <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder={`${conversation.name} (Claude's title)`} readOnly={Boolean(conversation.archived)} autoFocus />
+          : <input type="text" value={name} onChange={e => setName(e.target.value)} required readOnly={Boolean(conversation.archived)} autoFocus />}
       </Field>
-      {claude && <div className="hint">Leave the name empty to use Claude's title for the conversation.</div>}
+      {conversation.archived
+        ? <div className="hint">This {claude ? "conversation" : "terminal"} is archived, and read-only. Unarchive it to change it.</div>
+        : claude && <div className="hint">Leave the name empty to use Claude's title for the conversation.</div>}
     </Dialog>
   );
 }

@@ -31,9 +31,10 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too).
+  - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
-  `canUseTool` allows all three without asking: `show_image` only reads a file, like `Read`, and the todo tools only
-  change the task's todo list, which you see and can change right away. They aren't in the SDK's `allowedTools`, as
+  `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
+  change the task's todo list, which you see and can change right away, and archiving can be undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
@@ -301,6 +302,7 @@ After every turn (finished, failed or stopped) the conversation is written to
 | Resume - Working, Resume - Needed input, Resume - Error | The backend was restarted while the conversation was Working, Needed your input or had an Error (see below) |
 | Dismissed | You dismissed what the conversation wanted from you (see below). Otherwise the same as Done |
 | Not started | No session id yet |
+| Archived | You archived it, or Claude did when you asked it to (see "Archiving"). Read-only, and hidden unless archived conversations are shown |
 
 ### What Claude wants after a turn
 
@@ -358,12 +360,35 @@ terminals).
 - Dismissing Needs your input stops the turn, as Stop does: its open requests are denied.
 - The next turn clears it, also one Claude starts by itself.
 
+### Archiving
+
+Archiving (see "Archiving conversations and terminals" in [ui.md](ui.md)) is stored as `archived` (the date) on
+the conversation in `tasks.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
+own conversation with the `archive_this_conversation` tool:
+
+- **Only when you ask.** The tool's description and the server's instructions tell Claude to use it only when you
+  explicitly ask it to archive the conversation, never on its own, and not when your last request failed or isn't
+  finished, or when it still has a question for you.
+- **Refusals.** The tool refuses, and tells Claude why, while a question or permission request of the turn is still
+  open, while background tasks run, or when you sent another message that the turn hasn't answered yet
+  (`ConversationRunner.requestArchive`).
+- **After the turn.** Claude calls the tool in the middle of its turn, so the conversation isn't archived right
+  away: the tool tells Claude it will be archived when the turn ends, and to end with a short final message
+  without questions. When the turn ends the conversation is archived, unless the turn failed (Error) or was
+  stopped, a background task runs by then, or Claude's final message turns out to ask you something (Has a
+  question, see "What Claude wants after a turn"). Then it just keeps that status. Being archived this way gives
+  no "Done" notification and doesn't make it unread: you asked for it.
+
+An archived conversation is read-only: the API refuses to send it a message, change its settings, stop or dismiss
+it, or open it in Terminal ("unarchive it first"). It doesn't count for the task's status, and is never unread.
+Unarchiving removes `archived`, and it is Done or Dismissed again.
+
 ### A task's status
 
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
 Resume statuses), Needs your input, Has a question, Unread, Working (a turn or a command running), Background task, Error (also a
 terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt), Not started, Shell ended.
-A task without conversations has no status. The browser tab's title counts the tasks that need you (Resume, Needs
+Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab's title counts the tasks that need you (Resume, Needs
 your input, Has a question or Unread), eg. "(2) Hooivork".
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,

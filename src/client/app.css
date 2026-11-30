@@ -768,3 +768,16 @@ textarea {
   gap: 6px;
   align-items: center;
 }
+
+/* An archived conversation or terminal: read-only, only listed when "Show archived conversations" is ticked */
+.grid .conversation--archived {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.pane__bar--bottom.archived {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+}
