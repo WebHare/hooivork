@@ -31,15 +31,20 @@ import type { Options, PermissionMode, PermissionResult, PermissionUpdate, SDKMe
 import type { QueryFunction } from "../src/server/conversations.ts";
 
 export interface FakeTurn {
+  /** The text of the message the turn answers */
   prompt: string;
+  /** The message's content as Claude Code got it: text, or blocks (eg. images and text) */
+  content: SDKUserMessage["message"]["content"];
   options: Options;
   /** The permission mode and model the Claude Code of this turn runs with now ("" if left to the default) */
   query: { permissionMode: string; model: string };
   /** Ask permission for a tool call, as Claude Code does, optionally with suggestions for "Always allow". Resolves
       with what the user decided */
   ask(toolName: string, input: Record<string, unknown>, toolUseID?: string, suggestions?: PermissionUpdate[]): Promise<PermissionResult>;
-  /** The messages that arrived while this turn ran and that it took in with takeQueued() */
+  /** The messages that arrived while this turn ran and that it took in with takeQueued(): their text */
   takenIn: string[];
+  /** The same messages as Claude Code got them */
+  takenInContent: Array<SDKUserMessage["message"]["content"]>;
   /** Take the messages that arrived while the turn runs into the turn. Yields their command_lifecycle messages */
   takeQueued(): Generator<SDKMessage, void>;
   /** Resolves when a message arrives while the turn runs (right away if one is waiting) */
@@ -70,6 +75,7 @@ export function fakeClaude(script: Script) {
       const answered = first.uuid ? [first.uuid] : [];
       const turn: FakeTurn = {
         prompt: getText(first),
+        content: first.message.content,
         options,
         query: current,
         ask: async (toolName, input, toolUseID = `toolu_fake_${++nextId}`, suggestions) => {
@@ -79,9 +85,11 @@ export function fakeClaude(script: Script) {
           return result;
         },
         takenIn: [],
+        takenInContent: [],
         takeQueued: function* () {
           for (const msg of waiting.splice(0)) {
             turn.takenIn.push(getText(msg));
+            turn.takenInContent.push(msg.message.content);
             if (msg.uuid) {
               answered.push(msg.uuid);
               yield lifecycle(msg.uuid, "started");

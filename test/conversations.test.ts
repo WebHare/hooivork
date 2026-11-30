@@ -902,3 +902,34 @@ test("Dismissing a question, a turn to resume or open requests makes the convers
   await until(restarted.runner, question, ended);
   await eventually(async () => assert.equal((await statusOf(question, restarted.api)).status, "done"));
 });
+
+test("Images sent along with a message reach Claude as image blocks before the text", async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]).toString("base64");
+  const gif = Buffer.from("GIF89a....").toString("base64");
+  const imageBlock = (media_type: string, data: string) => ({ type: "image", source: { type: "base64", media_type, data } });
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-images", home);
+    if (turn.prompt === "Go")
+      await turn.messageArrived(); //Claude runs a tool meanwhile
+    yield* turn.takeQueued(); //and gets its result
+    yield resultMessage(false, "Seen");
+  });
+  await until(runner, convId, l => l.running, "the turn");
+  //Sent while the turn runs: queued with its images, which the live state only counts
+  await api.sendMessage({ taskId, convId, text: "Like this", images: [{ mimeType: "image/png", data: png }] });
+  assert.deepEqual(runner.getLive(convId).queued.map(({ text, images }) => ({ text, images })), [{ text: "Like this", images: 1 }]);
+  await until(runner, convId, ended, "the end of the first turn");
+  assert.equal(claude.turns[0].content, "Go", "without images the content stays text");
+  assert.deepEqual(claude.turns[0].takenInContent, [[imageBlock("image/png", png), { type: "text", text: "Like this" }]]);
+
+  //Only images, no text
+  await api.sendMessage({ taskId, convId, text: " ", images: [{ mimeType: "image/png", data: gif }] });
+  await until(runner, convId, ended, "the end of the second turn");
+  assert.deepEqual(claude.turns[1].content, [imageBlock("image/gif", gif)], "the type comes from the bytes");
+
+  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", images: [{ mimeType: "image/png", data: Buffer.from("<svg/>").toString("base64") }] }), /Not a PNG/);
+  await assert.rejects(api.startConversation({ taskId, prompt: " " }), /needs a prompt/);
+  const imageOnly = await api.startConversation({ taskId, prompt: "", images: [{ mimeType: "image/png", data: png }] });
+  await until(runner, imageOnly, ended, "the image-only conversation");
+  assert.deepEqual(claude.turns.at(-1)!.content, [imageBlock("image/png", png)]);
+});

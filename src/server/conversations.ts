@@ -5,6 +5,7 @@
 import { getSessionInfo, query as sdkQuery, type CanUseTool, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
+import type { PromptImage } from "../shared/images.ts";
 import { getClaudeEnv } from "./claude.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
@@ -43,6 +44,8 @@ export interface LiveState {
 export interface QueuedMessage {
   id: string;
   text: string;
+  /** How many images were sent along with it (only the number: the live state is pushed to the browser often) */
+  images: number;
 }
 
 export interface StartTurnOptions {
@@ -53,7 +56,10 @@ export interface StartTurnOptions {
   cwd: string;
   /** The other folders of the task's workspace, which Claude may also work in (`--add-dir`) */
   additionalDirectories?: string[];
+  /** The text of the message. May be empty if it has images */
   prompt: string;
+  /** Images sent along with the message, checked by checkPromptImages() */
+  images?: PromptImage[];
   model: string;
   permissionMode: string;
 }
@@ -101,6 +107,16 @@ export interface RunnerOptions {
   titlePollMs?: number;
 }
 
+/** The content of a message for Claude: just the text, or with images the images followed by the text (if any) */
+export function getMessageContent(text: string, images: PromptImage[]): SDKUserMessage["message"]["content"] {
+  if (!images.length)
+    return text;
+  return [
+    ...images.map(image => ({ type: "image" as const, source: { type: "base64" as const, media_type: image.mimeType as "image/png", data: image.data } })),
+    ...text.trim() ? [{ type: "text" as const, text }] : []
+  ];
+}
+
 /** The messages for Claude Code, as the stream that query() reads its prompt from. Claude Code runs until it ends */
 class MessageQueue implements AsyncIterable<SDKUserMessage> {
   private messages: SDKUserMessage[] = [];
@@ -108,8 +124,8 @@ class MessageQueue implements AsyncIterable<SDKUserMessage> {
   closed = false;
 
   /** `uuid` lets Claude Code tell when it takes the message in (command_lifecycle) and which turn answered it */
-  push(text: string, uuid: string) {
-    this.messages.push({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, uuid } as SDKUserMessage);
+  push(text: string, images: PromptImage[], uuid: string) {
+    this.messages.push({ type: "user", message: { role: "user", content: getMessageContent(text, images) }, parent_tool_use_id: null, uuid } as SDKUserMessage);
     this.wake?.();
   }
 
@@ -304,7 +320,7 @@ export class ConversationRunner extends EventEmitter {
   startTurn(options: StartTurnOptions) {
     const existing = this.conversations.get(options.convId);
     if (existing?.running) {
-      this.queueMessage(existing, options.prompt);
+      this.queueMessage(existing, options.prompt, options.images ?? []);
       return;
     }
 
@@ -338,7 +354,7 @@ export class ConversationRunner extends EventEmitter {
     this.conversations.set(options.convId, live);
     const uuid = randomUUID();
     proc.unanswered.add(uuid);
-    proc.input.push(options.prompt, uuid);
+    proc.input.push(options.prompt, options.images ?? [], uuid);
     this.emit("live", live.convId);
     this.emit("status");
     this.storeTurnState(live.convId, true);
@@ -346,14 +362,14 @@ export class ConversationRunner extends EventEmitter {
     this.pollTitle(live);
   }
 
-  private queueMessage(live: LiveConversation, text: string) {
+  private queueMessage(live: LiveConversation, text: string, images: PromptImage[]) {
     const proc = this.processes.get(live.convId);
     if (live.stopped || !proc || proc.input.closed || proc.abort !== live.abort)
       throw new Error("Claude is stopping, try again when it has stopped");
     const id = randomUUID();
     proc.unanswered.add(id);
-    proc.input.push(text, id);
-    this.changed(live, { queued: [...live.queued, { id, text }] });
+    proc.input.push(text, images, id);
+    this.changed(live, { queued: [...live.queued, { id, text, images: images.length }] });
   }
 
   /** Stop the running turn. Without one, a Claude Code process that is only kept for its background tasks is

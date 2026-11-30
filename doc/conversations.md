@@ -72,6 +72,25 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
   Text you sent is then not in the chat anymore: send it again.
 - While the turn is being stopped, sending is refused ("Claude is stopping").
 
+### Images in a message
+
+A message can have images, pasted or dropped into the message box (see "Images in the message box" in
+[ui.md](ui.md)).
+
+- The browser reads each image as base64 when it is added, and sends them along with the message (`images` of the
+  API calls `sendMessage` and `startConversation`, `{ mimeType, data }` each).
+- The backend checks them (`checkPromptImages` in `imagetool.ts`): at most 10, each at most 5 MB, and a PNG, JPEG,
+  GIF or WebP by its first bytes. The media type is taken from those bytes, not from the browser, as the Claude API
+  refuses an image whose type doesn't match its data. Anything else refuses the whole message. The HTTP request
+  limit is large enough for 10 images of 5 MB (`maxBodySize` in `main.ts`).
+- The message goes to Claude Code with the images as `image` content blocks (base64), followed by a `text` block
+  with the text, if there is any. Without images the content stays plain text.
+- A message with images sent while Claude works is queued with its images, like any other. The live state that
+  goes to the browser only has the number of images (`queued` in `chat.live`), shown below the queued text.
+- The images aren't stored anywhere by Hooivork: they are in Claude's transcript, like the text. The prompt that
+  `tasks.yml` keeps for a conversation, and that is shown until Claude has written the turn to its transcript, is
+  only the text.
+
 ### Background tasks
 
 Claude can start a background task (eg. a Bash command with `run_in_background`, or a background subagent) and end
@@ -241,6 +260,9 @@ record of it). While its form is open the question itself isn't repeated in the 
   result, and `chatmodel.ts` turns the image blocks of `show_image` results into an `image` item with
   `<img src="data:...">` and the caption. The media type and base64 data are checked before they go into the
   attribute. Images that other tools return (eg. `Read` of a PNG) aren't shown.
+- The images the user sent along with a message (see "Images in a message") are a `userimage` item before the
+  message's text: smaller, next to each other, on the user's side. Only image blocks of messages the user typed
+  (no `origin`, or one of kind `human`), checked the same way.
 - The live state is pushed over the WebSocket (`chat.live`), at most every 100 ms: the rendered partial text,
   whether a turn is running, and the activity.
 - Reading a transcript is too expensive to do for every streamed token. So `transcriptVersion` only increases when

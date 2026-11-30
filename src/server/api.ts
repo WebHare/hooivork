@@ -10,6 +10,8 @@ import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
 import { getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
 import { getResumeCommand, openInTerminal } from "./claude.ts";
+import { checkPromptImages } from "./imagetool.ts";
+import type { PromptImage } from "../shared/images.ts";
 import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getWorkFolderType, getWorkFolderTypes } from "./plugins.ts";
@@ -418,8 +420,10 @@ export function createAPI(services: Services) {
       return { convId, transcriptVersion: live.transcriptVersion, items };
     },
 
-    async startConversation(data: { taskId: string; prompt: string; name?: string; permissionMode?: string; model?: string }) {
-      if (!data.prompt.trim())
+    /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any */
+    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string }) {
+      const images = checkPromptImages(data.images);
+      if (!data.prompt.trim() && !images.length)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
       checkModel(data.model);
@@ -443,7 +447,7 @@ export function createAPI(services: Services) {
         });
         touchTask(task);
       });
-      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt: data.prompt, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt: data.prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
       return convId;
     },
 
@@ -471,8 +475,9 @@ export function createAPI(services: Services) {
       return convId;
     },
 
-    async sendMessage({ taskId, convId, text }: { taskId: string; convId: string; text: string }) {
-      if (!text.trim())
+    async sendMessage({ taskId, convId, text, images: sentImages }: { taskId: string; convId: string; text: string; images?: PromptImage[] }) {
+      const images = checkPromptImages(sentImages);
+      if (!text.trim() && !images.length)
         return;
       const conv = await updateState(state => {
         const found = getConversation(state, taskId, convId);
@@ -486,7 +491,7 @@ export function createAPI(services: Services) {
       //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
       //task's other folders as they are now
       const additional = await getAdditionalFolders(taskId, conv.cwd);
-      conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
+      conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
     },
 
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs

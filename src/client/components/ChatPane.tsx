@@ -96,7 +96,10 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
-        {live?.queued.map((text, idx) => <div key={`queued-${idx}`} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">{text}</div>)}
+        {live?.queued.map((message, idx) => <div key={`queued-${idx}`} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
+          {message.text}
+          {message.images > 0 && <div className="chat__images-note">📎 {message.images === 1 ? "1 image" : `${message.images} images`}</div>}
+        </div>)}
         {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
       </div>
     </div>

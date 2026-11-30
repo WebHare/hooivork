@@ -9,6 +9,7 @@ import { ConversationDialog, ModelSelect, PermissionModeSelect, validDefaults, t
 import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { NewConversationDialog } from "./components/NewConversationDialog.tsx";
+import { PromptInput, toPromptImages, type Attachment } from "./components/PromptInput.tsx";
 import { describeSendKey, isSendKey, SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TerminalPane } from "./components/TerminalPane.tsx";
@@ -67,6 +68,8 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  /** Images pasted or dropped into the message box, sent along with the message */
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [suggestion, setSuggestion] = useState("");
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
@@ -243,13 +246,15 @@ export function App() {
 
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
-    if (!message.trim() || !taskId)
+    if ((!message.trim() && !attachments.length) || !taskId)
       return;
+    const images = toPromptImages(attachments);
     if (conversation)
-      await api.sendMessage({ taskId, convId: conversation.id, text: message });
+      await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
     else
-      setConvId(await api.startConversation({ taskId, prompt: message, ...newConversationDefaults }));
+      setConvId(await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults }));
     setMessage("");
+    setAttachments([]);
   });
 
   const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true);
@@ -374,7 +379,8 @@ export function App() {
             ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} />
             : <div className="empty">{taskId ? "Select a conversation, or send a message to start one" : "Select a workspace"}</div>}
           <div className="pane__bar pane__bar--bottom">
-            <textarea className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)})`} onChange={e => setMessage(e.target.value)}
+            <PromptInput className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`} onChange={setMessage}
+              attachments={attachments} onAttachmentsChange={setAttachments}
               onKeyDown={e => {
                 if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
                   e.preventDefault();
@@ -391,7 +397,7 @@ export function App() {
               <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
               <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
               {!conversation && <span className="hint">for new conversations</span>}
-              <button className="primary message__send" disabled={!canSend || !message.trim()} onClick={() => void sendMessage()}>Send</button>
+              <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length)} onClick={() => void sendMessage()}>Send</button>
             </div>
           </div>
         </>}

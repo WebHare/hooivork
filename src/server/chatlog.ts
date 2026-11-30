@@ -28,6 +28,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .tool { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .tool__name { font-weight: 600; }
 .image { align-self: flex-start; max-width: 100%; }
+.userimage { align-self: flex-end; max-width: 80%; }
+.userimage .chat-image { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.userimage .chat-image img { max-height: 240px; }
+.userimage .chat-image img + img { margin-top: 0; }
 .question { align-self: flex-start; max-width: 80%; background: #fff7e8; border: 1px solid #f0d9b5; padding: 8px 14px; }
 .chat-question p { margin: 0 0 4px; }
 .chat-question__header { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #8a5a00; }

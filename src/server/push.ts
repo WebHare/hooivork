@@ -153,7 +153,7 @@ class Client {
       partialHtml: live.partial ? renderMarkdown(live.partial) : "",
       activity: live.activity,
       error: live.error,
-      queued: live.queued.map(message => message.text),
+      queued: live.queued.map(message => ({ text: message.text, images: message.images })),
       requests: live.requests,
       transcriptVersion: live.transcriptVersion,
       suggestion: live.running ? "" : live.suggestion

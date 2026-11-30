@@ -199,6 +199,118 @@ textarea {
   resize: vertical;
 }
 
+/* The message box with its attached images (components/PromptInput.tsx) */
+.prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+
+  textarea {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+/* While images are dragged over it */
+.prompt--dragging textarea {
+  border-color: var(--accent);
+  outline: 2px dashed var(--accent);
+  outline-offset: -3px;
+}
+
+.prompt__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.prompt__attachment {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #fff;
+  font-size: 12px;
+
+  button {
+    border: 0;
+    background: none;
+  }
+}
+
+.prompt__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 2px 4px 2px 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  img {
+    width: 20px;
+    height: 20px;
+    object-fit: cover;
+    border-radius: 3px;
+    flex: none;
+  }
+}
+
+.prompt__remove {
+  padding: 0 6px 1px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+
+  &:hover:not(:disabled) {
+    color: var(--error);
+  }
+}
+
+.prompt__problem {
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* The image of an attachment, over everything else. Clicking it closes it, as does Escape or clicking elsewhere */
+.prompt__preview {
+  max-width: 90vw;
+  max-height: 90vh;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 25%);
+  cursor: zoom-out;
+
+  &::backdrop {
+    background: rgb(0 0 0 / 30%);
+  }
+
+  figure {
+    margin: 0;
+  }
+
+  img {
+    display: block;
+    max-width: calc(90vw - 18px);
+    max-height: calc(90vh - 48px);
+  }
+
+  figcaption {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+  }
+}
+
 /* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
 .message__footer {
   display: flex;

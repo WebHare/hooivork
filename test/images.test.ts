@@ -38,3 +38,19 @@ test("renderImageResult ignores results without valid images", () => {
   assert.equal(renderImageResult([image("image/svg+xml", "PHN2Zz4=")]), "");
   assert.equal(renderImageResult([image("image/png", `x" onerror="alert(1)`)]), "");
 });
+
+test("checkPromptImages takes the media type from the image's bytes and refuses anything else", async () => {
+  const { checkPromptImages } = await import("../src/server/imagetool.ts");
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]).toString("base64");
+  const gif = Buffer.from("GIF89a....").toString("base64");
+  const webp = Buffer.from("RIFF\0\0\0\0WEBPVP8 ").toString("base64");
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64");
+  assert.deepEqual(checkPromptImages(undefined), []);
+  assert.deepEqual(checkPromptImages([{ mimeType: "image/jpeg", data: png }, { mimeType: "image/gif", data: gif }, { mimeType: "", data: webp }, { mimeType: "image/jpeg", data: jpeg }]),
+    [{ mimeType: "image/png", data: png }, { mimeType: "image/gif", data: gif }, { mimeType: "image/webp", data: webp }, { mimeType: "image/jpeg", data: jpeg }]);
+  assert.throws(() => checkPromptImages("x"), /Invalid images/);
+  assert.throws(() => checkPromptImages([{ mimeType: "image/png", data: "not base64!" }]), /Invalid image data/);
+  assert.throws(() => checkPromptImages([{ mimeType: "image/png", data: Buffer.from("<svg/>").toString("base64") }]), /Not a PNG/);
+  assert.throws(() => checkPromptImages([{ mimeType: "image/png", data: Buffer.concat([Buffer.from(png, "base64"), Buffer.alloc(maxImageBytes)]).toString("base64") }]), /larger than/);
+  assert.throws(() => checkPromptImages(Array(11).fill({ mimeType: "image/png", data: png })), /At most 10 images/);
+});

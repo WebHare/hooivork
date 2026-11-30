@@ -92,7 +92,9 @@ needs no separate login.
 **The API** is request/response: `POST /api/<name>` with the parameter as JSON body, answered with
 `{ "result": ... }` or, with status 400, `{ "error": "..." }`. Every function in the object that `createAPI`
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
-typed without any generated code.
+typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
+images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
+both use are in `src/shared/`: the WebSocket protocol, and the limits for images (`images.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 

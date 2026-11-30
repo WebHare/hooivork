@@ -11,6 +11,26 @@ right. With a Claude conversation selected they are that conversation's settings
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
+### Images in the message box
+
+You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`, also used
+for the prompt in the New conversation dialog) takes them in two ways:
+
+- **Pasting** (Cmd+V) an image, eg. a screenshot copied to the clipboard. Pasting text still pastes the text.
+- **Dropping** image files onto it. While files are dragged over it, the box is outlined.
+
+The images are listed below the text, each with a small thumbnail and its name: the file's name, or "Screenshot 1.png",
+"Screenshot 2.png", ... for a pasted image that has no name of its own (the browser calls those `image.png`).
+
+- Clicking an image's name shows the image, large, in a popover over everything else. Clicking another one shows
+  that one instead. Clicking the image or outside it, or Escape, closes it.
+- The **×** after the name removes the image.
+- Only what Claude accepts can be added: PNG, JPEG, GIF and WebP images of at most 5 MB, at most 10 per message.
+  Other files are refused with a message below the box (click it to hide it), the rest are still added.
+- A message may be only images, without text: Send is enabled as soon as there is text or an image.
+- The images belong to the message being written, like its text: switching to another conversation keeps them, and
+  sending clears them.
+
 The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
 names of the workspaces then appears above the conversations, with a » button that shows the column again.
 Choosing a workspace in the pulldown selects it just like clicking it in the list: the conversations and todo list

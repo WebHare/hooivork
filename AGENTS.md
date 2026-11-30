@@ -28,7 +28,7 @@ and also run `npm run test:live`.
 | `src/server/` | The backend. Entry point `main.ts` |
 | `src/client/` | The React UI. Entry point `main.tsx`, loaded by `index.html` |
 | `public/` | Static files served as they are: the app manifest and icons |
-| `src/shared/` | Types used by both: the WebSocket protocol |
+| `src/shared/` | Types used by both: the WebSocket protocol, the limits for images |
 | `src/plugins/<name>/` | Optional plugins, eg. `webhare` |
 | `test/` | Tests |
 | `doc/` | Documentation |
