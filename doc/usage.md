@@ -1,0 +1,50 @@
+# Claude's usage limits
+
+With a claude.ai subscription (Pro, Max, Team, Enterprise), Claude Code may only use so much within a 5-hour
+session window and within a week, and some models have a weekly limit of their own. Hooivork shows how much of
+each is used, so you see a limit coming before Claude stops at it.
+
+## The meter
+
+The meter sits in the footer below the message box, left of Send (`components/UsageMeter.tsx`).
+
+- **The pill** has two thin bars: the 5-hour session window on top, the weekly window below. Next to them is the
+  highest percentage of all windows (including the model-specific ones), the one that will stop Claude first. A dot
+  on the left has the colour of the worst window.
+- **Colours**, per bar: green while normal, amber for a warning, red when critical. The red bar pulses from 98%.
+  The colour follows the severity the server gives each window; for a window without one: a warning from 75%,
+  critical from 90%.
+- **Hovering** shows every window with its percentage.
+- **Clicking** (or Enter/Space) opens a popup above the meter with:
+  - every window the server reports, grouped (session, weekly), each with its percentage, a bar, and when it
+    resets: "Resets in 2h 14m" within a day, else the weekday and time ("Resets Sun 04:00"), followed by the
+    full date and time;
+  - the model-specific windows, eg. "Weekly · Fable";
+  - the extra usage (paid overage) spent this month, when the plan has it enabled;
+  - a warning when a window is at 85% or more;
+  - when it was last updated, and a Refresh button. When the last update failed, the error is shown too, with the
+    windows from before.
+- Escape or a click elsewhere closes the popup.
+- The meter isn't shown when plan limits don't apply (Claude Code uses an API key, Bedrock or Vertex), when the
+  usage isn't known yet, or when it can't be fetched at all.
+
+## Where the numbers come from
+
+Claude Code knows the subscription's usage windows. The Agent SDK gives them with
+`usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })` on a running query: the data
+behind Claude Code's `/usage`. As its name says, the SDK may change or drop it in any release, so only
+`fetchPlanUsage` in `src/server/usage.ts` calls it, and `toUsageReport` reads the answer defensively. If it breaks,
+the meter disappears (or keeps its last numbers, with the error in the popup); nothing else is affected.
+
+- `fetchPlanUsage` starts Claude Code just for this, without a prompt, with the same environment as conversations
+  (`getClaudeEnv`), in the system's temporary folder, without settings (no hooks) and without saving a session.
+  It asks, and stops it. That takes about half a second and uses no tokens. After 30 seconds it gives up.
+- The answer's `limits` are the server's own rows: which windows apply, their labels, order and severity. Hooivork
+  shows those. An answer without them falls back on the named windows (`five_hour`, `seven_day`, `seven_day_opus`,
+  `seven_day_sonnet`, `model_scoped`).
+- The `UsageMonitor` keeps the latest report. It fetches when the backend starts, every 3 minutes while plan
+  limits apply (every 30 minutes when they don't or fetching fails), 5 seconds after a turn ends (but not more
+  often than once a minute), and when you click Refresh. One fetch runs at a time.
+- Each new report is pushed to every browser (the `usage` WebSocket message); a browser that connects asks for
+  the latest one (`getUsage`). Refresh calls `refreshUsage`.
+- The tests use a fake fetcher: they never start Claude Code for this.

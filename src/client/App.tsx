@@ -13,6 +13,7 @@ import { PromptInput, toPromptImages, type Attachment } from "./components/Promp
 import { describeSendKey, isSendKey, SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TerminalPane } from "./components/TerminalPane.tsx";
+import { UsageMeter } from "./components/UsageMeter.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { closeNotification, listenForNotifications } from "./notifications.ts";
 import { useSettings } from "./settings.ts";
@@ -423,6 +424,7 @@ export function App() {
                 <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
                 <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
                 {!conversation && <span className="hint">for new conversations</span>}
+                <UsageMeter />
                 <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length)} onClick={() => void sendMessage()}>Send</button>
               </div>
             </div>}

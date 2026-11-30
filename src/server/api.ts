@@ -18,6 +18,8 @@ import { getWorkFolderType, getWorkFolderTypes } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { describeWorkFolder, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
+import type { UsageMonitor } from "./usage.ts";
+import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 
@@ -42,6 +44,8 @@ const statusLabels: Record<StatusKey, string> = {
 export interface Services {
   conversations: ConversationRunner;
   terminals: TerminalRunner;
+  /** Claude's plan usage limits, for the usage meter. Not in the tests: it would start the real Claude Code */
+  usage?: UsageMonitor;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -670,6 +674,17 @@ export function createAPI(services: Services) {
       }
       if (!isTerminal(conv)) //its header names the task
         await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
+    },
+
+    /** Claude's plan usage limits as last fetched (see usage.ts), null if not (yet) known. Every browser gets them
+        pushed when they're fetched again */
+    async getUsage(): Promise<UsageReport | null> {
+      return services.usage?.current ?? null;
+    },
+
+    /** Fetch Claude's plan usage limits now, eg. when you open the usage popup */
+    async refreshUsage(): Promise<UsageReport | null> {
+      return await services.usage?.refresh() ?? null;
     },
 
     /** The global settings (see settings.ts) */

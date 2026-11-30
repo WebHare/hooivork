@@ -8,6 +8,7 @@
 | [conversations.md](conversations.md) | How Claude conversations are run and shown |
 | [terminals.md](terminals.md) | How terminals are run, logged, resumed and shown |
 | [settings.md](settings.md) | The global settings, changed in the UI, and what each one does |
+| [usage.md](usage.md) | The usage meter: Claude's 5-hour, weekly and model-specific plan limits |
 | [notifications.md](notifications.md) | Desktop notifications when a conversation or terminal wants you |
 | [plugins.md](plugins.md) | The plugin interface and the WebHare plugin |
 | [development.md](development.md) | Working on Hooivork: hot reloading, testing, known limitations, ideas |

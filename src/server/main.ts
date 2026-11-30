@@ -24,6 +24,7 @@ import { ensureHomeDir, homeDir, loadConfig } from "./config.ts";
 import { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
+import { UsageMonitor } from "./usage.ts";
 import { setLastMessage } from "./state.ts";
 import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
@@ -73,12 +74,15 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor };
   await services.terminals.recoverSessions();
   //Keep the readable log in the task's folder up to date
   services.conversations.on("turnEnded", (taskId: string, convId: string) => {
     writeChatLog(taskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
   });
+  //A turn used some of Claude's plan limits: fetch them again for the usage meter
+  services.conversations.on("turnEnded", () => services.usage?.turnEnded());
+  services.usage!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
   trackUnread([services.conversations, services.terminals], push);
@@ -160,6 +164,7 @@ async function main() {
     console.log("\nStopping Hooivork");
     services.terminals.close(); //writes the end markers to the terminal logs
     services.conversations.close();
+    services.usage?.stop();
     vite?.stop();
     process.exit(0);
   }

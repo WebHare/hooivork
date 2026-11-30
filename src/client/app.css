@@ -781,3 +781,167 @@ textarea {
   justify-content: space-between;
   color: var(--muted);
 }
+
+/* The usage meter left of the Send button (components/UsageMeter.tsx) */
+
+.usage {
+  position: relative;
+  margin-left: auto;
+
+  & + .message__send {
+    margin-left: 0;
+  }
+}
+
+.usage__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+}
+
+.usage__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.usage__bars {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 48px;
+}
+
+.usage__track {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4e4e7;
+}
+
+.usage__track--large {
+  height: 6px;
+  margin: 4px 0 2px;
+}
+
+.usage__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s;
+}
+
+.usage__fill--normal {
+  background: #10b981;
+}
+
+.usage__fill--warning {
+  background: #f59e0b;
+}
+
+.usage__fill--critical {
+  background: #f43f5e;
+}
+
+.usage__fill--pulse {
+  animation: usage-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes usage-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.usage__value {
+  min-width: 3ch;
+  font: 500 11px/1 ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.usage__percent--warning {
+  color: #b45309;
+}
+
+.usage__percent--critical {
+  color: #e11d48;
+}
+
+.usage__popup {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 280px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+}
+
+.usage__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.usage__plan {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.usage__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  & + & {
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.usage__rowhead {
+  display: flex;
+  justify-content: space-between;
+}
+
+.usage__percent {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.usage__reset,
+.usage__extra {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.usage__warning {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 12px;
+}
+
+.usage__error {
+  color: var(--error);
+  font-size: 12px;
+}
+
+.usage__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

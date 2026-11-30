@@ -38,6 +38,7 @@ turns, stops Vite and exits.
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
+| `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
 | `plugins.ts` | The plugin interface and loading plugins |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
@@ -62,6 +63,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat |
+| `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
 | `components/TaskDialog.tsx`, `NewConversationDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
@@ -94,7 +96,8 @@ needs no separate login.
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
-both use are in `src/shared/`: the WebSocket protocol, and the limits for images (`images.ts`).
+both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and the usage report
+(`usage.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 
@@ -102,6 +105,7 @@ both use are in `src/shared/`: the WebSocket protocol, and the limits for images
 |---|---|---|
 | `changed` | to browser | Tasks, conversations or their statuses changed: fetch the lists again |
 | `settings` | to browser | The global settings changed (also in another browser), with the new settings |
+| `usage` | to browser | Claude's plan usage limits were fetched again, with the new report (see usage.md) |
 | `notify` | to browser | A conversation or terminal wants attention: the browser may show a desktop notification (see notifications.md) |
 | `chat.watch` | to backend | Push the live state of this conversation |
 | `view` | to backend | The conversation or terminal the user has selected, and whether the browser tab is visible (sent again when either changes). Showing it in a visible tab marks it read |

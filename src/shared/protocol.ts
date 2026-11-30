@@ -2,6 +2,7 @@
    (see server/api.ts) */
 
 import type { Settings } from "./settings.ts";
+import type { UsageReport } from "./usage.ts";
 
 /** Browser to backend */
 export type ClientMessage =
@@ -25,6 +26,8 @@ export type ServerMessage =
   | { type: "changed" }
   /** The global settings were changed (in any browser) */
   | { type: "settings"; settings: Settings }
+  /** Claude's plan usage limits were fetched again (see server/usage.ts) */
+  | { type: "usage"; usage: UsageReport }
   | ChatLiveMessage
   | TermDataMessage
   | { type: "term.error"; attachId: number; message: string }
