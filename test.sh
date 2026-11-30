@@ -1,7 +1,8 @@
 #!/bin/bash
-# Runs the checks a change has to pass: type-checking, the tests and the UI build.
-# Used by .gitlab-ci.yml, and can be run locally the same way. Expects the dependencies to be
-# installed (npm ci). Does not run the live tests, they need a Claude login (npm run test:live).
+# Runs the checks a change has to pass: type-checking, the tests and the build.
+# Used by .github/workflows/build.yml and .gitlab-ci.yml, and can be run locally the same way.
+# Expects the dependencies to be installed (npm ci). Does not run the live tests, they need a
+# Claude login (npm run test:live).
 set -euo pipefail
 cd "$(dirname "$0")"
 

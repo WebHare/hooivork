@@ -1,0 +1,103 @@
+name: Build
+
+# Builds and tests every push and pull request, like .gitlab-ci.yml: the checks themselves are in test.sh.
+# Pushing a tag v<version> also publishes that version to npm, through npm's trusted publishing (OIDC, no token)
+# with a provenance attestation. See "Publishing to npm" in doc/development.md.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a release halfway
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux as in GitLab CI, and macOS, where Hooivork is developed and used
+        runner: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: ./test.sh
+
+      # The package as it would be published. test.sh has built it already, so skip prepack's second build
+      - name: Pack
+        if: matrix.runner == 'ubuntu-24.04'
+        run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v7
+        if: matrix.runner == 'ubuntu-24.04'
+        with:
+          name: package
+          path: hooivork-*.tgz
+          if-no-files-found: error
+
+  # The required check for merging. A skipped or cancelled job can permit merging, so this job always runs and
+  # fails unless every test job succeeded.
+  build:
+    needs: [test]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require passing tests
+        env:
+          TEST_RESULT: ${{ needs.test.result }}
+        run: test "$TEST_RESULT" = success
+
+  publish:
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # npm's trusted publisher for hooivork names this workflow file and this environment. Protection rules on the
+    # environment (eg. required reviewers, only tags v*) apply to every publish
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm exchanges for a short-lived publish token
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or newer
+      - name: Update npm
+        run: |
+          npm install -g npm@11
+          npm --version
+
+      - name: Check that the tag matches the version in package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(node -p 'require("./package.json").version')
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG doesn't match version $VERSION in package.json"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+
+      # The tarball that was tested. --provenance is automatic with trusted publishing, but makes it explicit
+      - name: Publish
+        run: npm publish hooivork-*.tgz --access public --provenance

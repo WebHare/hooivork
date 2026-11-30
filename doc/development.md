@@ -44,9 +44,10 @@ npm run test:live  # the live tests with the real Claude, see below
 ```
 
 `./test.sh` runs the checks every change must pass, in order: `npm run check`, `npm test` and `npm run build`. It
-expects the dependencies to be installed already. GitLab CI (`.gitlab-ci.yml`) runs `npm ci` and then `./test.sh`
-in a `node:24` container on Linux, so a check that should run in CI goes into `test.sh`, not into the CI file. The
-live tests need a Claude login, so CI doesn't run them.
+expects the dependencies to be installed already. GitHub Actions (`.github/workflows/build.yml`, on Linux and macOS)
+and GitLab CI (`.gitlab-ci.yml`, in a `node:24` container on Linux) run `npm ci` and then `./test.sh`, so a check
+that should run in CI goes into `test.sh`, not into the CI files. The live tests need a Claude login, so CI doesn't
+run them.
 
 `npm test` covers what needs no browser or real Claude: the state file, working folders, ids, access control,
 rendering the conversation log, running conversations (with a fake Claude) and the terminal statuses (with real
@@ -141,12 +142,29 @@ Hooivork is published to npm as `hooivork`, so it can be installed with `npm ins
 - The package only contains `dist/` (plus `package.json`, `README.md` and `LICENSE`). `--dev` doesn't work from it.
 - npm may skip node-pty's install scripts; the backend restores the execute bit of node-pty's `spawn-helper` itself.
 
-To publish a new version: commit everything, then
+### Releasing
+
+GitHub Actions (`.github/workflows/build.yml`) runs `./test.sh` on Linux and macOS for every push and pull request
+(the `build` job is the one check to require for merging), and publishes to npm when a tag `v<version>` is pushed:
 
 ```sh
 npm version <patch|minor|major>   # updates package.json and package-lock.json, commits and tags v<version>
-npm publish                       # runs `npm run build` first (prepack)
-git push --follow-tags
+git push github main --follow-tags
 ```
 
-`npm pack` builds the same tarball into the current folder, to check what would be published.
+The publish job only runs after the tests passed, refuses a tag that doesn't match the version in `package.json`,
+and publishes the tarball the tests built (`npm pack`). `npm pack` locally builds the same tarball, to check what
+would be published.
+
+It publishes with npm's *trusted publishing*: npm trusts this repository's workflow through OIDC, so there is no
+npm token in the repository, and every version gets a provenance attestation (shown as "Built and signed on GitHub
+Actions" on npmjs.com, checked by `npm audit signatures`). That needs, once:
+
+1. The package to exist on npm, which needs one publish by hand from a clean checkout of the tag:
+   `npm login`, then `npm publish --access public`.
+2. On npmjs.com, the package's Settings → Trusted publishing → GitHub Actions: organization `WebHare`, repository
+   `hooivork`, workflow `build.yml`, environment `npm`.
+3. On GitHub, the repository's Settings → Environments → `npm`, limited to tags `v*`, and optionally with required
+   reviewers so someone approves each publish.
+4. Then on npmjs.com, Settings → Publishing access: "Require two-factor authentication and disallow tokens", so the
+   workflow (and 2FA by hand) is the only way to publish.
