@@ -1,0 +1,31 @@
+/* Typed access to the backend's API (server/api.ts): `await api.listTasks()` is a POST to /api/listTasks */
+
+import type { API } from "../server/api.ts";
+
+export type { API };
+export type TaskRow = Awaited<ReturnType<API["listTasks"]>>[number];
+export type TaskDetails = Awaited<ReturnType<API["getTask"]>>;
+export type ConversationRow = Awaited<ReturnType<API["listConversations"]>>[number];
+export type TodoRow = Awaited<ReturnType<API["listTodos"]>>[number];
+/** A workspace folder, with what it resolves to or why it can't be resolved */
+export type FolderInfo = TaskDetails["folders"][number];
+export type WorkFolderTypeInfo = Awaited<ReturnType<API["getWorkFolderTypes"]>>[number];
+export type ChatItem = Awaited<ReturnType<API["getChat"]>>["items"][number];
+
+async function call(method: string, params: unknown): Promise<unknown> {
+  const response = await fetch(`/api/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(params ?? null)
+  });
+  if (response.status === 401)
+    throw new Error("Not logged in. Open the URL that Hooivork printed when it started.");
+  const body = await response.json() as { result?: unknown; error?: string };
+  if (!response.ok)
+    throw new Error(body.error ?? `API call ${method} failed (${response.status})`);
+  return body.result;
+}
+
+export const api = new Proxy({}, {
+  get: (_target, method: string) => (params: unknown) => call(method, params)
+}) as API;

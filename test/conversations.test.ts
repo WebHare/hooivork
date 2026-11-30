@@ -1,0 +1,826 @@
+/* Tests for running conversations, with a scripted fake Claude (see fakeclaude.ts): questions, permission requests,
+   stopping and the statuses the API reports. They run against a temporary data folder */
+
+import type { PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+import { assistantText, backgroundTasks, colourQuestions, fakeClaude, init, promptSuggestion, resultMessage, sessionState, statusMode, streamText, type Script } from "./fakeclaude.ts";
+import { eventually, FakeViewers, until, type LiveState } from "./helpers.ts";
+import type { TitleFunction } from "../src/server/conversations.ts";
+
+const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
+process.env.HOOIVORK_HOME = home; //before config.ts is loaded
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const { ConversationRunner } = await import("../src/server/conversations.ts");
+const { createAPI } = await import("../src/server/api.ts");
+const { trackUnread } = await import("../src/server/unread.ts");
+
+/** A runner with a fake Claude running `script`, the API on top of it, and a task to start conversations in */
+async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
+  const claude = fakeClaude(script);
+  const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs, sessionTitle });
+  trackUnread([runner], viewers);
+  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: home }] });
+  const convId = await api.startConversation({ taskId, prompt: "Go", name });
+  const status = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+  const task = async () => (await api.listTasks()).find(t => t.id === taskId)!;
+  return { claude, runner, viewers, api, taskId, convId, status, task };
+}
+
+const ended = (live: LiveState) => !live.running;
+
+test("Claude's questions wait for the user's answers", async () => {
+  let answer: PermissionResult | undefined;
+  const { runner, api, taskId, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-1", home);
+    answer = await turn.ask("AskUserQuestion", colourQuestions, "toolu_q1");
+    yield streamText("Thanks");
+    yield resultMessage();
+  });
+
+  const live = await until(runner, convId, l => l.requests.length > 0, "the question");
+  assert.equal(live.running, true);
+  assert.deepEqual(live.requests, [{ kind: "question", id: "toolu_q1", questions: colourQuestions.questions }]);
+  assert.equal((await status()).status, "input");
+  assert.equal((await status()).statusLabel, "Needs your input");
+  assert.equal((await status()).canStop, true);
+  assert.equal((await status()).canSend, true, "a message can be sent while Claude works");
+
+  await assert.rejects(api.answerRequest({ taskId, convId, requestId: "toolu_q1", allow: true, answers: { "Not asked?": "x" } }), /not one of the questions/);
+  assert.equal(runner.getLive(convId).requests.length, 1, "a wrong answer leaves the question open");
+
+  await api.answerRequest({ taskId, convId, requestId: "toolu_q1", allow: true, answers: { "Which colour?": "Blue", "Which fruits?": "Apple, kiwi" } });
+  await until(runner, convId, ended, "the end of the turn");
+  assert.deepEqual(answer, { behavior: "allow", updatedInput: { ...colourQuestions, answers: { "Which colour?": "Blue", "Which fruits?": "Apple, kiwi" } } });
+  assert.equal((await status()).status, "done");
+  assert.equal(runner.getLive(convId).error, "");
+
+  await assert.rejects(api.answerRequest({ taskId, convId, requestId: "toolu_q1", allow: true }), /already been answered/);
+});
+
+test("Dismissing the questions denies the tool call", async () => {
+  let answer: PermissionResult | undefined;
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    answer = await turn.ask("AskUserQuestion", colourQuestions, "toolu_q2");
+    yield resultMessage();
+  });
+  await until(runner, convId, l => l.requests.length > 0, "the question");
+  await api.answerRequest({ taskId, convId, requestId: "toolu_q2", allow: false });
+  await until(runner, convId, ended);
+  assert.equal(answer?.behavior, "deny");
+});
+
+test("Other tools get a permission request that can be allowed or denied with a reason", async () => {
+  const answers: PermissionResult[] = [];
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    answers.push(await turn.ask("Bash", { command: "npm test" }, "toolu_b1"));
+    answers.push(await turn.ask("Bash", { command: "rm -rf /" }, "toolu_b2"));
+    yield resultMessage();
+  });
+
+  const first = await until(runner, convId, l => l.requests[0]?.id === "toolu_b1", "the first request");
+  assert.equal(first.requests[0].kind, "permission");
+  assert.match(first.requests[0].kind === "permission" ? first.requests[0].detailHtml : "", /npm test/);
+  await api.answerRequest({ taskId, convId, requestId: "toolu_b1", allow: true });
+
+  await until(runner, convId, l => l.requests[0]?.id === "toolu_b2", "the second request");
+  await api.answerRequest({ taskId, convId, requestId: "toolu_b2", allow: false, message: "Certainly not" });
+  await until(runner, convId, ended);
+  assert.deepEqual(answers, [
+    { behavior: "allow", updatedInput: { command: "npm test" } },
+    { behavior: "deny", message: "Certainly not" }
+  ]);
+});
+
+test("Always allow returns Claude Code's suggestions as updatedPermissions", async () => {
+  const suggestions: PermissionUpdate[] = [
+    { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test:*" }], behavior: "allow", destination: "localSettings" }
+  ];
+  const answers: PermissionResult[] = [];
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    answers.push(await turn.ask("Bash", { command: "npm test" }, "toolu_a1", suggestions));
+    answers.push(await turn.ask("Bash", { command: "npm test" }, "toolu_a2", suggestions));
+    answers.push(await turn.ask("Bash", { command: "ls" }, "toolu_a3"));
+    yield resultMessage();
+  });
+
+  const first = await until(runner, convId, l => l.requests[0]?.id === "toolu_a1", "the first request");
+  assert.deepEqual(first.requests[0].kind === "permission" && first.requests[0].alwaysAllow,
+    ["Allow Bash(npm test:*) in this folder (.claude/settings.local.json)"]);
+  await api.answerRequest({ taskId, convId, requestId: "toolu_a1", allow: true, always: true });
+
+  //Plain Allow doesn't apply them
+  await until(runner, convId, l => l.requests[0]?.id === "toolu_a2", "the second request");
+  await api.answerRequest({ taskId, convId, requestId: "toolu_a2", allow: true });
+
+  //Without suggestions there is no Always allow, and asking for it is a plain allow
+  const third = await until(runner, convId, l => l.requests[0]?.id === "toolu_a3", "the third request");
+  assert.deepEqual(third.requests[0].kind === "permission" && third.requests[0].alwaysAllow, []);
+  await api.answerRequest({ taskId, convId, requestId: "toolu_a3", allow: true, always: true });
+  await until(runner, convId, ended);
+  assert.deepEqual(answers, [
+    { behavior: "allow", updatedInput: { command: "npm test" }, updatedPermissions: suggestions },
+    { behavior: "allow", updatedInput: { command: "npm test" } },
+    { behavior: "allow", updatedInput: { command: "ls" } }
+  ]);
+});
+
+test("Requests made at the same time can be answered in any order", async () => {
+  let results: PermissionResult[] = [];
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    results = await Promise.all([turn.ask("Read", { file_path: "/a" }, "toolu_r1"), turn.ask("Read", { file_path: "/b" }, "toolu_r2")]);
+    yield resultMessage();
+  });
+  await until(runner, convId, l => l.requests.length === 2, "both requests");
+  await api.answerRequest({ taskId, convId, requestId: "toolu_r2", allow: false });
+  assert.deepEqual(runner.getLive(convId).requests.map(r => r.id), ["toolu_r1"]);
+  await api.answerRequest({ taskId, convId, requestId: "toolu_r1", allow: true });
+  await until(runner, convId, ended);
+  assert.deepEqual(results.map(r => r.behavior), ["allow", "deny"]);
+});
+
+test("Stop denies open requests with interrupt, and a stopped turn isn't an error", async () => {
+  let answer: PermissionResult | undefined;
+  const { runner, api, taskId, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-3", home);
+    answer = await turn.ask("AskUserQuestion", colourQuestions);
+    yield resultMessage(true); //Claude Code reports an interrupted turn as an error result
+  });
+  await until(runner, convId, l => l.requests.length > 0, "the question");
+  await api.stopConversation({ taskId, convId });
+  await until(runner, convId, ended);
+  assert.deepEqual(answer, { behavior: "deny", message: "The user stopped the turn.", interrupt: true });
+  assert.equal(runner.getLive(convId).error, "");
+  assert.deepEqual(runner.getLive(convId).requests, []);
+  assert.equal((await status()).status, "done");
+});
+
+test("Stop aborts the turn if Claude doesn't end it after the denial", async () => {
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    await turn.ask("Bash", { command: "sleep 1000" });
+    await new Promise(() => {}); //hangs
+    yield resultMessage();
+  });
+  await until(runner, convId, l => l.requests.length > 0, "the request");
+  await api.stopConversation({ taskId, convId });
+  const live = await until(runner, convId, ended, "the abort");
+  assert.equal(live.error, "");
+});
+
+test("A failing turn ends with an error and clears its requests", async () => {
+  const { runner, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-crash", home);
+    void turn.ask("Bash", { command: "ls" }); //Claude Code dies while this one is open
+    await new Promise(resolve => setTimeout(resolve, 10));
+    throw new Error("Claude Code crashed");
+  });
+  const live = await until(runner, convId, ended);
+  assert.equal(live.error, "Claude Code crashed");
+  assert.deepEqual(live.requests, []);
+  assert.equal((await status()).status, "error");
+});
+
+test("The session id and folder Claude reports are stored", async () => {
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-2", home);
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
+});
+
+test("show_image is allowed without asking", async () => {
+  let answer: PermissionResult | undefined;
+  const { runner, convId } = await setup(async function* (turn) {
+    answer = await turn.ask("mcp__hooivork__show_image", { path: "a.png" });
+    yield resultMessage();
+  });
+  const live = await until(runner, convId, ended);
+  assert.deepEqual(answer, { behavior: "allow", updatedInput: { path: "a.png" } });
+  assert.deepEqual(live.requests, []);
+});
+
+test("The todo tools are allowed without asking", async () => {
+  const answers: PermissionResult[] = [];
+  const { runner, convId } = await setup(async function* (turn) {
+    answers.push(await turn.ask("mcp__hooivork__add_todo", { title: "Deploy" }));
+    answers.push(await turn.ask("mcp__hooivork__list_todos", {}));
+    yield resultMessage();
+  });
+  const live = await until(runner, convId, ended);
+  assert.deepEqual(answers.map(a => a.behavior), ["allow", "allow"]);
+  assert.deepEqual(live.requests, []);
+});
+
+test("A turn that ends while nobody looks makes the conversation unread, until someone looks", async () => {
+  const { runner, viewers, api, taskId, convId, status, task } = await setup(async function* () {
+    yield init("fake-session-u1", home);
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal((await status()).unread, true));
+  assert.equal((await status()).status, "done", "the status itself stays");
+  assert.equal((await task()).status, "unread");
+  assert.equal((await task()).statusLabel, "Unread");
+  assert.equal((await task()).unread, 1);
+
+  viewers.look(convId);
+  await eventually(async () => assert.equal((await status()).unread, false));
+  assert.equal((await task()).status, "done");
+
+  //Sending a message marks it read too
+  viewers.seen.clear();
+  await api.sendMessage({ taskId, convId, text: "Again" });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal((await status()).unread, true));
+  await api.sendMessage({ taskId, convId, text: "And again" });
+  assert.equal((await status()).unread, false);
+});
+
+test("A turn that ends while someone looks doesn't make it unread", async () => {
+  const viewers = new FakeViewers;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => release = resolve);
+  const { runner, convId, status } = await setup(async function* () {
+    yield init("fake-session-u2", home);
+    await gate;
+    yield resultMessage();
+  }, viewers);
+  await until(runner, convId, l => l.running);
+  viewers.look(convId);
+  release();
+  await until(runner, convId, ended);
+  await new Promise(resolve => setTimeout(resolve, 50)); //give a wrong unread update the time to happen
+  assert.equal((await status()).unread, false);
+});
+
+test("A task shows the most urgent status of its conversations", async () => {
+  const releases: Array<() => void> = [];
+  const { runner, viewers, api, taskId, convId, task } = await setup(async function* (turn) {
+    yield init(`fake-session-${turn.prompt}`, home);
+    if (turn.prompt === "ask")
+      await turn.ask("AskUserQuestion", colourQuestions, "toolu_task");
+    else if (turn.prompt === "work")
+      await new Promise<void>(resolve => releases.push(resolve));
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal((await task()).status, "unread"));
+  viewers.look(convId);
+  await eventually(async () => assert.equal((await task()).status, "done"));
+
+  const working = await api.startConversation({ taskId, prompt: "work" });
+  await until(runner, working, l => l.running);
+  assert.equal((await task()).status, "working");
+
+  const unread = await api.startConversation({ taskId, prompt: "done" });
+  await until(runner, unread, ended);
+  await eventually(async () => assert.equal((await task()).status, "unread"));
+
+  const asking = await api.startConversation({ taskId, prompt: "ask" });
+  await until(runner, asking, l => l.requests.length > 0);
+  assert.equal((await task()).status, "input");
+  assert.equal((await task()).statusLabel, "Needs your input");
+
+  viewers.look(asking); //looking at the question: its turn won't end unread
+  await api.answerRequest({ taskId, convId: asking, requestId: "toolu_task", allow: false });
+  await until(runner, asking, ended);
+  viewers.look(unread);
+  await eventually(async () => assert.equal((await task()).status, "working"));
+  viewers.look(working);
+  releases.forEach(release => release());
+  await until(runner, working, ended);
+  await eventually(async () => assert.equal((await task()).status, "done"));
+});
+
+test("A task without Claude conversations has no status", async () => {
+  const runner = new ConversationRunner({ query: fakeClaude(async function* () {}).query });
+  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const taskId = await api.addTask({ title: "Empty", folders: [{ type: "folder", value: home }] });
+  assert.equal((await api.listTasks()).find(t => t.id === taskId)?.status, "");
+});
+
+test("Claude Code's suggestion for the next prompt is kept until the next turn starts", async () => {
+  let turns = 0;
+  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+    ++turns;
+    yield init("fake-session-suggest", home);
+    yield resultMessage(false, "Done");
+    if (turns === 1)
+      yield promptSuggestion(" Run the tests \n");
+  });
+  //The suggestion comes after the result, so it may come after the turn ended
+  const live = await until(runner, convId, l => ended(l) && Boolean(l.suggestion), "the suggestion");
+  assert.equal(live.suggestion, "Run the tests");
+  assert.equal(claude.turns[0].options.promptSuggestions, true);
+
+  await api.sendMessage({ taskId, convId, text: "Run the tests" });
+  assert.equal(runner.getLive(convId).suggestion, "", "a new turn clears the suggestion");
+  assert.equal((await until(runner, convId, ended, "the end of the second turn")).suggestion, "");
+});
+
+test("Claude gets the other folders of the workspace, as they are at the start of each turn", async () => {
+  const extra = mkdtempSync(path.join(home, "extra-"));
+  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+    yield init("fake-session-folders", home);
+    yield resultMessage(false, "Done");
+  });
+  await until(runner, convId, ended, "the end of the first turn");
+  assert.equal(claude.turns[0].options.cwd, home);
+  assert.deepEqual(claude.turns[0].options.additionalDirectories, []);
+  assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, "1", "Claude reads their CLAUDE.md files too");
+
+  const setFolders = (...values: string[]) => api.updateTask({ taskId, title: "Test", folders: values.map(value => ({ type: "folder", value })) });
+  await setFolders(home, extra);
+  await api.sendMessage({ taskId, convId, text: "Again" });
+  await until(runner, convId, ended, "the end of the second turn");
+  assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [extra]);
+
+  //A new primary folder: the conversation stays where it started, and gets the new primary folder as another one
+  await setFolders(extra, home);
+  await api.sendMessage({ taskId, convId, text: "Once more" });
+  await until(runner, convId, ended, "the end of the third turn");
+  assert.equal(claude.turns.at(-1)!.options.cwd, home);
+  assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [extra]);
+  const next = await api.startConversation({ taskId, prompt: "New one" });
+  await until(runner, next, ended, "the end of the new conversation's turn");
+  assert.equal(claude.turns.at(-1)!.options.cwd, extra, "a new conversation starts in the new primary folder");
+  assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [home]);
+});
+
+/* Background tasks: Claude Code is kept running while they do, so it can still ask the user when it continues by
+   itself after one ended (see ClaudeProcess in conversations.ts) */
+
+test("When Claude continues after a background task, its question reaches the user", async () => {
+  let release = () => {};
+  const taskEnded = new Promise<void>(resolve => release = resolve);
+  let answer: PermissionResult | undefined;
+  const { claude, runner, taskId, convId, api, status, task } = await setup(async function* (turn) {
+    yield init("fake-session-bg1", home);
+    yield sessionState("running");
+    yield backgroundTasks("sleep");
+    yield resultMessage(false, "I started the wait");
+    yield sessionState("idle");
+    //The background task ends, and Claude Code continues by itself
+    await taskEnded;
+    yield backgroundTasks();
+    yield sessionState("running");
+    answer = await turn.ask("AskUserQuestion", colourQuestions, "toolu_bg");
+    yield assistantText("Blue it is");
+    yield resultMessage(false, "Blue it is");
+    yield sessionState("idle");
+  });
+
+  const first = await until(runner, convId, ended, "the end of the first turn");
+  assert.equal(first.error, "");
+  assert.equal(claude.inputsEnded[0], false, "Claude Code keeps running for its background task");
+  assert.equal((await status()).canSend, true);
+  assert.deepEqual(first.background, ["sleep"]);
+  assert.equal((await status()).status, "background", "not Done: Claude will come back");
+  assert.equal((await status()).statusLabel, "Background task");
+  assert.equal((await status()).statusDetail, "sleep");
+  assert.equal((await task()).status, "background");
+
+  release();
+  const asking = await until(runner, convId, l => l.requests.length > 0, "the question");
+  assert.equal(asking.running, true, "continuing is a turn of its own");
+  assert.equal(asking.prompt, "", "that the user didn't start");
+  await api.answerRequest({ taskId, convId, requestId: "toolu_bg", allow: true, answers: { "Which colour?": "Blue" } });
+  await until(runner, convId, ended, "the end of the second turn");
+  assert.equal(answer?.behavior, "allow");
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true, "no background tasks anymore: Claude Code may exit"));
+  assert.equal(claude.inputsEnded.length, 1, "it was one Claude Code all along");
+  assert.equal((await status()).status, "done");
+});
+
+test("A conversation shows how many background tasks run, and Done again once they ended", async () => {
+  let release = () => {};
+  const taskEnded = new Promise<void>(resolve => release = resolve);
+  const { claude, runner, convId, status } = await setup(async function* () {
+    yield init("fake-session-bg5", home);
+    yield backgroundTasks("build", "watch CI");
+    yield resultMessage(false, "Started both");
+    await taskEnded;
+    yield backgroundTasks();
+  }, new FakeViewers, 30);
+  await until(runner, convId, ended, "the end of the turn");
+  assert.equal((await status()).statusLabel, "2 background tasks");
+  assert.equal((await status()).statusDetail, "build; watch CI");
+  release();
+  await until(runner, convId, live => live.background.length === 0, "the background tasks to end");
+  assert.equal((await status()).status, "done");
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+});
+
+test("A message sent while a background task runs goes to the same Claude Code", async () => {
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-bg2", home);
+    yield sessionState("running");
+    if (turn.prompt === "Go")
+      yield backgroundTasks("server");
+    else
+      yield backgroundTasks();
+    yield resultMessage(false, `Answer to ${turn.prompt}`);
+    yield sessionState("idle");
+  });
+  await until(runner, convId, ended, "the end of the first turn");
+  assert.equal(claude.inputsEnded[0], false);
+
+  await api.sendMessage({ taskId, convId, text: "Next" });
+  assert.equal(runner.getLive(convId).running, true);
+  await until(runner, convId, ended, "the end of the second turn");
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+  assert.deepEqual(claude.turns.map(t => t.prompt), ["Go", "Next"]);
+  assert.equal(claude.inputsEnded.length, 1);
+});
+
+test("A message sent while Claude works is taken into the running turn", async () => {
+  const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-steer1", home);
+    await turn.messageArrived(); //Claude runs a tool meanwhile
+    yield* turn.takeQueued(); //and gets its result
+    yield assistantText("Done, with the follow-up");
+    yield resultMessage(false, "Done, with the follow-up");
+  });
+  await until(runner, convId, l => l.running, "the turn");
+  await api.sendMessage({ taskId, convId, text: "Also do this" });
+  assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Also do this"]);
+  assert.equal((await status()).status, "working");
+
+  const live = await until(runner, convId, ended, "the end of the turn");
+  assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"], "one turn");
+  assert.deepEqual(claude.turns[0].takenIn, ["Also do this"]);
+  assert.deepEqual(live.queued, []);
+  assert.equal(live.prompt, "Also do this", "shown until it is in the transcript");
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+});
+
+test("A message Claude doesn't take into the running turn runs as the next turn", async () => {
+  const prompts: string[] = [];
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-steer2", home);
+    if (turn.prompt === "Go")
+      await turn.messageArrived(); //only writes text: there is no point to take the message in
+    yield resultMessage(false, `Answer to ${turn.prompt}`);
+  });
+  runner.on("live", id => id === convId && prompts.at(-1) !== runner.getLive(convId).prompt && prompts.push(runner.getLive(convId).prompt));
+  let turnsEnded = 0;
+  runner.on("turnEnded", () => ++turnsEnded);
+  await until(runner, convId, l => l.running, "the turn");
+  await api.sendMessage({ taskId, convId, text: "Then this" });
+
+  const live = await until(runner, convId, ended, "the end of both turns");
+  assert.deepEqual(claude.turns.map(t => t.prompt), ["Go", "Then this"]);
+  assert.equal(turnsEnded, 1, "the conversation kept working in between");
+  assert.equal(live.prompt, "Then this");
+  assert.ok(prompts.includes("Then this"));
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+  assert.equal(claude.inputsEnded.length, 1, "the same Claude Code");
+});
+
+test("Stopping drops the messages Claude didn't take in yet", async () => {
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-steer3", home);
+    await turn.ask("Bash", { command: "make" });
+    yield resultMessage(true);
+  });
+  await until(runner, convId, l => l.requests.length > 0, "the request");
+  await api.sendMessage({ taskId, convId, text: "Never mind" });
+  await api.stopConversation({ taskId, convId });
+  const live = await until(runner, convId, ended, "the end of the turn");
+  assert.deepEqual(live.queued, []);
+  assert.equal(live.error, "");
+  await new Promise(resolve => setTimeout(resolve, 50)); //Claude Code was stopped, so it never gets to the message
+  assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"]);
+});
+
+test("Claude Code is closed when the last background task ended and it doesn't continue", async () => {
+  let release = () => {};
+  const taskEnded = new Promise<void>(resolve => release = resolve);
+  const { claude, runner, convId } = await setup(async function* () {
+    yield init("fake-session-bg3", home);
+    yield backgroundTasks("sleep");
+    yield resultMessage(false, "Started");
+    await taskEnded;
+    yield backgroundTasks();
+  }, new FakeViewers, 30);
+  await until(runner, convId, ended, "the end of the turn");
+  release();
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+  assert.equal(runner.getLive(convId).running, false);
+});
+
+test("Removing a conversation stops a Claude Code that only runs for its background tasks", async () => {
+  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+    yield init("fake-session-bg4", home);
+    yield backgroundTasks("server");
+    yield resultMessage(false, "Started");
+  });
+  await until(runner, convId, ended, "the end of the turn");
+  assert.equal(claude.inputsEnded[0], false);
+  await api.removeConversation({ taskId, convId });
+  assert.equal(claude.turns[0].options.abortController!.signal.aborted, true);
+  assert.equal(runner.getLive(convId).running, false);
+});
+
+/** The settings of a Claude conversation as the API lists them */
+async function settingsOf(status: () => Promise<Awaited<ReturnType<ReturnType<typeof createAPI>["listConversations"]>>[number]>) {
+  const row = await status();
+  assert.ok(row.type === "claude");
+  return { name: row.name, permissionMode: row.permissionMode, model: row.model };
+}
+
+test("Changing the permission mode and model while Claude works switches the running Claude Code", async () => {
+  let during = { permissionMode: "", model: "" };
+  const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-settings1", home);
+    await turn.ask("Bash", { command: "ls" }, "toolu_s1");
+    during = { ...turn.query };
+    yield resultMessage();
+  });
+  await until(runner, convId, l => l.requests.length > 0, "the permission request");
+  await api.updateConversation({ taskId, convId, name: "  Renamed  ", permissionMode: "acceptEdits", model: "sonnet" });
+  assert.deepEqual(claude.controls.calls, [{ setPermissionMode: "acceptEdits" }, { setModel: "sonnet" }]);
+  assert.deepEqual(await settingsOf(status), { name: "Renamed", permissionMode: "acceptEdits", model: "sonnet" });
+  assert.equal(runner.getLive(convId).requests.length, 1, "a waiting request stays open");
+
+  await api.answerRequest({ taskId, convId, requestId: "toolu_s1", allow: true });
+  await until(runner, convId, ended);
+  assert.deepEqual(during, { permissionMode: "acceptEdits", model: "sonnet" });
+});
+
+test("Without a running Claude Code, changed settings apply to the next turn", async () => {
+  const { claude, runner, api, taskId, convId, status } = await setup(async function* () {
+    yield init("fake-session-settings2", home);
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+
+  await api.updateConversation({ taskId, convId, permissionMode: "bypassPermissions", model: "haiku" });
+  assert.deepEqual(claude.controls.calls, []);
+  assert.deepEqual(await settingsOf(status), { name: "Test #1", permissionMode: "bypassPermissions", model: "haiku" });
+  await api.sendMessage({ taskId, convId, text: "Next" });
+  await until(runner, convId, ended);
+  assert.equal(claude.turns[1].options.permissionMode, "bypassPermissions");
+  assert.equal(claude.turns[1].options.allowDangerouslySkipPermissions, true);
+  assert.equal(claude.turns[1].options.model, "haiku");
+
+  //Back to the defaults
+  await api.updateConversation({ taskId, convId, permissionMode: "", model: "" });
+  assert.deepEqual(await settingsOf(status), { name: "Test #1", permissionMode: "", model: "" });
+  await api.sendMessage({ taskId, convId, text: "Again" });
+  await until(runner, convId, ended);
+  assert.equal(claude.turns[2].options.permissionMode, undefined);
+  assert.equal(claude.turns[2].options.model, undefined);
+});
+
+test("The mode Claude Code says is in effect is stored, and a refused mode changes nothing", async () => {
+  const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-settings3", home);
+    await turn.ask("Bash", { command: "ls" }, "toolu_s3");
+    yield resultMessage();
+  });
+  await until(runner, convId, l => l.requests.length > 0, "the permission request");
+
+  claude.controls.answerMode = () => "default";
+  await api.updateConversation({ taskId, convId, permissionMode: "auto" });
+  assert.equal((await settingsOf(status)).permissionMode, "");
+
+  claude.controls.answerMode = () => { throw new Error("Mode not available"); };
+  await assert.rejects(api.updateConversation({ taskId, convId, name: "Not stored", permissionMode: "plan" }), /Mode not available/);
+  assert.deepEqual(await settingsOf(status), { name: "Test #1", permissionMode: "", model: "" });
+
+  await api.stopConversation({ taskId, convId });
+  await until(runner, convId, ended);
+});
+
+test("A running Claude Code can only switch to bypassPermissions if it started in that mode", async () => {
+  let release = () => {};
+  const proceed = new Promise<void>(resolve => release = resolve);
+  const { claude, runner, api, taskId, convId, status } = await setup(async function* () {
+    yield init("fake-session-settings4", home);
+    await proceed;
+    yield resultMessage();
+  });
+  await until(runner, convId, l => l.transcriptVersion > 1, "Claude Code to start");
+  await assert.rejects(api.updateConversation({ taskId, convId, permissionMode: "bypassPermissions" }), /bypassPermissions/);
+  assert.deepEqual(claude.controls.calls, []);
+  assert.equal((await settingsOf(status)).permissionMode, "");
+
+  const bypassId = await api.startConversation({ taskId, prompt: "Go", permissionMode: "bypassPermissions" });
+  await until(runner, bypassId, l => l.transcriptVersion > 1, "Claude Code to start");
+  await api.updateConversation({ taskId, convId: bypassId, permissionMode: "acceptEdits" });
+  await api.updateConversation({ taskId, convId: bypassId, permissionMode: "bypassPermissions" });
+  assert.deepEqual(claude.controls.calls, [{ setPermissionMode: "acceptEdits" }, { setPermissionMode: "bypassPermissions" }]);
+
+  release();
+  await until(runner, convId, ended);
+  await until(runner, bypassId, ended);
+});
+
+test("Changed settings reach a Claude Code that is kept for its background tasks", async () => {
+  const models: string[] = [];
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-settings5", home);
+    models.push(turn.query.model);
+    yield backgroundTasks(...(turn.prompt === "Go" ? ["server"] : []));
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  await api.updateConversation({ taskId, convId, model: "opus" });
+  assert.deepEqual(claude.controls.calls, [{ setModel: "opus" }]);
+  await api.sendMessage({ taskId, convId, text: "Next" });
+  await until(runner, convId, ended);
+  assert.deepEqual(models, ["", "opus"]);
+  assert.equal(claude.inputsEnded.length, 1, "the same Claude Code");
+});
+
+test("A permission mode Claude Code switches to by itself is stored", async () => {
+  const { runner, convId, status } = await setup(async function* () {
+    yield init("fake-session-settings6", home);
+    yield statusMode("acceptEdits");
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal((await settingsOf(status)).permissionMode, "acceptEdits"));
+});
+
+test("Conversation settings are validated", async () => {
+  const { runner, api, taskId, convId } = await setup(async function* () {
+    yield resultMessage();
+  });
+  await until(runner, convId, ended);
+  await assert.rejects(api.updateConversation({ taskId, convId, permissionMode: "yolo" }), /Unknown permission mode/);
+  await assert.rejects(api.updateConversation({ taskId, convId, model: "opus; rm -rf /" }), /Invalid model/);
+  await assert.rejects(api.startConversation({ taskId, prompt: "Go", permissionMode: "yolo" }), /Unknown permission mode/);
+});
+
+/** Claude's titles per session id, as the fake getSessionInfo() returns them */
+function fakeTitles() {
+  const titles = new Map<string, string>();
+  const sessionTitle: TitleFunction = async sessionId => titles.get(sessionId);
+  return { titles, sessionTitle };
+}
+
+const oneTurn: Script = async function* () {
+  yield init("fake-session-title", home);
+  yield resultMessage();
+};
+
+test("A conversation's name follows Claude's title, once there is one", async () => {
+  const { titles, sessionTitle } = fakeTitles();
+  const { runner, api, taskId, convId, status } = await setup(oneTurn, new FakeViewers, undefined, sessionTitle);
+  await until(runner, convId, ended);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await settingsOf(status)).name, "Test #1", "no title yet: the temporary name stays");
+  const row = await status();
+  assert.ok(row.type === "claude");
+  assert.equal(row.nameFromClaude, true);
+
+  titles.set("fake-session-title", "Fix   the\nlogin page");
+  await api.sendMessage({ taskId, convId, text: "Next" });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal((await settingsOf(status)).name, "Fix the login page"));
+
+  titles.set("fake-session-title", "x".repeat(100));
+  await api.sendMessage({ taskId, convId, text: "Again" });
+  await until(runner, convId, ended);
+  await eventually(async () => assert.equal((await settingsOf(status)).name, `${"x".repeat(79)}…`));
+});
+
+test("A name you give a conversation doesn't follow Claude's title, until you clear it", async () => {
+  const { titles, sessionTitle } = fakeTitles();
+  titles.set("fake-session-title", "Claude's title");
+  const { runner, api, taskId, convId, status } = await setup(oneTurn, new FakeViewers, undefined, sessionTitle, "My name");
+  await until(runner, convId, ended);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await settingsOf(status)).name, "My name");
+
+  await api.updateConversation({ taskId, convId, name: "" });
+  assert.equal((await settingsOf(status)).name, "Claude's title", "follows right away");
+
+  await api.updateConversation({ taskId, convId, name: "Mine again" });
+  titles.set("fake-session-title", "Newer title");
+  await api.sendMessage({ taskId, convId, text: "Next" });
+  await until(runner, convId, ended);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal((await settingsOf(status)).name, "Mine again");
+  const row = await status();
+  assert.ok(row.type === "claude");
+  assert.equal(row.nameFromClaude, false);
+});
+
+/** A new runner and API on the same state file: what the backend sees after a restart */
+function restart(script: Script = async function* (turn) {
+  yield init(`fake-session-${turn.prompt}`, home);
+  yield resultMessage();
+}) {
+  const runner = new ConversationRunner({ query: fakeClaude(script).query, stopGraceMs: 50 });
+  return { runner, api: createAPI({ conversations: runner, terminals: {} as never }) };
+}
+
+test("Turns cut off by a restart show what they were doing, until the next turn", async () => {
+  const { runner, api, taskId, convId: working } = await setup(async function* (turn) {
+    yield init(`fake-session-cut-${turn.prompt}`, home);
+    if (turn.prompt === "ask")
+      await turn.ask("AskUserQuestion", colourQuestions, "toolu_cut");
+    else if (turn.prompt === "fail")
+      throw new Error("Claude Code crashed");
+    else if (turn.prompt === "ok")
+      yield resultMessage();
+    await new Promise(() => { }); //still busy when the backend restarts
+  });
+  const asking = await api.startConversation({ taskId, prompt: "ask" });
+  const failing = await api.startConversation({ taskId, prompt: "fail" });
+  const fine = await api.startConversation({ taskId, prompt: "ok" });
+  await until(runner, working, l => l.running);
+  await until(runner, asking, l => l.requests.length > 0);
+  await until(runner, failing, l => Boolean(l.error));
+  await until(runner, fine, ended);
+  const statusOf = async (backend: { api: typeof api }, convId: string) => (await backend.api.listConversations({ taskId })).find(c => c.id === convId)!;
+  //The statuses are stored as they change, not only at a restart
+  await eventually(async () => {
+    const restarted = restart();
+    assert.equal((await statusOf(restarted, working)).statusLabel, "Resume - Working");
+    assert.equal((await statusOf(restarted, asking)).statusLabel, "Resume - Needed input");
+    assert.equal((await statusOf(restarted, failing)).statusLabel, "Resume - Error");
+  });
+  assert.equal((await statusOf({ api }, working)).status, "working", "the backend that runs the turn knows better");
+  assert.equal((await statusOf({ api }, failing)).status, "error");
+
+  const restarted = restart();
+  for (const convId of [working, asking, failing]) {
+    assert.equal((await statusOf(restarted, convId)).status, "resume");
+    assert.equal((await statusOf(restarted, convId)).canDismiss, true);
+  }
+  assert.equal((await statusOf(restarted, fine)).status, "done");
+  const task = (await restarted.api.listTasks()).find(t => t.id === taskId)!;
+  assert.equal(task.status, "resume");
+  assert.equal(task.statusLabel, "Resume");
+
+  //Resuming it (sending a message) runs a turn as usual
+  await restarted.api.sendMessage({ taskId, convId: working, text: "go on" });
+  await until(restarted.runner, working, ended);
+  await eventually(async () => assert.equal((await statusOf(restart(), working)).status, "done"));
+});
+
+test("Dismissing a question, a turn to resume or open requests makes the conversation Dismissed", async () => {
+  const runner = new ConversationRunner({
+    query: fakeClaude(async function* (turn) {
+      yield init(`fake-session-dismiss-${turn.prompt}`, home);
+      if (turn.prompt === "ask")
+        await turn.ask("AskUserQuestion", colourQuestions, "toolu_dismiss");
+      else if (turn.prompt === "hang")
+        await new Promise(() => { });
+      yield resultMessage(false, turn.prompt === "question" ? "Which file?" : "Done");
+    }).query,
+    classify: async text => text === "Which file?" ? { kind: "question", summary: "Which file" } : { kind: "done", summary: "" },
+    stopGraceMs: 50
+  });
+  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const taskId = await api.addTask({ title: "Dismiss", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string, backend = api) => (await backend.listConversations({ taskId })).find(c => c.id === convId)!;
+  const taskStatus = async (backend = api) => (await backend.listTasks()).find(t => t.id === taskId)!.status;
+
+  const done = await api.startConversation({ taskId, prompt: "done" });
+  await until(runner, done, ended);
+  assert.equal((await statusOf(done)).canDismiss, false);
+  await assert.rejects(api.dismissConversation({ taskId, convId: done }), /doesn't wait for you/);
+
+  const question = await api.startConversation({ taskId, prompt: "question" });
+  await eventually(async () => assert.equal((await statusOf(question)).status, "question"));
+  assert.equal((await statusOf(question)).canDismiss, true);
+  await api.dismissConversation({ taskId, convId: question });
+  assert.equal((await statusOf(question)).status, "dismissed");
+  assert.equal((await statusOf(question)).statusLabel, "Dismissed");
+
+  const asking = await api.startConversation({ taskId, prompt: "ask" });
+  await until(runner, asking, l => l.requests.length > 0);
+  assert.equal((await statusOf(asking)).canDismiss, true);
+  await api.dismissConversation({ taskId, convId: asking });
+  await until(runner, asking, ended, "the stopped turn");
+  assert.equal((await statusOf(asking)).status, "dismissed");
+
+  const hanging = await api.startConversation({ taskId, prompt: "hang" });
+  await until(runner, hanging, l => l.running);
+  assert.equal((await statusOf(hanging)).canDismiss, false, "a working conversation can't be dismissed");
+  await assert.rejects(api.dismissConversation({ taskId, convId: hanging }), /doesn't wait for you/);
+  await eventually(async () => assert.equal((await statusOf(hanging, restart().api)).status, "resume"));
+  const restarted = restart();
+  assert.equal(await taskStatus(restarted.api), "resume");
+  await restarted.api.dismissConversation({ taskId, convId: hanging });
+  assert.equal((await statusOf(hanging, restarted.api)).status, "dismissed");
+  //Dismissed counts as done for the task (nothing is unread here: this runner doesn't track it)
+  assert.equal(await taskStatus(restarted.api), "done");
+
+  //The next turn clears it
+  await restarted.api.sendMessage({ taskId, convId: question, text: "again" });
+  await until(restarted.runner, question, ended);
+  await eventually(async () => assert.equal((await statusOf(question, restarted.api)).status, "done"));
+});

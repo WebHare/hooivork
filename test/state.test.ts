@@ -1,0 +1,165 @@
+/* Tests for the parts that don't need a browser, Claude or a shell. They run against a temporary data folder */
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage } from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+
+const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
+process.env.HOOIVORK_HOME = home; //before config.ts is loaded
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const config = await import("../src/server/config.ts");
+const state = await import("../src/server/state.ts");
+const { Auth, loadToken } = await import("../src/server/auth.ts");
+
+test("data lives in HOOIVORK_HOME", async () => {
+  assert.equal(config.homeDir, home);
+  await config.ensureHomeDir();
+  assert.deepEqual(await config.loadConfig(), { port: config.defaultPort, host: "127.0.0.1", plugins: {} });
+});
+
+test("the data of UniCoder (the old name) moves to the new folder, unless that exists", async () => {
+  const from = path.join(home, "legacy-old"), to = path.join(home, "legacy-new");
+  assert.equal(await config.migrateLegacyHomeDir(from, to), false, "nothing to move");
+  mkdirSync(from);
+  writeFileSync(path.join(from, "tasks.yml"), "tasks: []\n");
+  assert.equal(await config.migrateLegacyHomeDir(from, to), true);
+  assert.ok(!existsSync(from));
+  assert.equal(readFileSync(path.join(to, "tasks.yml"), "utf8"), "tasks: []\n");
+  mkdirSync(from);
+  assert.equal(await config.migrateLegacyHomeDir(from, to), false, "the new folder already exists");
+  assert.ok(existsSync(from));
+});
+
+test("ids that become folder names are validated", () => {
+  const taskId = state.newTaskId();
+  assert.equal(config.getTerminalDir(taskId, "abc123"), path.join(home, "tasks", taskId, "terminals", "abc123"));
+  assert.throws(() => config.getTaskDir("../etc"), /Invalid task id/);
+  assert.throws(() => config.getTerminalDir(taskId, "../x"), /Invalid conversation id/);
+});
+
+test("state updates run one at a time and survive a failing update", async () => {
+  assert.deepEqual(await state.readState(), { tasks: [] });
+  let changes = 0;
+  state.stateEvents.on("changed", () => ++changes);
+
+  const add = (title: string) => state.updateState(async s => {
+    await new Promise(resolve => setTimeout(resolve, 5)); //give the other updates the chance to interfere
+    const now = new Date().toISOString();
+    s.tasks.push({ id: state.newTaskId(), title, started: now, updated: now, folders: [], conversations: [] });
+  });
+  await Promise.all([add("one"), add("two"), add("three")]);
+  await assert.rejects(state.updateState(() => {
+    throw new Error("nope");
+  }), /nope/);
+  await add("four");
+
+  assert.deepEqual((await state.readState()).tasks.map(t => t.title), ["one", "two", "three", "four"]);
+  assert.equal(changes, 4);
+});
+
+test("working folders", async () => {
+  assert.equal(await state.resolveWorkFolder({ type: "folder", value: "~/projects" }), path.join(os.homedir(), "projects"));
+  assert.equal(state.describeWorkFolder({ type: "folder", value: "~/projects" }), "~/projects");
+  //a type whose plugin isn't loaded
+  await assert.rejects(state.resolveWorkFolder({ type: "webhare:module", value: "x" }), /Unknown working folder type/);
+  assert.equal(state.describeWorkFolder({ type: "webhare:module", value: "x" }), "webhare:module x");
+});
+
+test("tasks from before they had folders of their own get a copy of their workspace's folders", async () => {
+  const { readFile, writeFile } = await import("node:fs/promises");
+  const { existsSync } = await import("node:fs");
+  const saved = await readFile(config.paths.tasksFile, "utf8");
+  const backup = config.paths.tasksFile + ".pre-merge";
+  const task = (id: string, old: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", conversations: [], ...old });
+  const shared = [{ type: "folder", value: "~/projects/hooivork/" }, { type: "webhare:module", value: "dev" }];
+  const old = JSON.stringify({ //JSON is YAML too
+    workspaces: [
+      { id: "w1", title: "hooivork", folders: shared },
+      { id: "w2", title: "unused", folders: [{ type: "folder", value: "/unused" }] }
+    ],
+    tasks: [
+      task("a", { workspace: "w1" }),
+      task("b", { workspace: "w1" }),
+      task("c", { workspace: "gone" }),
+      task("d", { workFolder: { type: "folder", value: "/older" } }) //from before workspaces
+    ]
+  });
+  await writeFile(config.paths.tasksFile, old);
+
+  const migrated = await state.readState();
+  assert.deepEqual(Object.keys(migrated), ["tasks"], "the workspaces are gone");
+  assert.deepEqual(migrated.tasks.map(t => t.folders), [shared, shared, [], [{ type: "folder", value: "/older" }]]);
+  assert.notEqual(migrated.tasks[0].folders, migrated.tasks[1].folders, "each task has its own copy");
+  assert.ok(migrated.tasks.every(t => !("workspace" in t) && !("workFolder" in t)));
+  assert.deepEqual(await state.readState(), migrated, "reading it again gives the same");
+
+  await state.updateState(() => { });
+  assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
+  assert.deepEqual(await state.readState(), migrated, "and so does reading what was written");
+  await writeFile(config.paths.tasksFile, old.replace("hooivork", "other"));
+  await state.updateState(() => { });
+  assert.equal(await readFile(backup, "utf8"), old, "an existing backup isn't overwritten");
+
+  await writeFile(config.paths.tasksFile, saved);
+  const { rm } = await import("node:fs/promises");
+  await rm(backup);
+  await state.updateState(() => { });
+  assert.ok(!existsSync(backup), "a current file gets no backup");
+});
+
+test("the conversation log is self-contained and escapes what isn't rendered HTML", async () => {
+  const { renderChatLog } = await import("../src/server/chatlog.ts");
+  const taskId = state.newTaskId();
+  assert.equal(config.getConversationLogPath(taskId, "abc123"), path.join(home, "tasks", taskId, "conversations", "abc123.html"));
+
+  const conv = { id: "abc123", sessionId: "s-1", name: "Fix <b>it</b>", prompt: "", started: "2026-11-27T10:40:42.958Z", startFolder: "/x", cwd: "/x & y" };
+  const html = renderChatLog({ title: "A <task>" }, conv, [
+    { key: "1", role: "user", html: "hello" },
+    { key: "2", role: "assistant", html: "<p>hi <code>there</code></p>" }
+  ], new Date);
+  assert.match(html, /<title>Fix &#60;b&#62;it&#60;\/b&#62;<\/title>/);
+  assert.match(html, /<dd>A &#60;task&#62;<\/dd>/);
+  assert.match(html, /<dd>\/x &#38; y<\/dd>/);
+  assert.ok(!html.includes("Model"), "empty facts are left out");
+  assert.match(html, /<div class="item user">hello<\/div>/);
+  assert.match(html, /<div class="item assistant"><p>hi <code>there<\/code><\/p><\/div>/);
+  assert.ok(!/<script|<link|src=|url\(/.test(html), "nothing is loaded from elsewhere");
+});
+
+test("access control", async () => {
+  const token = await loadToken();
+  assert.equal(await loadToken(), token, "the token is kept");
+  const auth = new Auth(token, "127.0.0.1", 7775);
+  const request = (headers: Record<string, string>) => ({ headers }) as IncomingMessage;
+
+  assert.ok(auth.isOurs(request({ host: "127.0.0.1:7775" })));
+  assert.ok(auth.isOurs(request({ host: "localhost:7775", origin: "http://localhost:7775" })));
+  assert.ok(!auth.isOurs(request({ host: "evil.example:7775" })), "DNS rebinding");
+  assert.ok(!auth.isOurs(request({ host: "127.0.0.1:7775", origin: "https://evil.example" })), "cross-site request");
+
+  assert.ok(auth.isValidToken(token));
+  assert.ok(!auth.isValidToken(""));
+  assert.ok(!auth.isValidToken(token + "x"));
+  assert.ok(auth.hasValidCookie(request({ cookie: `other=1; hooivork_token_7775=${token}` })));
+  assert.ok(!auth.hasValidCookie(request({ cookie: "hooivork_token_7775=wrong" })));
+  assert.ok(!auth.hasValidCookie(request({ cookie: `hooivork_token_7799=${token}` })), "another instance's cookie");
+  assert.ok(!auth.hasValidCookie(request({})));
+});
+
+test("alignToCharStart doesn't cut UTF-8 characters", async () => {
+  const { alignToCharStart } = await import("../src/server/terminals.ts");
+  const buf = Buffer.from("ab─c😀"); //a b, 3 bytes, c, 4 bytes
+  assert.equal(alignToCharStart(buf, 2), 2, "before ─");
+  assert.equal(alignToCharStart(buf, 3), 2, "inside ─");
+  assert.equal(alignToCharStart(buf, 4), 2, "inside ─");
+  assert.equal(alignToCharStart(buf, 5), 5, "after ─");
+  assert.equal(alignToCharStart(buf, 6), 6, "after c");
+  for (const end of [7, 8, 9])
+    assert.equal(alignToCharStart(buf, end), 6, "inside 😀");
+  assert.equal(alignToCharStart(buf, 10), 10, "the end");
+  assert.equal(alignToCharStart(buf, 0), 0);
+});

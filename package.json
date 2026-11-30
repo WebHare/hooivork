@@ -1,0 +1,69 @@
+{
+  "name": "hooivork",
+  "version": "0.0.1",
+  "description": "Manage workspaces and the Claude Code conversations and terminals working on them, in the browser",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "terminal",
+    "workspaces",
+    "agent"
+  ],
+  "author": "WebHare bv",
+  "homepage": "https://github.com/WebHare/hooivork#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WebHare/hooivork.git"
+  },
+  "bugs": {
+    "url": "https://github.com/WebHare/hooivork/issues"
+  },
+  "license": "GPL-2.0-only",
+  "type": "module",
+  "bin": {
+    "hooivork": "dist/server/main.js"
+  },
+  "files": [
+    "dist/"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node src/server/main.ts --dev",
+    "build": "vite build && npm run build:server",
+    "build:server": "rm -rf dist/server dist/shared dist/plugins && tsc -p tsconfig.server.json && cp src/server/bashrc.sh dist/server/",
+    "start": "node src/server/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:live": "node --test --test-concurrency=1 \"test/live/*.live.ts\"",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "markdown-it": "^15.0.3",
+    "node-pty": "^1.1.0",
+    "react": "^19.3.1",
+    "react-aria-components": "^1.22.1",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.27.0",
+    "sirv": "^3.0.2",
+    "ws": "^8.23.1",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

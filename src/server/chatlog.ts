@@ -1,0 +1,114 @@
+/* Keeps a readable log of every Claude conversation in its task's folder:
+   ~/.hooivork/tasks/<task id>/conversations/<conversation id>.html
+
+   It is one self-contained HTML file (styles inline, no scripts, nothing loaded from elsewhere), so it can be opened,
+   mailed or archived by itself. It is written again from Claude's transcript after every turn. The transcript in
+   ~/.claude/projects stays the source: the log is only for reading. */
+
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import * as path from "node:path";
+import { escapeHTML, getChatItems, type ChatItem } from "./chatmodel.ts";
+import { getConversationLogPath, getTaskDir } from "./config.ts";
+import { readState, type Conversation, type Task } from "./state.ts";
+
+const style = `
+body { margin: 0; padding: 24px 16px; background: #f7f7f8; color: #1f1f1f; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { display: flex; flex-direction: column; gap: 10px; max-width: 900px; margin: 0 auto; }
+header { margin-bottom: 10px; }
+h1 { margin: 0 0 6px; font-size: 20px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; color: #666; font-size: 12px; }
+dt { font-weight: 600; }
+dd { margin: 0; overflow-wrap: anywhere; }
+.item { border-radius: 12px; overflow-wrap: anywhere; }
+.item > :first-child { margin-top: 0; }
+.item > :last-child { margin-bottom: 0; }
+.user { align-self: flex-end; max-width: 80%; background: #dbe9ff; padding: 8px 14px; }
+.assistant { background: #fff; padding: 10px 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.notice { align-self: center; padding: 2px 10px; font-size: 12px; font-style: italic; color: #666; }
+.tool { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
+.tool__name { font-weight: 600; }
+.image { align-self: flex-start; max-width: 100%; }
+.question { align-self: flex-start; max-width: 80%; background: #fff7e8; border: 1px solid #f0d9b5; padding: 8px 14px; }
+.chat-question p { margin: 0 0 4px; }
+.chat-question__header { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #8a5a00; }
+.chat-question__answer { margin: 6px 0 0; color: #555; font-size: 13px; }
+.chat-image { margin: 0; }
+.chat-image img { display: block; max-width: 100%; border-radius: 8px; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.chat-image img + img { margin-top: 8px; }
+.chat-image figcaption { margin-top: 4px; font-size: 12px; color: #666; }
+pre { background: #f2f2f2; border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-size: 12.5px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: #f2f2f2; border-radius: 4px; padding: 1px 4px; }
+pre code, .tool code { background: none; padding: 0; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #ddd; padding: 4px 8px; }
+@media print { body { background: #fff; } .assistant { box-shadow: none; border: 1px solid #ddd; } }
+`;
+
+/** The log as an HTML document. Item HTML is already safe to insert (see chatmodel.ts), everything else is escaped here */
+export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, items: ChatItem[], generated: Date): string {
+  const facts: Array<[string, string]> = [
+    ["Workspace", task.title],
+    ["Started", new Date(conv.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })],
+    ["Working folder", conv.cwd],
+    ["Model", conv.model ?? ""],
+    ["Permission mode", conv.permissionMode ?? ""],
+    ["Claude session", conv.sessionId],
+    ["Log written", generated.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })]
+  ];
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHTML(conv.name)}</title>
+<style>${style}</style>
+</head>
+<body>
+<main>
+<header>
+<h1>${escapeHTML(conv.name)}</h1>
+<dl>
+${facts.filter(([, value]) => value).map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("\n")}
+</dl>
+</header>
+${items.map(item => `<div class="item ${item.role}">${item.html}</div>`).join("\n")}
+</main>
+</body>
+</html>
+`;
+}
+
+/** Write the log of a conversation again from its transcript. Returns the path, or null if there is nothing to log
+    (or the conversation was removed) */
+export async function writeChatLog(taskId: string, convId: string): Promise<string | null> {
+  const state = await readState();
+  const task = state.tasks.find(t => t.id === taskId);
+  const conv = task?.conversations.find(c => c.id === convId);
+  if (!task || !conv || conv.type === "terminal")
+    return null;
+  const items = await getChatItems(conv.sessionId, conv.cwd);
+  if (!items.length)
+    return null; //no transcript (yet). Don't replace an earlier log by an empty one
+
+  const file = getConversationLogPath(taskId, convId);
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file + ".tmp", renderChatLog(task, conv, items, new Date));
+  await rename(file + ".tmp", file);
+
+  /* The task or conversation may have been removed while we were writing. deleteTask and removeConversation update
+     the state before they delete files, so either they delete our log, or we see here that it's gone */
+  const after = (await readState()).tasks.find(t => t.id === taskId);
+  if (!after) {
+    await rm(getTaskDir(taskId), { recursive: true, force: true });
+    return null;
+  }
+  if (!after.conversations.some(c => c.id === convId)) {
+    await rm(file, { force: true });
+    return null;
+  }
+  return file;
+}
+
+export async function removeChatLog(taskId: string, convId: string) {
+  await rm(getConversationLogPath(taskId, convId), { force: true });
+}

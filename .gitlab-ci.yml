@@ -1,0 +1,14 @@
+# The actual checks are in test.sh, so they can be run locally the same way.
+#
+# Our runners use the shell executor (which ignores 'image:') and have no compiler for node-pty, so we start the
+# Node container ourselves, with docker or podman, whichever the runner has. The runner itself runs in a container
+# that talks to the host's docker, so its build folder can't be mounted: we stream the sources in with tar.
+test:
+  variables:
+    NODE_IMAGE: docker.io/library/node:24
+  script:
+    - ENGINE=$(command -v docker || command -v podman)
+    - >
+      tar -c --exclude=./node_modules --exclude=./.git . |
+      "$ENGINE" run -i --rm "$NODE_IMAGE"
+      bash -c 'mkdir /src && cd /src && tar -x && npm ci --no-audit --no-fund && ./test.sh'

@@ -1,0 +1,262 @@
+/* Live tests: questions and permission requests with the real Claude, through the Agent SDK. They use your Claude
+   login and cost a little (Haiku), take a while and depend on what the model does, so they are not part of
+   `npm test`. Run them with `npm run test:live`.
+
+   They run against a temporary data folder and working folder, and with persistSession: false, so they leave no
+   transcripts in ~/.claude. Only the test of Claude's title needs a kept session: it removes its transcript itself. */
+
+import { query as sdkQuery, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+import type { QueryFunction } from "../../src/server/conversations.ts";
+import { until } from "../helpers.ts";
+
+const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-live-"));
+process.env.HOOIVORK_HOME = home; //before config.ts is loaded
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const { ConversationRunner, getSessionTitle } = await import("../../src/server/conversations.ts");
+const { createAPI } = await import("../../src/server/api.ts");
+
+const model = process.env.HOOIVORK_LIVE_MODEL || "haiku";
+const turnTimeout = 120_000;
+
+/** Start a conversation with the real Claude in a fresh working folder. `results` gets the final text of each turn.
+    With `persist`, Claude keeps the session (and gives it a title): remove it with removeTranscripts(). With
+    `extraFiles`, the workspace gets a second folder with these files */
+async function start(prompt: string, persist = false, extraFiles?: Record<string, string>) {
+  const results: string[] = [];
+  const query: QueryFunction = params => {
+    const sdk = sdkQuery({ ...params, options: { ...params.options, persistSession: persist } });
+    const messages = (async function* () {
+      for await (const msg of sdk as AsyncIterable<SDKMessage>) {
+        if (msg.type === "result")
+          results.push("result" in msg ? msg.result : msg.subtype);
+        yield msg;
+      }
+    })();
+    return Object.assign(messages, { setPermissionMode: sdk.setPermissionMode.bind(sdk), setModel: sdk.setModel.bind(sdk) });
+  };
+  const runner = new ConversationRunner({ query, sessionTitle: persist ? getSessionTitle : null });
+  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const cwd = path.join(home, `work-${Math.random().toString(36).slice(2)}`);
+  mkdirSync(cwd);
+  const folders = [{ type: "folder", value: cwd }];
+  if (extraFiles) {
+    const extra = path.join(home, `extra-${Math.random().toString(36).slice(2)}`);
+    mkdirSync(extra);
+    for (const [name, text] of Object.entries(extraFiles))
+      writeFileSync(path.join(extra, name), text);
+    folders.push({ type: "folder", value: extra });
+  }
+  const taskId = await api.addTask({ title: "Live test", folders });
+  const convId = await api.startConversation({ taskId, prompt, model });
+  const wait = (what: string, match: Parameters<typeof until>[2]) => until(runner, convId, match, what, turnTimeout);
+  return { runner, api, taskId, convId, cwd, results, wait };
+}
+
+test("Claude asks questions with AskUserQuestion and gets the answers", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, convId, results, wait } = await start(
+    "Use your AskUserQuestion tool to ask me one question: my favourite colour, with the options Red and Blue. "
+    + "After I answer, reply with only the colour I chose and nothing else.");
+
+  const live = await wait("the question", l => l.requests.length > 0 || !l.running);
+  const request = live.requests[0];
+  assert.equal(request?.kind, "question", `expected a question, got ${JSON.stringify(live)}`);
+  assert.ok(request.kind === "question");
+  const question = request.questions[0];
+  assert.deepEqual(question.options.map(o => o.label).sort(), ["Blue", "Red"]);
+
+  await api.answerRequest({ taskId, convId, requestId: request.id, allow: true, answers: { [question.question]: "Blue" } });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.match(results.at(-1) ?? "", /blue/i);
+});
+
+test("Claude follows the CLAUDE.md in the workspace's other folders", { timeout: turnTimeout }, async () => {
+  const { wait, results } = await start("What is the project codeword? Answer with only the codeword, without using any tools.", false,
+    { "CLAUDE.md": "# Project instructions\n\nThe project codeword is PINEAPPLE-42. Give it when asked for the project codeword.\n" });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.match(results.at(-1) ?? "", /PINEAPPLE-42/);
+});
+
+test("A tool that needs permission waits for it, and a denial stops it", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, convId, cwd, wait } = await start(
+    "Run exactly this shell command with the Bash tool: touch denied.txt. If it is denied, don't try anything else, just say so.");
+
+  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  const request = live.requests[0];
+  assert.equal(request?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+  assert.ok(request.kind === "permission");
+  assert.equal(request.toolName, "Bash");
+  assert.match(request.detailHtml, /touch denied\.txt/);
+
+  await api.answerRequest({ taskId, convId, requestId: request.id, allow: false, message: "Not now" });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.equal(existsSync(path.join(cwd, "denied.txt")), false);
+});
+
+test("Allowing a tool lets it run", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, convId, cwd, wait } = await start("Run exactly this shell command with the Bash tool: touch allowed.txt");
+
+  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  const request = live.requests[0];
+  assert.equal(request?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+  await api.answerRequest({ taskId, convId, requestId: request.id, allow: true });
+  await wait("the end of the turn", l => !l.running);
+  assert.equal(existsSync(path.join(cwd, "allowed.txt")), true);
+});
+
+test("Always allow saves Claude Code's suggested rule, so the next turn doesn't ask", { timeout: 3 * turnTimeout }, async () => {
+  const command = "touch always.txt";
+  //The second turn resumes the session, so it has to be kept
+  const { api, taskId, convId, cwd, wait } = await start(`Run exactly this shell command with the Bash tool: ${command}`, true);
+  try {
+    const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+    const request = live.requests[0];
+    assert.equal(request?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+    assert.ok(request.kind === "permission");
+    assert.ok(request.alwaysAllow.length > 0, "expected suggestions for Always allow");
+    await api.answerRequest({ taskId, convId, requestId: request.id, allow: true, always: true });
+    await wait("the end of the turn", l => !l.running);
+    assert.equal(existsSync(path.join(cwd, "always.txt")), true);
+    const settings = readFileSync(path.join(cwd, ".claude", "settings.local.json"), "utf8");
+    assert.match(settings, /Bash\(touch/, settings);
+
+    //The Claude Code of the next turn reads the rule from the local settings
+    rmSync(path.join(cwd, "always.txt"));
+    await api.sendMessage({ taskId, convId, text: `Run exactly the same command again with the Bash tool: ${command}` });
+    const second = await wait("the end of the second turn", l => l.requests.length > 0 || !l.running);
+    assert.deepEqual(second.requests, []);
+    assert.equal(second.error, "");
+    assert.equal(existsSync(path.join(cwd, "always.txt")), true);
+  } finally {
+    removeTranscripts(cwd);
+  }
+});
+
+test("A message sent while Claude works reaches the running turn", { timeout: 2 * turnTimeout }, async () => {
+  const { runner, api, taskId, convId, results, wait } = await start("Run exactly this shell command with the Bash tool: touch steer.txt. Then reply with only the word done.");
+  let turnsEnded = 0;
+  runner.on("turnEnded", (_taskId, id) => id === convId && ++turnsEnded);
+
+  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  assert.equal(live.requests[0]?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+  await api.sendMessage({ taskId, convId, text: "Also end your reply with the word BANANA." });
+  assert.equal(runner.getLive(convId).queued.length, 1);
+  await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.deepEqual(done.queued, []);
+  assert.match(results.at(-1) ?? "", /banana/i);
+  assert.equal(turnsEnded, 1);
+});
+
+test("A message sent while Claude works reaches the running turn", { timeout: 2 * turnTimeout }, async () => {
+  const { runner, api, taskId, convId, results, wait } = await start("Run exactly this shell command with the Bash tool: touch steer.txt. Then reply with only the word done.");
+  let turnsEnded = 0;
+  runner.on("turnEnded", (_taskId, id) => id === convId && ++turnsEnded);
+
+  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  assert.equal(live.requests[0]?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+  await api.sendMessage({ taskId, convId, text: "Also end your reply with the word BANANA." });
+  assert.equal(runner.getLive(convId).queued.length, 1);
+  await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.deepEqual(done.queued, []);
+  assert.match(results.at(-1) ?? "", /banana/i);
+  assert.equal(turnsEnded, 1);
+});
+
+test("Stopping while Claude waits for an answer ends the turn cleanly", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, convId, wait } = await start("Use your AskUserQuestion tool to ask me whether I prefer tea or coffee.");
+
+  const live = await wait("the question", l => l.requests.length > 0 || !l.running);
+  assert.equal(live.requests[0]?.kind, "question", `expected a question, got ${JSON.stringify(live)}`);
+  await api.stopConversation({ taskId, convId });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.status, "done");
+});
+
+test("After a background task, Claude can still ask questions", { timeout: 4 * turnTimeout }, async () => {
+  const { runner, api, taskId, convId, results, wait } = await start(
+    "Run the shell command `sleep 3` with the Bash tool, with run_in_background set to true. Then end your turn right "
+    + "away, without waiting for it. When you're told that it finished, use your AskUserQuestion tool to ask me one "
+    + "question: my favourite colour, with the options Red and Blue. After I answer, reply with only that colour.");
+
+  //Allow the background command, then the turn ends while it runs
+  let live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  if (live.requests[0]?.kind === "permission")
+    await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
+  await wait("the end of the first turn", l => !l.running);
+
+  //Claude Code continues by itself when the command ended
+  live = await wait("the question", l => l.requests.length > 0);
+  const request = live.requests[0];
+  assert.equal(request.kind, "question", `expected a question, got ${JSON.stringify(live)}`);
+  assert.ok(request.kind === "question");
+  await api.answerRequest({ taskId, convId, requestId: request.id, allow: true, answers: { [request.questions[0].question]: "Blue" } });
+  const done = await wait("the end of the last turn", l => !l.running && /blue/i.test(results.at(-1) ?? ""));
+  assert.equal(done.error, "");
+  assert.equal(runner.getLive(convId).requests.length, 0);
+});
+
+test("The permission mode and model can be changed while Claude waits for permission", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, convId, cwd, wait } = await start("Run exactly this shell command with the Bash tool: touch changed.txt");
+
+  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  const request = live.requests[0];
+  assert.equal(request?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+
+  await assert.rejects(api.updateConversation({ taskId, convId, permissionMode: "bypassPermissions" }), /bypassPermissions/);
+  await api.updateConversation({ taskId, convId, permissionMode: "acceptEdits", model });
+  const row = (await api.listConversations({ taskId })).find(c => c.id === convId);
+  assert.ok(row?.type === "claude");
+  assert.equal(row.permissionMode, "acceptEdits");
+
+  await api.answerRequest({ taskId, convId, requestId: request.id, allow: true });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.equal(existsSync(path.join(cwd, "changed.txt")), true);
+});
+
+/** Remove the transcripts Claude kept for a working folder in ~/.claude/projects */
+function removeTranscripts(cwd: string) {
+  const projects = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+  for (const dir of readdirSync(projects))
+    if (dir.endsWith(path.basename(cwd)))
+      rmSync(path.join(projects, dir), { recursive: true, force: true });
+}
+
+test("A conversation's name follows the title Claude gives it", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, convId, cwd, wait } = await start("Explain in two sentences why the sky is blue.", true);
+  try {
+    await wait("the end of the turn", l => !l.running);
+    const name = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)?.name;
+    const deadline = Date.now() + 10_000;
+    while (await name() === "Live test #1" && Date.now() < deadline)
+      await new Promise(resolve => setTimeout(resolve, 200));
+    const title = await name();
+    assert.notEqual(title, "Live test #1", "the name should have become Claude's title");
+    assert.notEqual(title, "Explain in two sentences why the sky is blue.", "the first prompt is no title");
+  } finally {
+    removeTranscripts(cwd);
+  }
+});
+
+test("Claude puts what you ask it to remind you of on the task's todo list, without asking", { timeout: 2 * turnTimeout }, async () => {
+  const { api, taskId, wait } = await start("Remind me to call Jan about the database migration.");
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.deepEqual(done.requests, []);
+  const todos = await api.listTodos({ taskId });
+  assert.equal(todos.length, 1, `expected one todo item, got ${JSON.stringify(todos)}`);
+  assert.match(todos[0].title, /Jan/);
+});

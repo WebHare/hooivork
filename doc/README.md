@@ -1,0 +1,13 @@
+# Hooivork documentation
+
+| Document | About |
+|---|---|
+| [architecture.md](architecture.md) | The processes, how the browser and the backend talk, access control |
+| [storage.md](storage.md) | `~/.hooivork/`: the configuration, the workspaces file (`tasks.yml`) and the workspace folders |
+| [ui.md](ui.md) | The user interface: the layout, how the lists behave, workspaces and their folders and todo lists |
+| [conversations.md](conversations.md) | How Claude conversations are run and shown |
+| [terminals.md](terminals.md) | How terminals are run, logged, resumed and shown |
+| [settings.md](settings.md) | The global settings, changed in the UI, and what each one does |
+| [notifications.md](notifications.md) | Desktop notifications when a conversation or terminal wants you |
+| [plugins.md](plugins.md) | The plugin interface and the WebHare plugin |
+| [development.md](development.md) | Working on Hooivork: hot reloading, testing, known limitations, ideas |

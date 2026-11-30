@@ -1,0 +1,335 @@
+# Claude conversations
+
+Conversations are run by Claude Code itself, through the Claude Agent SDK, on the user's existing Claude login.
+The SDK runs its own bundled Claude Code binary.
+
+## Running a turn
+
+Each message starts Claude Code through the Agent SDK's `query()` (`src/server/conversations.ts`), unless Claude
+Code still runs for the conversation (see background tasks below):
+
+```ts
+query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessages: true, promptSuggestions: true, abortController, canUseTool, env, mcpServers, model?, permissionMode? } })
+```
+
+- `ConversationRunner` keeps per conversation: `running`, the `partial` text of the assistant message that is
+  streaming in, the current `activity` (tool name), the last `error`, the `prompt` of the running turn and a
+  `transcriptVersion`, and the `suggestion` for the next prompt (see below).
+- From the stream it uses: `system/init` (session id and cwd, written to `tasks.yml`), `stream_event`
+  `text_delta`s (partial text) and `content_block_start` of a `tool_use` (activity), complete `assistant`
+  messages (clear the partial, as it's in the transcript now), `result` (errors) and `prompt_suggestion`.
+- Stop interrupts the turn through its `AbortController`. If the turn is waiting for the user (see below), Stop
+  denies the open requests with `interrupt: true` instead, so Claude Code ends the turn itself, and only aborts
+  if the turn hasn't ended 3 seconds later. Aborting right away would close the permission channel first, and
+  Claude would briefly carry on with that error. How a stopped turn ends doesn't count as an error.
+- Claude runs with a minimal environment (HOME, USER, PATH with homebrew and similar, ...), so whatever was set
+  in the shell that started Hooivork doesn't leak into its sessions. What it needs to log in and reach the API is
+  passed on: `ANTHROPIC_*`, Bedrock/Vertex settings (`CLAUDE_CODE_USE_*`, `AWS_*`, ...), `CLAUDE_CONFIG_DIR`,
+  proxies and CA certificates (see `getClaudeEnv` in `claude.ts`).
+- `mcpServers` adds Hooivork's own tools, an in-process MCP server named `hooivork` (`src/server/tools.ts`,
+  created for each Claude Code process, for the task of the conversation):
+  - `show_image` shows an image file in the chat (see below).
+  - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
+    the items still to do (`include_completed` for the completed ones too).
+
+  `canUseTool` allows all three without asking: `show_image` only reads a file, like `Read`, and the todo tools only
+  change the task's todo list, which you see and can change right away. They aren't in the SDK's `allowedTools`, as
+  the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
+  ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
+  is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
+  something on your list, and may add on its own something important you have to do yourself and must not forget
+  (telling you it did). Its own work steps don't go there.
+- Permission mode `bypassPermissions` also sets the SDK's `allowDangerouslySkipPermissions`, which it requires.
+  It is only set when Claude Code starts in that mode, see "Changing a conversation" below.
+- The prompt is a stream of user messages (`messages`, a `MessageQueue`), not text. With text, the SDK closes
+  Claude Code's input as soon as the turn's result arrives, and Claude Code can't ask anything anymore after that:
+  see background tasks below.
+- The history lives in Claude's transcripts (`~/.claude/projects/...`), so it survives a restart of the backend;
+  only a turn that is running at that moment is cut off.
+
+### Sending a message while Claude works
+
+You can send a message while a turn runs, to add something or steer Claude without stopping it first. The message
+box and Send stay enabled (`canSend` is true for every Claude conversation).
+
+- The message goes to the running Claude Code, through the same message stream as the prompt. Claude Code takes it
+  in at its next step: when it gets the results of the tool calls it is making, the message is added to the turn,
+  and Claude sees it before it continues. When Claude is only writing its answer (no more tool calls), the message
+  runs as the next turn right after the current one, in the same Claude Code.
+- Until Claude Code takes it in, the message is shown below the chat, faded and marked "Queued" (`queued` in the
+  live state and in `chat.live`). Then it becomes the turn's `prompt`, shown as a user bubble until Claude has
+  written it to the transcript. Several messages are taken in in the order they were sent.
+- The conversation stays Working until Claude Code has answered all of them: a `result` only ends the turn when
+  it answered every message that was sent. Each message goes with a `uuid`; Claude Code reports with
+  `command_lifecycle` (state `started`) when it takes one in, and lists the uuids a result answered in its
+  `user_message_uuids`. A Claude Code that doesn't list them is taken to have answered everything.
+- The next turn after a result clears the result's error and suggestion. There is one "turn ended" for the whole
+  run: one notification, one update of the log, one decision about what Claude wants.
+- A message sent while Claude waits for an answer to a question or permission request also waits: Claude only
+  reads it after the request has been answered. It doesn't answer the request.
+- Stop also drops the messages Claude hasn't taken in yet: when Claude Code ends the stopped turn by itself with
+  messages still unanswered, Hooivork aborts it, so it doesn't go on with them. A turn that fails drops them too.
+  Text you sent is then not in the chat anymore: send it again.
+- While the turn is being stopped, sending is refused ("Claude is stopping").
+
+### Background tasks
+
+Claude can start a background task (eg. a Bash command with `run_in_background`, or a background subagent) and end
+its turn while it runs. When the task ends, Claude Code continues by itself in the same process: it gets a
+`<task-notification>` and responds to it. Claude must be able to ask questions and permission then too.
+
+- A turn ends at its `result`, or, when Claude Code reports its session state (`session_state_changed`), at the
+  `idle` that follows the result.
+- At the end of a turn Hooivork closes the message stream, so Claude Code exits, unless background tasks run. It
+  follows them with `background_tasks_changed` (the full list each time; ambient tasks such as watchers don't
+  count).
+- While they run, Claude Code is kept. The conversation's status is "Background task" meanwhile ("2 background
+  tasks" for more), with what they do (their descriptions) as its detail, so you can tell Claude will come back by
+  itself; once they ended (or Claude Code exited) it is Done again. You can send a message: it goes to
+  the same Claude Code process, so the folder stays as it was. Changing the permission mode or model goes to that
+  process too (see "Changing a conversation").
+- When Claude Code continues by itself (its state becomes `running`, or it writes or asks something while no turn
+  runs), that is a new turn without a prompt: Working, then Done, Has a question or Error, unread and
+  a notification as for any turn.
+- When the last background task ended while no turn runs, Hooivork waits 60 seconds for Claude Code to continue
+  before closing the stream.
+- Stop aborts the whole Claude Code process, including its background tasks. Removing the conversation or deleting
+  its task stops a Claude Code process that only runs for its background tasks.
+- A new process is only started once the previous one has exited, so two never write to one transcript.
+
+A conversation starts in the primary folder of its workspace at that moment (`startFolder`). `cwd` is what
+Claude reports at the start of each turn, and what the next turn is started in. Every turn also gets the workspace's
+other folders, as they are when the turn starts (and the primary folder, if the conversation runs elsewhere), as
+additional directories, with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so Claude reads their `CLAUDE.md`
+files. See "Workspaces" in [ui.md](ui.md).
+
+## Changing a conversation
+
+"Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name and, for a
+Claude conversation, its permission mode and model. They are stored in `tasks.yml` (API call
+`updateConversation`). A terminal only has a name.
+
+The name of a Claude conversation follows Claude's title for it, unless you gave it a name:
+
+- Claude Code gives a session a title (eg. "Why the sky is blue") at the end of its first turn. After every turn
+  Hooivork reads it with the SDK's `getSessionInfo()` (its `summary`) and makes it the conversation's name, with
+  whitespace collapsed and cut off at 80 characters (`ConversationRunner.followTitle`). Until there is a title
+  (`summary` is then the first prompt), the conversation keeps a temporary name: the task's title and a number.
+- A name you enter when starting the conversation, or in its settings, is yours: it is stored with
+  `nameSetByUser` and Claude's title doesn't change it anymore.
+- Emptying the name in the settings (the field then shows Claude's title as placeholder) lets it follow Claude's
+  title again, right away.
+- Your name stays in Hooivork: it isn't passed on to Claude Code (`renameSession()`). Claude Code keeps a rename in
+  the same place as its own title, so its title would be lost, and the rename would write to the transcript while
+  Claude Code may be running.
+- Conversations from before this feature have no `nameSetByUser`, so they follow Claude's title from their next
+  turn on.
+
+- They can be changed at any time, also while Claude works. When a Claude Code process runs for the conversation
+  (a turn, or kept for background tasks), it switches right away, through the SDK's `setPermissionMode()` and
+  `setModel()` (`ConversationRunner.applySettings`). Otherwise the next turn starts Claude Code with them.
+- Claude Code tells which permission mode is in effect after the switch, which isn't always the one asked for:
+  Hooivork stores that one. If Claude Code refuses the mode, the change fails and nothing is stored (also not the
+  other changes made in the dialog).
+- When Claude Code changes its permission mode by itself (eg. when leaving plan mode), it reports that with a
+  `system/status` message, and Hooivork stores that mode too. So the settings always show the mode in effect.
+- A running Claude Code can only switch to `bypassPermissions` if it was started in that mode: the SDK requires
+  `allowDangerouslySkipPermissions` at the start, and Hooivork only sets that for a conversation that starts in
+  bypass mode. Otherwise the change is refused, with the advice to wait until Claude Code has finished (or stop
+  it): the next turn then starts in bypass mode.
+- Requests that are already waiting for you stay open when the mode changes, also when the new mode would have
+  allowed them: Claude Code doesn't decide again on a request it already asked.
+- The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default)"
+  for Claude Code's own default. The API also takes a full model id.
+
+## Suggested next prompt
+
+Like the VS Code extension, the message box shows Claude Code's guess at what you'll send next as its
+placeholder, eg. "write tests for add and subtract  (Tab to accept)". Tab in the empty message box puts the
+suggestion into it, so you can send it as is or edit it first.
+
+- It comes from the SDK's `promptSuggestions` option: Claude Code asks a small model after the turn, reusing the
+  turn's prompt cache, and sends a `prompt_suggestion` message after the `result`. The stream (and so the turn,
+  as Hooivork sees it) ends about a second later because of it.
+- There isn't always one. Claude Code sends none after the first turn of a session, after an error, in plan mode,
+  near the usage limit, when the user turned it off (`promptSuggestionEnabled: false` in Claude's settings,
+  `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`), and when it doesn't find a useful one.
+- It's only kept in the live state (`suggestion`, pushed in `chat.live`), so it's gone after a restart of the
+  backend. Starting a turn clears it, as does stopping one. It's only shown while no turn runs.
+
+## Questions and permission requests
+
+Every tool call that needs a decision goes to the SDK's `canUseTool` callback, and the turn waits until it
+returns. Hooivork shows these calls to the user (`toolrequests.ts`, `RequestCard.tsx`):
+
+- **Questions.** Claude's built-in `AskUserQuestion` tool asks 1–4 questions at once, each with 2–4 options,
+  single or multiple choice, with a short `header` and optionally a `preview` per option. They are shown as a
+  form with radio buttons or checkboxes and an "Other" field with free text. The answers go back as
+  `updatedInput: { ...input, answers: { [question text]: answer } }`, multiple choices joined with ", ".
+  Dismissing the form denies the tool call.
+- **Permission requests.** Any other tool (or an `AskUserQuestion` call whose input we don't understand) is shown
+  with Claude Code's `title` and `description` and what the tool would do: the command for `Bash`, the plan
+  (markdown) for `ExitPlanMode`, otherwise its input as JSON. Allow returns the input unchanged; Deny can carry a
+  reason that Claude sees. When Claude Code sets `defaultToNo`, Deny is the default button.
+- **Always allow.** When Claude Code passes `suggestions` to `canUseTool` (permission changes so it won't ask again
+  for this kind of call), the request also gets an "Always allow" button. Above the buttons the card lists what it
+  would do, one line per suggestion (`alwaysAllow`, made by `describeSuggestions`), eg. "Allow Bash(npm test:*) in
+  this folder (.claude/settings.local.json)". Always allow allows the call and returns the suggestions unchanged as
+  `updatedPermissions`; Claude Code applies them itself.
+  - The suggestions stay in the backend with the waiting request. The browser only sends `always: true`, it can't
+    choose the rules. Without suggestions there is no button, and `always` is a plain allow.
+  - Where a change is saved is Claude Code's choice. Rules for commands and tools go to the local settings of the
+    folder Claude runs in (`.claude/settings.local.json`): they last, and also apply to the next turns, to the
+    other conversations in that folder and to `claude` in a terminal there. Remove them from that file to undo.
+  - Changes Claude Code suggests for the `session` (eg. access to another folder) only last until the turn ends,
+    because Hooivork starts a new Claude Code for every turn. A suggested switch of the permission mode (eg. to
+    accept edits) is the exception: Claude Code reports the new mode, and Hooivork keeps it as the conversation's
+    mode.
+  - Other requests that are open at the same moment aren't answered by it, even if the new rule covers them.
+
+The open requests are part of the live state (`requests` in `chat.live`), and answered through the API call
+`answerRequest`, which checks that the request is still open. With several browser windows, the first answer
+wins. A conversation with open requests has the status "Needs your input". The waiting callbacks live only in
+memory: a restart of the backend cuts off the turn, as it does for any running turn.
+
+In the chat history a question is shown with the text Claude got as the answer (the transcript has no other
+record of it). While its form is open the question itself isn't repeated in the history.
+
+## Showing it
+
+- The chat items come from the transcript through the SDK's `getSessionMessages()` (`chatmodel.ts`, API call
+  `getChat`). Assistant text is rendered with `markdown-it` with raw HTML disabled, user text is escaped, and tool
+  calls are shown as one line (`Bash: npm test`). The browser inserts this HTML as is.
+- Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
+  background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
+  `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification
+  its summary (`Background task: Background command "Wait 5 seconds" completed (exit code 0)`), for anything
+  else the text, shortened.
+- Images: `show_image` takes a path (absolute, or relative to the folder the turn started in) and an optional
+  caption, and returns the file as an MCP image block: PNG, JPEG, GIF or WebP, at most 5 MB, as that is what the
+  Claude API accepts. Claude sees the image too. Claude Code writes it into the transcript as part of the tool
+  result, and `chatmodel.ts` turns the image blocks of `show_image` results into an `image` item with
+  `<img src="data:...">` and the caption. The media type and base64 data are checked before they go into the
+  attribute. Images that other tools return (eg. `Read` of a PNG) aren't shown.
+- The live state is pushed over the WebSocket (`chat.live`), at most every 100 ms: the rendered partial text,
+  whether a turn is running, and the activity.
+- Reading a transcript is too expensive to do for every streamed token. So `transcriptVersion` only increases when
+  the transcript may have changed (a turn starts or ends, a complete message arrived), and the browser fetches the
+  items again when the version in `chat.live` differs from the one it fetched with.
+- The prompt of a running turn is shown as a user bubble until Claude has written it to the transcript.
+- The chat keeps scrolling to the bottom if you were at the bottom.
+
+## The log in the task's folder
+
+After every turn (finished, failed or stopped) the conversation is written to
+`~/.hooivork/tasks/<task id>/conversations/<conversation id>.html` (`src/server/chatlog.ts`).
+
+- It is one self-contained HTML file: the styles are inline, there are no scripts and nothing is loaded from
+  elsewhere. So it can be opened, mailed or archived by itself.
+- It shows the same as the chat: your messages, Claude's text, one line per tool call and the images shown with
+  `show_image` (as data URIs, so the file stays self-contained), below a header with the
+  task, the working folder, the model, the Claude session id and when the log was written.
+- It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays
+  the source: the log is only for reading, and Hooivork never reads it back.
+- If the transcript can't be read (eg. it was deleted from `~/.claude`), the existing log is left as it is.
+- A conversation gets its log at the end of its next turn. There is none yet for a conversation whose first turn
+  is still running.
+- Removing the conversation from its task deletes its log, deleting the task deletes all of them.
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| Working | A turn is running: Claude is thinking or using tools (also right after you answered a question or permission request) |
+| Needs your input | A turn waits for an answer to a question or permission request |
+| Has a question | The last turn ended, and its final message waits for you: Claude asked something or needs you to do something first (see below). Shown with what Claude wants, eg. "Has a question: Which config file to change" |
+| Background task | No turn running, but Claude Code still runs background tasks and continues by itself when one ends (see "Background tasks"). Shown with what they do, eg. "Background task: Wait for PR #96 to merge". "2 background tasks" when more run. You can send a message meanwhile |
+| Done | No turn running: the conversation waits for your next message |
+| Error | The last turn failed: Claude Code ended it with an error result (an API error it gave up retrying, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`), or it couldn't start or crashed. Not when you stopped it. After a restart of the backend it is "Resume - Error". The next turn clears it |
+| Resume - Working, Resume - Needed input, Resume - Error | The backend was restarted while the conversation was Working, Needed your input or had an Error (see below) |
+| Dismissed | You dismissed what the conversation wanted from you (see below). Otherwise the same as Done |
+| Not started | No session id yet |
+
+### What Claude wants after a turn
+
+`AskUserQuestion` is only one way Claude asks something. Often it just ends its turn with a question in its text
+("Which of the two files should I change?") or with something you have to do first ("Log in to GitLab, then I'll
+push again"). The SDK can't tell those apart from a finished turn: both end with a successful `result`. So after
+each turn Hooivork asks a small model (`turnoutcome.ts`):
+
+- Only after a turn that ended normally: not after an error or when you stopped it. The input is Claude's final
+  message (the `result` text), at most its last 4000 characters.
+- It runs Haiku through the Agent SDK `query()`, on the same Claude login, without tools, settings (CLAUDE.md,
+  hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
+  and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
+- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words. Claude
+  can't continue or finish without you: QUESTION. Claude finished and only offers optional further work ("Want me
+  to also ...?"): DONE. An answer we don't understand, a failure or a timeout (60 seconds) counts as Done: a
+  wrong "Done" is better than asking for attention for nothing.
+- The question is stored in `tasks.yml` (`question` on the conversation), so it survives a restart. It is cleared
+  when the next turn starts. The outcome of a turn that is no longer the latest one (you sent another message while
+  it was being decided) is thrown away.
+- It is a guess by a model. Questions through `AskUserQuestion` (Needs your input) are exact.
+
+### Unread
+
+A conversation becomes unread when a turn ends (finished, failed or stopped) while no browser shows it in a
+visible tab (`unread.ts`). It is read again when a browser shows it in a visible tab, or when you send it a
+message. Terminals work the same way, with a command (or the shell exiting by itself) as the turn, see
+[terminals.md](terminals.md). The browser tells the backend which conversation or terminal is selected and whether
+its tab is visible with the `view` message, sent again when you select another one and on every
+`visibilitychange`. The flag is stored in `tasks.yml`, so it survives a restart. Unread is shown next to the
+status ("Done · Unread"), with the name in bold.
+
+### Resume
+
+A restart of the backend cuts off running turns, and the open questions, permission requests and errors are only
+kept in memory. So that you can still see that something was going on (it isn't really Done), the
+`ConversationRunner` stores what each turn is doing in `tasks.yml` (`turnState` on the conversation) whenever that
+changes: `working` when a turn starts or a request is answered, `input` while a request waits, `error` when the
+turn failed. A turn that ends normally or that you stopped clears it.
+
+- A backend that finds a `turnState` for a conversation it hasn't run a turn for since it started shows it as
+  "Resume - Working", "Resume - Needed input" or "Resume - Error". The backend that runs the turn shows its live
+  status instead.
+- Sending a message (resuming the conversation) runs a turn as usual, which replaces the stored state.
+- Also a crash or a killed backend leaves the state behind, since it's stored as it changes, not when stopping.
+
+### Dismissing
+
+Dismiss, in the conversation's context menu, is for when you don't want to act on what a conversation wants from
+you. It is available for Has a question, Needs your input and the Resume statuses, not for others (also not for
+terminals).
+
+- It clears the question and the stored turn state, and the status becomes Dismissed (`dismissed` in
+  `tasks.yml`), which is shown separately from Done but counts as Done for the task's status.
+- Dismissing Needs your input stops the turn, as Stop does: its open requests are denied.
+- The next turn clears it, also one Claude starts by itself.
+
+### A task's status
+
+A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
+Resume statuses), Needs your input, Has a question, Unread, Working (a turn or a command running), Background task, Error (also a
+terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt), Not started, Shell ended.
+A task without conversations has no status. The browser tab's title counts the tasks that need you (Resume, Needs
+your input, Has a question or Unread), eg. "(2) Hooivork".
+
+Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
+see [settings.md](settings.md).
+
+Sending a message while no conversation is selected starts a new one for the selected task, with that message as
+its prompt, the default permission mode and model, and a name that follows Claude's title.
+
+## Limitations
+
+- A Claude Code that runs can't switch to `bypassPermissions` unless it started in it (see "Changing a
+  conversation").
+- Changing the permission mode doesn't decide again on requests that are already waiting.
+- While a turn runs, or Claude Code is kept for background tasks, don't continue the same session elsewhere
+  (`claude --resume`, "Open in Terminal"): two processes would write to one transcript.
+- "Open in Terminal" uses AppleScript and macOS Terminal.
+- Removing a conversation from a task, or deleting the task, keeps Claude's transcript (but deletes the log in
+  the task's folder).
+- The log is only updated at the end of a turn, not while a turn runs.
+- Messages sent while Claude works can't be taken back or edited before Claude reads them, and Stop drops them
+  instead of putting them back in the message box.

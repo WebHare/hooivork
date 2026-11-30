@@ -1,0 +1,585 @@
+/* The API for the browser UI. Every function here is callable as POST /api/<name> with its parameter as JSON body
+   (see main.ts), and typed on the client through the API type (see client/api.ts).
+
+   The API is request/response only. What changes by itself (streaming text, terminal output, "something changed")
+   is pushed over the WebSocket, see push.ts. */
+
+import { rm } from "node:fs/promises";
+import { permissionModes } from "../shared/conversations.ts";
+import { removeChatLog } from "./chatlog.ts";
+import { getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { getResumeCommand, openInTerminal } from "./claude.ts";
+import { getTaskDir } from "./config.ts";
+import type { ConversationRunner, LiveState } from "./conversations.ts";
+import { getWorkFolderType, getWorkFolderTypes } from "./plugins.ts";
+import { readSettings, updateSettings, type Settings } from "./settings.ts";
+import { describeWorkFolder, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
+import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
+import { addTodo, listTodos } from "./todos.ts";
+import type { RequestAnswer } from "./toolrequests.ts";
+
+export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended";
+
+const statusLabels: Record<StatusKey, string> = {
+  resume: "Resume",
+  working: "Working",
+  input: "Needs your input",
+  question: "Has a question",
+  unread: "Unread",
+  background: "Background task",
+  done: "Done",
+  dismissed: "Dismissed",
+  error: "Error",
+  new: "Not started",
+  shell: "Ready",
+  ended: "Shell ended"
+};
+
+export interface Services {
+  conversations: ConversationRunner;
+  terminals: TerminalRunner;
+}
+
+/** Check a permission mode chosen for a conversation. "" is Claude Code's default */
+function checkPermissionMode(mode: string | undefined) {
+  if (mode !== undefined && mode !== "" && !permissionModes.includes(mode))
+    throw new Error(`Unknown permission mode '${mode}'`);
+}
+
+/** Check a model chosen for a conversation: an alias (the UI offers a fixed list) or a full model id. "" is Claude
+    Code's default */
+function checkModel(model: string | undefined) {
+  if (model !== undefined && !/^[\w.\-\[\]]{0,100}$/.test(model))
+    throw new Error(`Invalid model '${model}'`);
+}
+
+function isTerminal(conv: Conversation) {
+  return conv.type === "terminal";
+}
+
+/** What a turn cut off by a restart was doing, after "Resume - " */
+const resumeLabels: Record<TurnState, string> = {
+  working: "Working",
+  input: "Needed input",
+  error: "Error"
+};
+
+function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): StatusKey {
+  if (live.requests.length)
+    return "input";
+  if (live.running)
+    return "working";
+  if (live.error)
+    return "error";
+  if (conv.turnState && !hasRun)
+    return "resume";
+  if (conv.question)
+    return "question";
+  if (live.background.length)
+    return "background";
+  if (conv.dismissed)
+    return "dismissed";
+  return conv.sessionId ? "done" : "new";
+}
+
+/** The status of a Claude conversation, with its label */
+function getClaudeStatus(conv: Conversation, conversations: ConversationRunner) {
+  const live = conversations.getLive(conv.id);
+  const status = getStatus(conv, live, conversations.hasRun(conv.id));
+  const label = status === "resume" ? `Resume - ${resumeLabels[conv.turnState!]}`
+    : status === "background" && live.background.length > 1 ? `${live.background.length} background tasks`
+    : statusLabels[status];
+  return { status, label, live };
+}
+
+/** You can dismiss what a conversation wants from you: a question, a request or a turn to resume */
+const dismissable: StatusKey[] = ["resume", "input", "question"];
+
+/** A terminal's status, from what its shell is doing (see shellstate.ts) */
+function getTerminalStatus(term: TerminalStatus): { status: StatusKey; label: string } {
+  const shell = term.shell;
+  if (!term.live || !shell)
+    return { status: "ended", label: statusLabels.ended };
+  if (shell.attention)
+    return { status: "input", label: statusLabels.input };
+  if (shell.running) {
+    const command = shell.command.replace(/\s+/g, " ").trim();
+    return { status: "working", label: command ? `Running: ${command.length > 40 ? command.slice(0, 40) + "…" : command}` : "Running" };
+  }
+  if (shell.exitCode)
+    return { status: "error", label: `Failed (exit ${shell.exitCode})` };
+  return { status: "shell", label: statusLabels.shell };
+}
+
+/** The status of a conversation or terminal, and for a terminal what its runner reports */
+async function getConversationStatus(taskId: string, conv: Conversation, { conversations, terminals }: Services) {
+  if (isTerminal(conv)) {
+    const term = await terminals.getStatus({ taskId, convId: conv.id });
+    return { ...getTerminalStatus(term), term };
+  }
+  return { ...getClaudeStatus(conv, conversations), term: null };
+}
+
+/** A task's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
+    as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
+const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unread", "working", "background", "error", "done", "shell", "new", "ended"];
+const taskStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
+
+function rankStatus(status: StatusKey, unread: boolean) {
+  if (status === "dismissed")
+    status = "done";
+  return taskStatusOrder.indexOf(unread && !["resume", "input", "question", "working"].includes(status) ? "unread" : status);
+}
+
+function checkWorkFolder(workFolder: WorkFolder): WorkFolder {
+  const type = getWorkFolderType(workFolder?.type);
+  const value = type.input === "none" ? "" : String(workFolder.value ?? "").trim();
+  if (type.input !== "none" && !value)
+    throw new Error(`${type.valueTitle ?? "Value"} is required`);
+  return { type: type.type, value };
+}
+
+function isSameFolder(a: WorkFolder, b: WorkFolder) {
+  return a.type === b.type && a.value === b.value;
+}
+
+/** Check the folders for a task: at least one, each valid, none twice */
+function checkTaskFolders(folders: WorkFolder[]): WorkFolder[] {
+  if (!Array.isArray(folders) || !folders.length)
+    throw new Error("A workspace needs at least one folder");
+  const checked: WorkFolder[] = [];
+  for (const folder of folders) {
+    const wf = checkWorkFolder(folder);
+    if (checked.some(f => isSameFolder(f, wf)))
+      throw new Error(`The workspace already has ${describeWorkFolder(wf)}`);
+    checked.push(wf);
+  }
+  return checked;
+}
+
+/** Folders with what they resolve to, or why they can't be resolved */
+async function describeFolders(folders: WorkFolder[]) {
+  return await Promise.all(folders.map(async folder => {
+    let resolved = "";
+    let error = "";
+    try {
+      resolved = await resolveWorkFolder(folder);
+    } catch (e) {
+      error = (e as Error).message;
+    }
+    return { type: folder.type, value: folder.value, description: describeWorkFolder(folder), path: resolved, error };
+  }));
+}
+
+/** The folders of the task that a conversation running in `cwd` gets as additional directories: all of them (the
+    primary one too, if the conversation started elsewhere) except `cwd`. Folders that can't be resolved are left out */
+async function getAdditionalFolders(taskId: string, cwd: string): Promise<string[]> {
+  const task = getTask(await readState(), taskId);
+  const folders: string[] = [];
+  for (const folder of task.folders) {
+    try {
+      const resolved = await resolveWorkFolder(folder);
+      if (resolved !== cwd && !folders.includes(resolved))
+        folders.push(resolved);
+    } catch {
+      //left out: the workspace's dialog shows the error
+    }
+  }
+  return folders;
+}
+
+export function createAPI(services: Services) {
+  const { conversations, terminals } = services;
+  return {
+    async listTasks() {
+      const state = await readState();
+      return await Promise.all(state.tasks.map(async task => {
+        const statuses = await Promise.all(task.conversations.map(conv => getConversationStatus(task.id, conv, services)));
+        const working = statuses.filter(s => s.status === "working").length;
+        const unread = task.conversations.filter(conv => conv.unread).length;
+        const best = Math.min(...task.conversations.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread))));
+        const status: StatusKey | "" = taskStatusOrder[best] ?? "";
+        return {
+          id: task.id,
+          title: task.title,
+          /** The task's primary folder, and how many others it has */
+          folder: task.folders[0] ? describeWorkFolder(task.folders[0]) : "",
+          otherFolders: Math.max(task.folders.length - 1, 0),
+          started: task.started,
+          updated: task.updated,
+          conversations: task.conversations.length,
+          /** The number of items on the task's todo list, and how many of them are done */
+          todos: task.todos?.length ?? 0,
+          todosDone: task.todos?.filter(todo => todo.done).length ?? 0,
+          working,
+          unread,
+          /** The most urgent status of its conversations and terminals, "" if it has none */
+          status,
+          statusLabel: status ? taskStatusLabels[status] ?? statusLabels[status] : ""
+        };
+      }));
+    },
+
+    /** The ways to choose a working folder, for the task dialog */
+    async getWorkFolderTypes() {
+      return await Promise.all(getWorkFolderTypes().map(async type => {
+        let options: Array<{ value: string; title: string }> = [];
+        let error = "";
+        try {
+          options = await type.getOptions?.() ?? [];
+        } catch (e) {
+          error = (e as Error).message;
+        }
+        return { type: type.type, title: type.title, input: type.input, valueTitle: type.valueTitle ?? "", options, error };
+      }));
+    },
+
+    async getTask({ taskId }: { taskId: string }) {
+      const task = getTask(await readState(), taskId);
+      /** Where its conversations and shells start: the primary folder */
+      let workFolderPath = "";
+      let workFolderError = "";
+      /** The other folders, which Claude also gets */
+      let additionalFolders: string[] = [];
+      let additionalFolderErrors: string[] = [];
+      try {
+        const folders = await resolveTaskFolders(task);
+        workFolderPath = folders.primary;
+        additionalFolders = folders.additional;
+        additionalFolderErrors = folders.errors;
+      } catch (e) {
+        workFolderError = (e as Error).message;
+      }
+      return {
+        id: task.id, title: task.title, started: task.started, updated: task.updated,
+        /** All its folders, the primary one first */
+        folders: await describeFolders(task.folders),
+        workFolderPath, workFolderError, additionalFolders, additionalFolderErrors
+      };
+    },
+
+    /** What folders resolve to, or why they can't be resolved. For folders that aren't stored yet (the workspace dialog) */
+    async resolveFolders({ folders }: { folders: WorkFolder[] }) {
+      return await describeFolders(folders.map(checkWorkFolder));
+    },
+
+    /** Add a workspace. `folders`: at least one, the first is the primary folder. Returns its id */
+    async addTask(data: { title: string; folders: WorkFolder[] }) {
+      if (!data.title?.trim())
+        throw new Error("A workspace needs a title");
+      const folders = checkTaskFolders(data.folders);
+      return await updateState(state => {
+        const now = new Date().toISOString();
+        const task: Task = {
+          id: newTaskId(),
+          title: data.title.trim(),
+          started: now,
+          updated: now,
+          folders,
+          conversations: []
+        };
+        state.tasks.push(task);
+        return task.id;
+      });
+    },
+
+    /** Change a workspace's properties. A change of folders applies to the next turn of its conversations; those that
+        run keep the folder they started in */
+    async updateTask(data: { taskId: string; title: string; folders: WorkFolder[] }) {
+      if (!data.title?.trim())
+        throw new Error("A workspace needs a title");
+      const folders = checkTaskFolders(data.folders);
+      await updateState(state => {
+        const task = getTask(state, data.taskId);
+        task.title = data.title.trim();
+        task.folders = folders;
+        touchTask(task);
+      });
+    },
+
+    /* The task's todo list. Changing it doesn't count as updating the task: its "Last update" stays */
+
+    /** All items of the task's todo list, done or not, in the order they were added */
+    async listTodos({ taskId }: { taskId: string }) {
+      return await listTodos(taskId);
+    },
+
+    /** Add an item to the end of the task's todo list. Returns its id */
+    async addTodo({ taskId, title }: { taskId: string; title: string }) {
+      return await addTodo(taskId, title);
+    },
+
+    /** Change a todo item's title, or mark it done or not done. What's left out stays as it is */
+    async updateTodo({ taskId, todoId, title, done }: { taskId: string; todoId: string; title?: string; done?: boolean }) {
+      if (title !== undefined && !title.trim())
+        throw new Error("A todo item needs a title");
+      await updateState(state => {
+        const todo = getTodo(getTask(state, taskId), todoId);
+        if (title !== undefined)
+          todo.title = title.trim();
+        if (done && !todo.done)
+          todo.done = new Date().toISOString();
+        else if (done === false)
+          delete todo.done;
+      });
+    },
+
+    async deleteTodo({ taskId, todoId }: { taskId: string; todoId: string }) {
+      await updateState(state => {
+        const task = getTask(state, taskId);
+        getTodo(task, todoId);
+        task.todos = task.todos!.filter(t => t.id !== todoId);
+      });
+    },
+
+    /** Delete a task. Running Claude turns are interrupted, shells are stopped and the task's folder (the logs of
+        its terminals and conversations) is deleted. Claude's transcripts stay in ~/.claude */
+    async deleteTask({ taskId }: { taskId: string }) {
+      const task = getTask(await readState(), taskId);
+      for (const conv of task.conversations)
+        conversations.interrupt(conv.id);
+      terminals.killTask(taskId);
+      await updateState(state => {
+        state.tasks = state.tasks.filter(t => t.id !== taskId);
+      });
+      await rm(getTaskDir(taskId), { recursive: true, force: true });
+    },
+
+    async listConversations({ taskId }: { taskId: string }) {
+      const task = getTask(await readState(), taskId);
+      return await Promise.all(task.conversations.map(async conv => {
+        if (isTerminal(conv)) {
+          const { status, label, term } = await getConversationStatus(taskId, conv, services);
+          return {
+            id: conv.id,
+            name: conv.name,
+            type: "terminal" as const,
+            status,
+            statusLabel: label,
+            statusDetail: "",
+            cwd: term?.cwd || conv.cwd,
+            started: conv.started,
+            canStop: Boolean(term?.live),
+            canDismiss: false,
+            canSend: false,
+            /** A command ended, or the shell exited, since you last looked at it */
+            unread: Boolean(conv.unread)
+          };
+        }
+        const { status, label, live } = getClaudeStatus(conv, conversations);
+        return {
+          id: conv.id,
+          name: conv.name,
+          type: "claude" as const,
+          status,
+          statusLabel: label,
+          /** For "question": what Claude wants, in a few words. For "background": what the background tasks do */
+          statusDetail: status === "question" ? conv.question ?? "" : status === "background" ? live.background.join("; ") : "",
+          cwd: conv.cwd,
+          started: conv.started,
+          canStop: live.running,
+          /** It has a question, needs input or has to be resumed: see dismissConversation */
+          canDismiss: dismissable.includes(status),
+          //Also while Claude works: the message goes to the running turn (see doc/conversations.md)
+          canSend: true,
+          /** "" is Claude Code's default */
+          /** The name follows Claude's title of the conversation */
+          nameFromClaude: !conv.nameSetByUser,
+          permissionMode: conv.permissionMode ?? "",
+          /** "" is Claude Code's default */
+          model: conv.model ?? "",
+          /** A turn ended since you last looked at it */
+          unread: Boolean(conv.unread)
+        };
+      }));
+    },
+
+    /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
+        transcriptVersion that tells when to call this again */
+    async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[] }> {
+      const conv = getConversation(await readState(), taskId, convId);
+      const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
+      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)));
+      //Show the prompt of a running turn until Claude has written it to the transcript
+      const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
+      if (pending) {
+        const html = renderUserText(pending);
+        if (items.findLast(item => item.role === "user")?.html !== html)
+          items.push({ key: "pending", role: "user", html });
+      }
+      return { convId, transcriptVersion: live.transcriptVersion, items };
+    },
+
+    async startConversation(data: { taskId: string; prompt: string; name?: string; permissionMode?: string; model?: string }) {
+      if (!data.prompt.trim())
+        throw new Error("A conversation needs a prompt");
+      checkPermissionMode(data.permissionMode);
+      checkModel(data.model);
+      const convId = newConversationId();
+      const startState = await readState();
+      const { primary: startFolder, additional } = await resolveTaskFolders(getTask(startState, data.taskId));
+      await updateState(state => {
+        const task = getTask(state, data.taskId);
+        task.conversations.push({
+          id: convId,
+          sessionId: "",
+          //Until Claude has a title for it, without a name of yours
+          name: data.name?.trim() || `${task.title} #${task.conversations.length + 1}`,
+          ...(data.name?.trim() ? { nameSetByUser: true } : {}),
+          prompt: data.prompt,
+          started: new Date().toISOString(),
+          startFolder,
+          cwd: startFolder,
+          ...(data.permissionMode ? { permissionMode: data.permissionMode } : {}),
+          ...(data.model ? { model: data.model } : {})
+        });
+        touchTask(task);
+      });
+      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt: data.prompt, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      return convId;
+    },
+
+    /** Start a terminal conversation: a bash shell in the task's primary folder */
+    async startTerminal({ taskId }: { taskId: string }) {
+      const convId = newConversationId();
+      const startState = await readState();
+      const startFolder = (await resolveTaskFolders(getTask(startState, taskId))).primary;
+      await updateState(state => {
+        const task = getTask(state, taskId);
+        const shells = task.conversations.filter(isTerminal).length;
+        task.conversations.push({
+          id: convId,
+          type: "terminal",
+          sessionId: "",
+          name: `${task.title} shell${shells ? ` #${shells + 1}` : ""}`,
+          prompt: "",
+          started: new Date().toISOString(),
+          startFolder,
+          cwd: startFolder
+        });
+        touchTask(task);
+      });
+      await terminals.open({ taskId, convId }, { cwd: startFolder });
+      return convId;
+    },
+
+    async sendMessage({ taskId, convId, text }: { taskId: string; convId: string; text: string }) {
+      if (!text.trim())
+        return;
+      const conv = await updateState(state => {
+        const found = getConversation(state, taskId, convId);
+        if (isTerminal(found))
+          throw new Error("Cannot send a message to a terminal");
+        delete found.unread;
+        touchTask(getTask(state, taskId));
+        return found;
+      });
+      //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
+      //task's other folders as they are now
+      const additional = await getAdditionalFolders(taskId, conv.cwd);
+      conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
+    },
+
+    /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
+        for it (a turn, or kept for background tasks) switches right away, otherwise the next turn starts with them.
+        An empty name lets a Claude conversation follow Claude's title again. What's left out stays as it is */
+    async updateConversation({ taskId, convId, name, permissionMode, model }: { taskId: string; convId: string; name?: string; permissionMode?: string; model?: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      if (name !== undefined && !name.trim() && isTerminal(conv))
+        throw new Error("A terminal needs a name");
+      if (isTerminal(conv) && (permissionMode !== undefined || model !== undefined))
+        throw new Error("A terminal has no permission mode or model");
+      checkPermissionMode(permissionMode);
+      checkModel(model);
+      //First the running Claude Code: if it refuses, nothing is stored. It may end up in another mode than asked
+      const effectiveMode = await conversations.applySettings(convId, {
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
+        ...(model !== undefined ? { model } : {})
+      }) ?? permissionMode;
+      await updateState(state => {
+        const found = getConversation(state, taskId, convId);
+        if (name?.trim()) {
+          found.name = name.trim();
+          found.nameSetByUser = true;
+        } else if (name !== undefined) {
+          delete found.nameSetByUser; //keeps its name until Claude has a title
+        }
+        if (effectiveMode !== undefined) {
+          if (effectiveMode)
+            found.permissionMode = effectiveMode;
+          else
+            delete found.permissionMode;
+        }
+        if (model !== undefined) {
+          if (model)
+            found.model = model;
+          else
+            delete found.model;
+        }
+      });
+      if (name !== undefined && !name.trim())
+        await conversations.followTitle(convId);
+    },
+
+    /** Answer a question Claude asked, or allow or deny a tool call that needs permission (see toolrequests.ts) */
+    async answerRequest({ taskId, convId, requestId, ...answer }: { taskId: string; convId: string; requestId: string } & RequestAnswer) {
+      getConversation(await readState(), taskId, convId); //check that it exists in this task
+      conversations.answerRequest(convId, String(requestId), { allow: answer.allow === true, answers: answer.answers, message: answer.message, always: answer.always === true });
+    },
+
+    /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */
+    async stopConversation({ taskId, convId }: { taskId: string; convId: string }) {
+      if (isTerminal(getConversation(await readState(), taskId, convId)))
+        terminals.kill({ taskId, convId });
+      else
+        conversations.interrupt(convId);
+    },
+
+    /** Dismiss what a Claude conversation wants from you: a question, a turn cut off by a restart to resume, or open
+        questions and permission requests (that stops the turn). Its status becomes Dismissed */
+    async dismissConversation({ taskId, convId }: { taskId: string; convId: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      if (isTerminal(conv) || !dismissable.includes(getClaudeStatus(conv, conversations).status))
+        throw new Error("This conversation doesn't wait for you");
+      await conversations.dismiss(convId);
+    },
+
+    /** Continue a Claude conversation in macOS Terminal with `claude --resume` */
+    async openConversationInTerminal({ taskId, convId }: { taskId: string; convId: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      const command = getResumeCommand(conv, await getAdditionalFolders(taskId, conv.cwd));
+      if (!command)
+        throw new Error("This conversation hasn't started yet");
+      await openInTerminal(command);
+    },
+
+    /** Remove a conversation from the task. A Claude conversation's transcript stays in ~/.claude, its log in the
+        task's folder is deleted. A terminal's shell is stopped and its log is deleted */
+    async removeConversation({ taskId, convId }: { taskId: string; convId: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      if (isTerminal(conv))
+        await terminals.remove({ taskId, convId });
+      else
+        conversations.interrupt(convId);
+      await updateState(state => {
+        const task = getTask(state, taskId);
+        task.conversations = task.conversations.filter(c => c.id !== convId);
+        touchTask(task);
+      });
+      if (!isTerminal(conv))
+        await removeChatLog(taskId, convId);
+    },
+
+    /** The global settings (see settings.ts) */
+    async getSettings(): Promise<Settings> {
+      return await readSettings();
+    },
+
+    /** Change global settings. Every browser gets them pushed */
+    async updateSettings(changes: Partial<Settings>): Promise<Settings> {
+      return await updateSettings(changes);
+    }
+  };
+}
+
+export type API = ReturnType<typeof createAPI>;

@@ -1,0 +1,70 @@
+/* Tests for turning a transcript into chat items. The transcripts are written in Claude Code's own format into a
+   temporary CLAUDE_CONFIG_DIR, where the SDK's getSessionMessages() reads them */
+
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+
+const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-chatmodel-"));
+after(() => rmSync(configDir, { recursive: true, force: true }));
+process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded, as it may remember the folder
+
+const { getChatItems, renderNotice } = await import("../src/server/chatmodel.ts");
+
+const cwd = "/work/project";
+
+/** Write a transcript of `entries` (chained by parentUuid) and return its session id */
+function writeTranscript(entries: Array<Record<string, unknown>>) {
+  const sessionId = crypto.randomUUID();
+  const folder = path.join(configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(folder, { recursive: true });
+  let parentUuid: string | null = null;
+  const lines = entries.map((entry, idx) => {
+    const uuid = crypto.randomUUID();
+    const line = { parentUuid, isSidechain: false, sessionId, cwd, uuid, timestamp: new Date(Date.UTC(2026, 0, 1, 0, 0, idx)).toISOString(), userType: "external", ...entry };
+    parentUuid = uuid;
+    return JSON.stringify(line);
+  });
+  writeFileSync(path.join(folder, `${sessionId}.jsonl`), lines.join("\n") + "\n");
+  return sessionId;
+}
+
+/** A background task's notification as Claude Code writes it: in the user's role, marked by its origin */
+const notification = `<task-notification>
+<task-id>bwvh81k2n</task-id>
+<tool-use-id>toolu_1</tool-use-id>
+<output-file>/tmp/tasks/bwvh81k2n.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait 5 seconds" completed (exit code 0)</summary>
+</task-notification>`;
+
+test("Task notifications in the transcript are notices, not user messages", async () => {
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "wait 5 seconds" }, origin: { kind: "human" } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "sleep 5", run_in_background: true } }] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "Command running in background with ID: bwvh81k2n." }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Started the wait." }] } },
+    { type: "user", message: { role: "user", content: notification }, origin: { kind: "task-notification", producer: "session-task" }, promptSource: "system" },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "The 5 seconds are up." }] } }
+  ]);
+
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.role), ["user", "tool", "assistant", "notice", "assistant"]);
+  assert.equal(items[0].html, "wait 5 seconds");
+  assert.equal(items[3].html, `<span class="tool__name">Background task</span> Background command &#34;Wait 5 seconds&#34; completed (exit code 0)`);
+});
+
+test("User messages without an origin (older transcripts) are still the user's", async () => {
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "hello <there>" } }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(({ role, html }) => ({ role, html })), [{ role: "user", html: "hello &#60;there&#62;" }]);
+});
+
+test("renderNotice shows a task notification's summary, and other text escaped", () => {
+  assert.equal(renderNotice(notification.replace("Wait 5 seconds", "<wait>")), `<span class="tool__name">Background task</span> Background command &#34;&#60;wait&#62;&#34; completed (exit code 0)`);
+  assert.equal(renderNotice("<b>other</b>"), "&#60;b&#62;other&#60;/b&#62;");
+});

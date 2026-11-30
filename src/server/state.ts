@@ -1,0 +1,267 @@
+/* Hooivork state: ~/.hooivork/tasks.yml holds the workspaces (called tasks in the code) and their conversations. It
+   stays small: anything big (terminal logs) goes into the task's own folder, and Claude keeps its transcripts itself
+   in ~/.claude/projects. */
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { constants, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import * as path from "node:path";
+import * as YAML from "yaml";
+import { expandHome, paths } from "./config.ts";
+import { getWorkFolderType } from "./plugins.ts";
+
+/** A folder of a task. `type` is "folder" (value: its path) or a type added by a plugin, see plugins.ts */
+export interface WorkFolder {
+  type: string;
+  value: string;
+}
+
+export interface Conversation {
+  /** Our own id for the conversation (known before Claude assigns a session id). For a terminal also the name of its
+      log folder */
+  id: string;
+  /** A Claude Code conversation (the default) or a terminal (a bash shell, see terminals.ts) */
+  type?: "claude" | "terminal";
+  /** Claude session id (used for resuming, and for `claude --resume` in a terminal). Empty until the first turn starts */
+  sessionId: string;
+  /** For a Claude conversation: Claude's title for its session, unless you gave it a name (`nameSetByUser`) */
+  name: string;
+  /** You gave the conversation its name (when starting it, or in its settings): it doesn't follow Claude's title */
+  nameSetByUser?: boolean;
+  /** The first prompt. Empty for a terminal */
+  prompt: string;
+  /** ISO date */
+  started: string;
+  /** The folder the conversation was started in (the task's working folder at that time) */
+  startFolder: string;
+  /** The working folder the conversation actually uses, as reported by Claude at the start of each turn */
+  cwd: string;
+  permissionMode?: string;
+  model?: string;
+  /** A turn ended while nobody was looking at the conversation (see unread.ts) */
+  unread?: boolean;
+  /** Claude's last turn ended waiting for the user: what it wants, in a few words (see turnoutcome.ts). Cleared
+      when the next turn starts */
+  question?: string;
+  /** What a turn was doing, as last stored by the ConversationRunner: running ("working"), waiting for an answer to
+      a question or permission request ("input"), or failed ("error"). Cleared when a turn ends normally or is
+      stopped. Set while no turn runs in this backend means the turn was cut off (a restart): status Resume */
+  turnState?: TurnState;
+  /** You dismissed what the conversation wanted from you (a question, a request, or a turn to resume). Cleared
+      when the next turn starts */
+  dismissed?: boolean;
+}
+
+export type TurnState = "working" | "input" | "error";
+
+/** An item on a task's todo list */
+export interface Todo {
+  /** Random hex, see newTodoId */
+  id: string;
+  title: string;
+  /** When it was added (ISO date) */
+  created: string;
+  /** When it was completed (ISO date). Not set while it's still to do */
+  done?: string;
+}
+
+/** A workspace in the UI: a title, the folders it works in, and its conversations and todo list */
+export interface Task {
+  /** A random UUID, also the name of the task's folder in ~/.hooivork/tasks/ */
+  id: string;
+  title: string;
+  /** When the task was created (ISO date) */
+  started: string;
+  /** When the task or one of its conversations was last changed through Hooivork (ISO date) */
+  updated: string;
+  /** Where the task works, like the folders of a VS Code workspace. Claude and shells start in the first (primary)
+      folder; Claude also gets the others as additional directories. Should have at least one */
+  folders: WorkFolder[];
+  conversations: Conversation[];
+  /** The task's todo list, in the order the items were added */
+  todos?: Todo[];
+}
+
+export interface HooivorkState {
+  tasks: Task[];
+}
+
+/** What tasks.yml looked like before tasks had folders of their own */
+interface OldState {
+  workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
+  /** `pr`: the URL of a linked pull request, which tasks no longer have */
+  tasks?: Array<Partial<Task> & { workspace?: string; workFolder?: WorkFolder; pr?: string }>;
+}
+
+/** The file that was read is from before tasks had folders of their own: keep a copy before it is first written */
+let backupBeforeWrite = false;
+
+/** Emits "changed" after the state file was written */
+export const stateEvents = new EventEmitter;
+
+export async function readState(): Promise<HooivorkState> {
+  let text: string;
+  try {
+    text = await readFile(paths.tasksFile, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return { tasks: [] };
+    throw e;
+  }
+  const parsed = (YAML.parse(text) ?? {}) as OldState;
+  backupBeforeWrite = Boolean(parsed.workspaces) || Boolean(parsed.tasks?.some(t => t.workspace !== undefined || t.workFolder));
+  const state: HooivorkState = {
+    tasks: (parsed.tasks ?? []).map(t => {
+      const { workspace, workFolder, pr, ...task } = t;
+      return {
+        ...task,
+        updated: t.updated ?? t.started,
+        folders: task.folders ?? migrateFolders(parsed, workspace, workFolder),
+        conversations: t.conversations ?? []
+      } as Task;
+    })
+  };
+  return state;
+}
+
+/** The folders of a task from before tasks had folders of their own. First tasks had a single working folder
+    (`workFolder`), then they shared workspaces (`workspace`, the id of one of the `workspaces`). Each task gets a
+    copy of its workspace's folders; a task whose workspace is gone gets none */
+function migrateFolders(parsed: OldState, workspace?: string, workFolder?: WorkFolder): WorkFolder[] {
+  const copy = (folder: WorkFolder): WorkFolder => ({ type: String(folder.type), value: String(folder.value ?? "") });
+  if (workspace !== undefined)
+    return (parsed.workspaces?.find(w => w.id === workspace)?.folders ?? []).map(copy);
+  return workFolder ? [copy(workFolder)] : [];
+}
+
+async function writeState(state: HooivorkState) {
+  await mkdir(path.dirname(paths.tasksFile), { recursive: true });
+  if (backupBeforeWrite) {
+    try {
+      await copyFile(paths.tasksFile, paths.tasksFile + ".pre-merge", constants.COPYFILE_EXCL);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") //an older backup stays
+        throw e;
+    }
+    backupBeforeWrite = false;
+  }
+  const tmp = paths.tasksFile + ".tmp";
+  await writeFile(tmp, YAML.stringify(state));
+  await rename(tmp, paths.tasksFile); //atomic replace so a crash never leaves a half-written state file
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Read, modify and write the state. Updates run one at a time: this process is the only writer of the file */
+export function updateState<T>(updater: (state: HooivorkState) => T | Promise<T>): Promise<T> {
+  const run = queue.then(async () => {
+    const state = await readState();
+    const result = await updater(state);
+    await writeState(state);
+    stateEvents.emit("changed");
+    return result;
+  });
+  queue = run.catch(() => { }); //a failed update must not block the next ones
+  return run;
+}
+
+export function getTask(state: HooivorkState, taskId: string): Task {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (!task)
+    throw new Error(`No such workspace '${taskId}'`);
+  return task;
+}
+
+/** Mark a task as updated now */
+export function touchTask(task: Task) {
+  task.updated = new Date().toISOString();
+}
+
+export function newTaskId() {
+  return randomUUID();
+}
+
+export function newConversationId() {
+  return randomBytes(6).toString("hex");
+}
+
+export function newTodoId() {
+  return randomBytes(6).toString("hex");
+}
+
+export function getTodo(task: Task, todoId: string): Todo {
+  const todo = task.todos?.find(t => t.id === todoId);
+  if (!todo)
+    throw new Error(`No such todo item '${todoId}'`);
+  return todo;
+}
+
+export function getConversation(state: HooivorkState, taskId: string, convId: string): Conversation {
+  const conv = getTask(state, taskId).conversations.find(c => c.id === convId);
+  if (!conv)
+    throw new Error(`No such conversation '${convId}'`);
+  return conv;
+}
+
+/** Find a conversation in any task */
+export function findConversation(state: HooivorkState, convId: string): Conversation | undefined {
+  for (const task of state.tasks) {
+    const conv = task.conversations.find(c => c.id === convId);
+    if (conv)
+      return conv;
+  }
+  return undefined;
+}
+
+let unreadQueue: Promise<unknown> = Promise.resolve();
+
+/** Mark a conversation unread or read. Only writes the state file if that changes anything. These run one at a
+    time, so marking read right after marking unread can't see the state from before */
+export function setUnread(convId: string, unread: boolean): Promise<void> {
+  const run = unreadQueue.then(async () => {
+    if (Boolean(findConversation(await readState(), convId)?.unread) === unread)
+      return;
+    await updateState(state => {
+      const conv = findConversation(state, convId);
+      if (conv && unread)
+        conv.unread = true;
+      else if (conv)
+        delete conv.unread;
+    });
+  });
+  unreadQueue = run.catch(() => { });
+  return run;
+}
+
+/** The absolute path of a working folder */
+export async function resolveWorkFolder(wf: WorkFolder): Promise<string> {
+  return await getWorkFolderType(wf.type).resolve(wf.value);
+}
+
+export function describeWorkFolder(wf: WorkFolder): string {
+  try {
+    return getWorkFolderType(wf.type).describe(wf.value);
+  } catch {
+    return `${wf.type}${wf.value ? ` ${wf.value}` : ""}`; //its plugin isn't loaded
+  }
+}
+
+/** The folders of a task as absolute paths: the primary folder (throws if it can't be resolved) and the others.
+    A secondary folder that can't be resolved is left out, with the error in `errors` */
+export async function resolveTaskFolders(task: Task): Promise<{ primary: string; additional: string[]; errors: string[] }> {
+  if (!task.folders.length)
+    throw new Error(`Workspace '${task.title}' has no folders`);
+  const primary = await resolveWorkFolder(task.folders[0]);
+  const additional: string[] = [];
+  const errors: string[] = [];
+  for (const folder of task.folders.slice(1)) {
+    try {
+      const resolved = await resolveWorkFolder(folder);
+      if (resolved !== primary && !additional.includes(resolved))
+        additional.push(resolved);
+    } catch (e) {
+      errors.push(`${describeWorkFolder(folder)}: ${(e as Error).message}`);
+    }
+  }
+  return { primary, additional, errors };
+}

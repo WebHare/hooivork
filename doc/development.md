@@ -1,0 +1,152 @@
+# Working on Hooivork
+
+## Running it
+
+```sh
+npm install
+npm run dev
+```
+
+Open the URL it prints. `npm run dev` is `node src/server/main.ts --dev`; add `--open` to open the browser, or
+`--port <port>`.
+
+## What needs a restart
+
+| You change | What happens |
+|---|---|
+| The UI (`src/client`) | Vite hot-reloads it in the browser. The backend, the shells and the Claude turns are not touched |
+| `vite.config.ts` | Vite restarts itself. The backend keeps running |
+| The backend (`src/server`, `src/plugins`, `src/shared`) | Nothing, until you restart the backend yourself |
+| `~/.hooivork/config.yml` | Nothing, until you restart the backend |
+
+Restarting the backend ends all shells (their terminals show a divider and can be resumed) and cuts off running
+Claude turns. That is why the backend is deliberately not started with `node --watch`.
+
+To try out backend changes without losing the shells you are working in, start a second backend with its own data
+folder and port:
+
+```sh
+HOOIVORK_HOME=/tmp/hooivork-dev node src/server/main.ts --dev --bypass-lock --port 7799
+```
+
+`--bypass-lock` is passed on to Vite: it refuses to start a second dev server for the same project ("Found another
+Vite dev process for this project") unless it gets that flag.
+
+Hot-reloading the terminal's or the chat's own code creates that pane again: a terminal replays its log, a chat
+fetches its items. Editing `src/client/socket.ts` reconnects the WebSocket.
+
+## Checks
+
+```sh
+npm run check      # tsc --noEmit, for the backend and the UI together
+npm test           # node --test, see test/
+npm run test:live  # the live tests with the real Claude, see below
+```
+
+`./test.sh` runs the checks every change must pass, in order: `npm run check`, `npm test` and `npm run build`. It
+expects the dependencies to be installed already. GitLab CI (`.gitlab-ci.yml`) runs `npm ci` and then `./test.sh`
+in a `node:24` container on Linux, so a check that should run in CI goes into `test.sh`, not into the CI file. The
+live tests need a Claude login, so CI doesn't run them.
+
+`npm test` covers what needs no browser or real Claude: the state file, working folders, ids, access control,
+rendering the conversation log, running conversations (with a fake Claude) and the terminal statuses (with real
+shells). The tests run against a temporary `HOOIVORK_HOME`. The UI was tested by hand in the browser.
+
+### Conversations without Claude
+
+`ConversationRunner` takes the function that runs a turn as an option (`query`, by default the SDK's). The tests
+in `test/conversations.test.ts` replace it with a scripted fake Claude (`test/fakeclaude.ts`): an async generator
+that yields the SDK messages Claude Code would send, and calls `turn.ask(toolName, input)` to go through the
+runner's `canUseTool` like Claude Code does. That covers questions, permission requests, Stop and the statuses
+quickly and deterministically, through the API calls the browser uses:
+
+```ts
+const claude = fakeClaude(async function* (turn) {
+  yield init("session-id", cwd);
+  const answer = await turn.ask("AskUserQuestion", { questions: [...] });
+  yield resultMessage();
+});
+const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50 });
+```
+
+A message sent while a turn runs waits in the fake until the script takes it into the turn with
+`yield* turn.takeQueued()` (as Claude Code does when it gets tool results; `await turn.messageArrived()` waits for
+one), or else starts the next run. The fake sends the `command_lifecycle` and `user_message_uuids` Claude Code sends
+for it.
+
+`until(runner, convId, live => ...)` in `test/helpers.ts` waits for a live state.
+
+With a fake `query` the runner doesn't decide what Claude wants after a turn (`classify` defaults to none then), so
+a test never reaches the real Claude by accident. `test/turnoutcome.test.ts` passes a fake `classify` to test the
+"Has a question" status.
+
+`test/push.test.ts` drives the push server with fake WebSockets (browsers sending `view`), to test which
+conversations count as seen and how that makes them unread.
+
+`test/terminals.test.ts` runs real bash shells through node-pty, as the app does, to test the terminal statuses:
+commands running and ending, the bell, unread, and the task status. The shells load your own bash startup files.
+`test/shellstate.test.ts` tests the output parsing by itself.
+
+### Live tests
+
+`npm run test:live` runs `test/live/*.live.ts` with the real Claude, on your Claude login, with Haiku (set
+`HOOIVORK_LIVE_MODEL` for another model). They check what the fake can't: that Claude Code really sends
+`AskUserQuestion` and permission requests through `canUseTool`, accepts our answers, and ends a turn cleanly when
+it is stopped while waiting, and that Haiku tells a question in Claude's final message from a finished turn
+(`turnoutcome.live.ts`). They take about 20 seconds, cost a little, and depend on what the model does, so
+they aren't part of `npm test`. They use a temporary `HOOIVORK_HOME` and working folder and `persistSession: false`,
+so they leave no transcripts in `~/.claude`. Only the test that a conversation gets Claude's title keeps its session,
+and removes its transcript afterwards.
+
+## Notes
+
+- The backend's TypeScript is run by Node itself (type stripping), so it can only use syntax that can be erased.
+  See the rules in `AGENTS.md`.
+- Vite's own port is a random free one and only reachable from this machine. Opening it directly shows the UI
+  without a working API; always use the backend's URL.
+- If the backend is killed with SIGKILL or crashes, the Vite subprocess is left behind. It is harmless (a new
+  backend starts its own on another port) but has to be killed by hand.
+- The build warns that the bundle is larger than 500 kB. That is xterm.js and React in one chunk, and not a problem
+  for a local application.
+
+## Known limitations
+
+- macOS is what it was developed and tested on. The shell is `/bin/bash`, and "Open in Terminal" needs macOS.
+- One user, one machine. No accounts, and two browser windows typing in the same terminal just both type.
+- A terminal's log only grows. There is no size limit; attaching replays at most the last 4 MB.
+- See also the limitations in [conversations.md](conversations.md).
+
+## Ideas
+
+- Also count conversation activity as a task update.
+- Archive or close tasks instead of only deleting them.
+- Start conversations in a git worktree per task.
+- Update the conversation's log during long turns too, and link to it from the UI.
+- Terminals: snapshots (`@xterm/headless` + serialize addon) so attaching doesn't replay megabytes of log; a size
+  limit for logs; renaming terminals; timestamps and durations in the command log (bash 3.2 has no cheap way to get
+  the time, so this needs `date` or a newer bash); search in the scrollback.
+- Load plugins from outside this repository.
+- Wrap it in Electron for a window of its own.
+
+## Publishing to npm
+
+Hooivork is published to npm as `hooivork`, so it can be installed with `npm install -g hooivork` and started as
+`hooivork`.
+
+- Node refuses to strip types from files in `node_modules`, so the package can't run `src/server` directly as a
+  checkout does. `npm run build` therefore also compiles the backend (`src/server`, `src/shared`, `src/plugins`)
+  into `dist/` with `tsconfig.server.json`, rewriting the `.ts` imports to `.js`, and copies `bashrc.sh` next to it.
+  `dist/server/main.js` is the `hooivork` command, and finds the UI in `dist/client` just as `src/server/main.ts`
+  does.
+- The package only contains `dist/` (plus `package.json`, `README.md` and `LICENSE`). `--dev` doesn't work from it.
+- npm may skip node-pty's install scripts; the backend restores the execute bit of node-pty's `spawn-helper` itself.
+
+To publish a new version: commit everything, then
+
+```sh
+npm version <patch|minor|major>   # updates package.json and package-lock.json, commits and tags v<version>
+npm publish                       # runs `npm run build` first (prepack)
+git push --follow-tags
+```
+
+`npm pack` builds the same tarball into the current folder, to check what would be published.

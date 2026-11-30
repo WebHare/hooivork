@@ -1,0 +1,126 @@
+# Architecture
+
+```
+browser ──HTTP + WebSocket──▶ backend (node src/server/main.ts)
+                               ├─ terminals.ts      bash shells (node-pty), their logs
+                               ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
+                               ├─ api.ts            POST /api/<call>
+                               ├─ push.ts           WebSocket /ws
+                               └─ the UI            dist/client, or in development ──▶ Vite (subprocess)
+```
+
+## One backend process
+
+`src/server/main.ts` is the whole backend: it runs the shells, runs the Claude turns, serves the API and the
+WebSocket, and hosts the UI. Node runs the TypeScript sources directly, there is no build step for the backend.
+
+Everything that is alive lives in this process, so **restarting it ends all shells and cuts off running Claude
+turns**. Nothing is lost on disk: terminals can be resumed and conversations continued (see
+[terminals.md](terminals.md) and [conversations.md](conversations.md)).
+
+On SIGINT, SIGTERM or SIGHUP it writes an end marker to the log of every running terminal, aborts the running
+turns, stops Vite and exits.
+
+| File | Purpose |
+|---|---|
+| `main.ts` | Startup, the HTTP server, routing, shutdown |
+| `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths |
+| `auth.ts` | The access token and the Host/Origin checks |
+| `state.ts` | `tasks.yml`: reading it, and updating it one update at a time |
+| `settings.ts` | `settings.yml`: the global settings (see settings.md) |
+| `api.ts` | The API for the UI |
+| `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
+| `conversations.ts` | Runs Claude turns and keeps their live state |
+| `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos` |
+| `imagetool.ts` | `show_image`: loading the image |
+| `todos.ts` | A task's todo list, for the API and Claude's todo tools |
+| `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
+| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
+| `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
+| `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
+| `plugins.ts` | The plugin interface and loading plugins |
+| `vite.ts` | Development: the Vite subprocess and the proxy to it |
+
+## The UI
+
+A React application (`src/client`), built by Vite.
+
+- **Production** (`npm start`, or `hooivork` when installed from npm): the backend serves the build in
+  `dist/client` (made by `npm run build`).
+- **Development** (`npm run dev`, the `--dev` flag): the backend starts the Vite dev server as a subprocess on a
+  free port and passes every request that isn't for the API or `/ws` on to it, including Vite's own WebSocket for
+  hot module reloading. The browser only ever talks to the backend's port, so access control covers the UI too.
+
+Vite is a separate process on purpose: changing the UI must never restart the process that holds the shells.
+Vite reloads changed modules in the browser by itself. If it exits, the backend starts it again (with an
+increasing delay while it keeps failing). Its output appears in the backend's output, prefixed with `[vite]`.
+
+| File | Purpose |
+|---|---|
+| `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: lists, toolbar, layout |
+| `api.ts` | Typed access to the API |
+| `socket.ts` | The WebSocket, shared and reconnecting |
+| `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat |
+| `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
+| `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
+| `components/TaskDialog.tsx`, `NewConversationDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
+| `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
+
+The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the column
+widths and order of each list and the width of the terminal's command log are remembered in the browser's
+`localStorage`.
+
+### Installing as an app
+
+Chrome (and other Chromium browsers) must offer to install Hooivork as an application: the install icon in the
+address bar, or "Install Hooivork…" in the menu. Installed, it opens in a window of its own (`display:
+standalone`: a title bar, no tabs or address bar) with the Hooivork icon, and shares the browser's cookies, so it
+needs no separate login.
+
+- The manifest and icons are in `public/` (`manifest.webmanifest`, `icon.svg` and PNGs of 192 and 512 pixels
+  made from it). Vite serves them as they are and copies them into the build.
+- Like every request, the manifest needs the access token cookie (see "Access control"). Browsers fetch a
+  manifest without cookies unless its `<link>` says `crossorigin="use-credentials"`, so `index.html` must keep
+  that, or the request gets a 401 and Chrome won't offer the install.
+- There is no service worker: Chrome doesn't require one, and Hooivork is useless without its backend anyway.
+- Chrome only offers the install on a secure origin. `127.0.0.1` and `localhost` count as one; another address
+  over plain HTTP doesn't.
+
+## How the browser and the backend talk
+
+**The API** is request/response: `POST /api/<name>` with the parameter as JSON body, answered with
+`{ "result": ... }` or, with status 400, `{ "error": "..." }`. Every function in the object that `createAPI`
+returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
+typed without any generated code.
+
+**The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
+
+| Message | Direction | Meaning |
+|---|---|---|
+| `changed` | to browser | Tasks, conversations or their statuses changed: fetch the lists again |
+| `settings` | to browser | The global settings changed (also in another browser), with the new settings |
+| `notify` | to browser | A conversation or terminal wants attention: the browser may show a desktop notification (see notifications.md) |
+| `chat.watch` | to backend | Push the live state of this conversation |
+| `view` | to backend | The conversation or terminal the user has selected, and whether the browser tab is visible (sent again when either changes). Showing it in a visible tab marks it read |
+| `chat.live` | to browser | Running, the streaming text, the current tool, the questions and permission requests waiting for the user, `transcriptVersion` and the suggested next prompt |
+| `term.attach` | to backend | Push this terminal's output from an offset in its log |
+| `term.data` | to browser | Output, the new offset, whether a shell is running |
+| `term.open`, `term.input`, `term.resize` | to backend | Start a shell, typed keys, the terminal's size |
+
+What a connection watches is kept per connection in the backend. The UI's socket reconnects by itself, and
+whoever watches something sends that again when it does. The UI never polls.
+
+## Access control
+
+Whoever can reach Hooivork gets a shell as the user who runs it. So:
+
+- It listens on `127.0.0.1` (`host` in `config.yml`).
+- Every request, API call and WebSocket needs the access token. It is created on first start and kept in
+  `~/.hooivork/token` (mode 600). The URL printed at startup carries it (`/?token=...`); opening that stores it in
+  an `HttpOnly`, `SameSite=Strict` cookie (`hooivork_token_<port>`: browsers don't separate cookies by port, so
+  every instance needs its own name) and redirects to `/`.
+- The `Host` header must be the address Hooivork listens on, and an `Origin` header, if present, must be too. That
+  keeps pages of other sites from reaching it through your browser (DNS rebinding, cross-site requests).
+
+There are no users or roles: it is a tool for one person on their own machine.

@@ -1,0 +1,226 @@
+/* The WebSocket side of the backend: pushes what changes by itself to the browser (streaming chat text, terminal
+   output, "the lists changed") and takes the terminal's input. The messages are described in shared/protocol.ts */
+
+import { EventEmitter } from "node:events";
+import type { WebSocket } from "ws";
+import type { ClientMessage, NotifyMessage, ServerMessage } from "../shared/protocol.ts";
+import type { Attention } from "./attention.ts";
+import { renderMarkdown } from "./chatmodel.ts";
+import type { Services } from "./api.ts";
+import { settingsEvents, type Settings } from "./settings.ts";
+import { readState, stateEvents } from "./state.ts";
+import type { TerminalRef } from "./terminals.ts";
+import type { Viewers } from "./unread.ts";
+
+/** Streaming text arrives per token: don't render and send it more often than this */
+const liveInterval = 100;
+/** "changed" often comes in bursts */
+const changedInterval = 50;
+
+interface Attachment {
+  ref: TerminalRef;
+  attachId: number;
+  closed: boolean;
+}
+
+class Client {
+  private socket: WebSocket;
+  private services: Services;
+  private watching: string | null = null;
+  /** The conversation the user has selected (chat or terminal), and whether the browser tab is visible */
+  private viewing: string | null = null;
+  private visible = false;
+  private onSeen: (convId: string) => void;
+  private liveTimer: ReturnType<typeof setTimeout> | null = null;
+  private attachment: Attachment | null = null;
+
+  constructor(socket: WebSocket, services: Services, onSeen: (convId: string) => void) {
+    this.socket = socket;
+    this.services = services;
+    this.onSeen = onSeen;
+    socket.on("message", data => {
+      try {
+        this.handle(JSON.parse(String(data)) as ClientMessage);
+      } catch (e) {
+        console.error("Invalid WebSocket message", e);
+      }
+    });
+  }
+
+  send(msg: ServerMessage) {
+    if (this.socket.readyState === this.socket.OPEN)
+      this.socket.send(JSON.stringify(msg));
+  }
+
+  close() {
+    this.detach();
+    if (this.liveTimer)
+      clearTimeout(this.liveTimer);
+  }
+
+  private handle(msg: ClientMessage) {
+    switch (msg.type) {
+      case "chat.watch":
+        this.watching = msg.convId;
+        this.sendLive();
+        break;
+      case "view":
+        this.viewing = typeof msg.convId === "string" ? msg.convId : null;
+        this.visible = msg.visible === true;
+        if (this.viewing && this.visible)
+          this.onSeen(this.viewing);
+        break;
+      case "term.attach":
+        this.detach();
+        if (msg.terminal) {
+          const { taskId, convId, offset, attachId } = msg.terminal;
+          this.attachment = { ref: { taskId, convId }, attachId, closed: false };
+          void this.pump(this.attachment, Number(offset));
+        }
+        break;
+      case "term.open": {
+        const attachment = this.attachment;
+        if (attachment) {
+          this.services.terminals.open(attachment.ref, { cols: msg.cols, rows: msg.rows }).catch((e: Error) => {
+            this.send({ type: "term.error", attachId: attachment.attachId, message: e.message });
+          });
+        }
+        break;
+      }
+      case "term.input":
+        if (this.attachment)
+          this.services.terminals.write(this.attachment.ref, String(msg.data));
+        break;
+      case "term.resize":
+        if (this.attachment)
+          this.services.terminals.resize(this.attachment.ref, Number(msg.cols), Number(msg.rows));
+        break;
+    }
+  }
+
+  private detach() {
+    if (this.attachment)
+      this.attachment.closed = true;
+    this.attachment = null;
+  }
+
+  /** Keep sending the terminal's output until it's detached */
+  private async pump(attachment: Attachment, offset: number) {
+    const { terminals } = this.services;
+    try {
+      //When replaying, tell how much of the log exists already. See TermDataMessage.replayUntil
+      let replayUntil = offset < 0 ? (await terminals.getStatus(attachment.ref)).size : null;
+      let lastLive: boolean | null = null;
+      while (!attachment.closed) {
+        const result = await terminals.read(attachment.ref, offset, 20_000);
+        if (attachment.closed)
+          return;
+        if (result.data || result.skipped || result.live !== lastLive || replayUntil !== null)
+          this.send({ type: "term.data", attachId: attachment.attachId, ...result, replayUntil });
+        replayUntil = null;
+        lastLive = result.live;
+        offset = result.offset;
+      }
+    } catch (e) {
+      if (!attachment.closed)
+        this.send({ type: "term.error", attachId: attachment.attachId, message: (e as Error).message });
+    }
+  }
+
+  /** This browser shows the conversation in a visible tab */
+  sees(convId: string) {
+    return this.visible && this.viewing === convId;
+  }
+
+  /** The live state of a conversation changed */
+  liveChanged(convId: string) {
+    if (convId !== this.watching || this.liveTimer)
+      return;
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = null;
+      this.sendLive();
+    }, liveInterval);
+  }
+
+  private sendLive() {
+    if (!this.watching)
+      return;
+    const live = this.services.conversations.getLive(this.watching);
+    this.send({
+      type: "chat.live",
+      convId: live.convId,
+      running: live.running,
+      partialHtml: live.partial ? renderMarkdown(live.partial) : "",
+      activity: live.activity,
+      error: live.error,
+      queued: live.queued.map(message => message.text),
+      requests: live.requests,
+      transcriptVersion: live.transcriptVersion,
+      suggestion: live.running ? "" : live.suggestion
+    });
+  }
+}
+
+/** Emits "seen" (convId) when a browser starts showing a conversation in a visible tab. Sends the runners' "attention"
+    events to every browser as notify messages */
+export class PushServer extends EventEmitter implements Viewers {
+  private clients = new Set<Client>();
+  private services: Services;
+  private changedTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(services: Services) {
+    super();
+    this.services = services;
+    services.conversations.on("live", (convId: string) => {
+      for (const client of this.clients)
+        client.liveChanged(convId);
+    });
+    for (const runner of [services.conversations, services.terminals] as EventEmitter[])
+      runner.on("attention", (taskId: string, convId: string, attention: Attention) => void this.notify(taskId, convId, attention));
+    services.conversations.on("status", () => this.changed());
+    services.terminals.on("status", () => this.changed());
+    stateEvents.on("changed", () => this.changed());
+    settingsEvents.on("changed", (settings: Settings) => {
+      for (const client of this.clients)
+        client.send({ type: "settings", settings });
+    });
+  }
+
+  add(socket: WebSocket) {
+    const client = new Client(socket, this.services, convId => this.emit("seen", convId));
+    this.clients.add(client);
+    socket.on("close", () => {
+      client.close();
+      this.clients.delete(client);
+    });
+    socket.on("error", () => socket.terminate());
+  }
+
+  isSeen(convId: string) {
+    return [...this.clients].some(client => client.sees(convId));
+  }
+
+  /** Tell every browser, with the names of the task and the conversation. Each browser decides whether to show it */
+  private async notify(taskId: string, convId: string, attention: Attention) {
+    try {
+      const state = await readState();
+      const task = state.tasks.find(t => t.id === taskId);
+      const conv = task?.conversations.find(c => c.id === convId);
+      if (!task || !conv)
+        return; //removed in the meantime
+      const msg: NotifyMessage = { type: "notify", taskId, convId, kind: attention.kind, title: task.title, body: `${conv.name}: ${attention.text}` };
+      for (const client of this.clients)
+        client.send(msg);
+    } catch (e) {
+      console.error(`Cannot send a notification: ${(e as Error).message}`);
+    }
+  }
+
+  private changed() {
+    this.changedTimer ??= setTimeout(() => {
+      this.changedTimer = null;
+      for (const client of this.clients)
+        client.send({ type: "changed" });
+    }, changedInterval);
+  }
+}

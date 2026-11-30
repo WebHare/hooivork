@@ -1,0 +1,27 @@
+/* Live tests: deciding what Claude wants after a turn, with the real Haiku through the Agent SDK (see
+   requests.live.ts for what live tests are). The classifier itself never saves a session */
+
+import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { QueryFunction } from "../../src/server/conversations.ts";
+import { createClassifier } from "../../src/server/turnoutcome.ts";
+
+const classify = createClassifier(sdkQuery as QueryFunction);
+const timeout = 120_000;
+
+test("A question that blocks the work is a question", { timeout }, async () => {
+  const outcome = await classify("I found two config files, `config.dev.yml` and `config.yml`. Which one should I change for the staging server?");
+  assert.equal(outcome.kind, "question");
+  assert.ok(outcome.summary, "with a summary");
+});
+
+test("Asking the user to do something first is a question", { timeout }, async () => {
+  const outcome = await classify("The push failed because you're not logged in to GitLab. Please run `glab auth login`, then tell me and I'll push again.");
+  assert.equal(outcome.kind, "question");
+});
+
+test("A finished result with an optional offer is done", { timeout }, async () => {
+  const outcome = await classify("Fixed the off-by-one error in `paginate()` and added a test. All 53 tests pass.\n\nWant me to also add a test for empty lists?");
+  assert.equal(outcome.kind, "done");
+});

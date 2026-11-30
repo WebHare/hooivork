@@ -1,0 +1,104 @@
+/* Shows a Claude conversation as a chat. The items come from the API (getChat) and are fetched again whenever the
+   pushed live state says the transcript changed; the text that is streaming in comes with that live state.
+   Item HTML is rendered and escaped by the backend (server/chatmodel.ts). */
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ChatLiveMessage } from "../../shared/protocol.ts";
+import { api, type ChatItem } from "../api.ts";
+import "../chat/chat.css";
+import { socket } from "../socket.ts";
+import { RequestCard } from "./RequestCard.tsx";
+
+function describeActivity(activity: string) {
+  return activity && activity !== "Thinking…" && activity !== "Starting…" ? `Using ${activity}…` : activity || "Working…";
+}
+
+/** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none) */
+export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void }) {
+  const [items, setItems] = useState<ChatItem[]>([]);
+  const [live, setLive] = useState<ChatLiveMessage | null>(null);
+  const [error, setError] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+
+  useEffect(() => {
+    let stopped = false;
+    let fetchedVersion = -1;
+    let wantedVersion = -1;
+    let fetching = false;
+    setItems([]);
+    setLive(null);
+    setError("");
+    stickToBottom.current = true;
+
+    async function fetchItems() {
+      if (fetching)
+        return;
+      fetching = true;
+      try {
+        while (!stopped && fetchedVersion < wantedVersion) {
+          const chat = await api.getChat({ taskId, convId });
+          if (stopped)
+            return;
+          fetchedVersion = chat.transcriptVersion;
+          setItems(chat.items);
+          setError("");
+        }
+      } catch (e) {
+        if (!stopped)
+          setError((e as Error).message);
+      } finally {
+        fetching = false;
+      }
+    }
+
+    const unsubscribe = socket.subscribe(msg => {
+      if (msg.type !== "chat.live" || msg.convId !== convId)
+        return;
+      setLive(msg);
+      wantedVersion = msg.transcriptVersion;
+      void fetchItems();
+    });
+    //The backend answers a watch with the current live state, which also triggers the first fetch
+    const watch = () => socket.send({ type: "chat.watch", convId });
+    const unlisten = socket.onConnection(connected => connected && watch());
+    watch();
+
+    return () => {
+      stopped = true;
+      unsubscribe();
+      unlisten();
+      socket.send({ type: "chat.watch", convId: null });
+    };
+  }, [taskId, convId]);
+
+  const suggestion = live && !live.running ? live.suggestion : "";
+  useEffect(() => {
+    onSuggestion?.(suggestion);
+  }, [suggestion, onSuggestion]);
+  useEffect(() => () => onSuggestion?.(""), [onSuggestion]);
+
+  //Keep showing the latest text, unless the user scrolled up
+  useLayoutEffect(() => {
+    if (stickToBottom.current && scroller.current)
+      scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [items, live]);
+
+  function onScroll() {
+    const node = scroller.current!;
+    stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+  }
+
+  return (
+    <div className="chat" ref={scroller} onScroll={onScroll}>
+      <div className="chat__content">
+        {items.map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }} />)}
+        {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
+        {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
+        {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
+        {live?.queued.map((text, idx) => <div key={`queued-${idx}`} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">{text}</div>)}
+        {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
+      </div>
+    </div>
+  );
+}

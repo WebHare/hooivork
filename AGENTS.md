@@ -1,0 +1,69 @@
+# Hooivork
+
+A standalone web application for managing workspaces (pieces of coding work, each with its own folders) and the
+Claude Code conversations and terminals working on them. One Node process (the backend) runs the shells and the Claude Agent SDK and hosts a React UI.
+
+Read `doc/architecture.md` before changing how the parts talk to each other. The other documents in `doc/` are
+listed in `doc/README.md`. Keep them up to date in the same change as the code they describe.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the backend with the UI served by a Vite dev server (hot reloading) |
+| `npm run build` | Build the UI into `dist/client` and compile the backend into `dist/server` (for the npm package) |
+| `npm start` | Start the backend serving the built UI |
+| `npm run check` | Type-check everything (`tsc --noEmit`) |
+| `npm test` | Run the tests in `test/` (`node --test`) |
+| `npm run test:live` | Run the live tests in `test/live/` with the real Claude (costs a little, see `doc/development.md`) |
+
+Run `npm run check` and `npm test` before you call a change done. There is no linter yet. When you change how
+conversations run (`conversations.ts`, `toolrequests.ts`), add a test with the fake Claude (`test/fakeclaude.ts`),
+and also run `npm run test:live`.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/server/` | The backend. Entry point `main.ts` |
+| `src/client/` | The React UI. Entry point `main.tsx`, loaded by `index.html` |
+| `public/` | Static files served as they are: the app manifest and icons |
+| `src/shared/` | Types used by both: the WebSocket protocol |
+| `src/plugins/<name>/` | Optional plugins, eg. `webhare` |
+| `test/` | Tests |
+| `doc/` | Documentation |
+
+## Rules
+
+- **When you add or change a feature, update its requirements in `doc/` in the same change.** Describe what the
+  feature must do and how it should behave, not just how it is built, so the documentation stays the reference
+  for the intended behaviour. If no document covers the feature yet, add it to the most fitting one (or a new
+  one, listed in `doc/README.md`).
+- **Each feature goes into a commit of its own.** Don't mix changes for different features (or a feature and
+  an unrelated fix) in one commit. Before you start, and before you commit, look at `git status` and `git diff`:
+  if the working tree has uncommitted changes that belong to a different feature than the one you're working on,
+  warn the user about them and ask how to handle them (eg. commit them separately first), rather than silently
+  building on them or committing them along with your own change.
+- **Restarting the backend ends every shell and cuts off running Claude turns.** Never restart a backend that
+  someone is using to try out a change. To test backend changes, start a second one with its own data folder and
+  port: `HOOIVORK_HOME=<some temporary folder> node src/server/main.ts --dev --bypass-lock --port 7799`
+  (`--bypass-lock` lets its Vite start next to the one of the backend that is already running). UI changes need no
+  restart at all, Vite hot-reloads them.
+- **Never test against `~/.hooivork`.** It holds the user's real tasks and terminal logs. Use `HOOIVORK_HOME`.
+- The backend runs TypeScript directly in Node, without a build step. So in `src/server`, `src/shared`,
+  `src/plugins`: only type syntax that can be erased (no `enum`, no parameter properties, no
+  namespaces), and imports with the `.ts` extension. `tsconfig.json` enforces this (`erasableSyntaxOnly`).
+- The core must not know about WebHare (or any other specific environment). That belongs in a plugin, see
+  `doc/plugins.md`. `src/server` never imports from `src/plugins`, except for the list of available plugins in
+  `plugins.ts`.
+- The client imports from `src/server` only as `import type` (for the API's types). Server code must never end up
+  in the browser bundle.
+- Everything that reaches the backend is a shell as the user. Don't weaken `auth.ts`, don't add a request path
+  that skips it, and validate ids that become file paths (`config.ts`).
+- New API calls go into `src/server/api.ts`; the client gets them typed automatically. Things the backend has to
+  push go over the WebSocket: add the message to `src/shared/protocol.ts`.
+- The terminal (`src/client/terminal/session.ts`) is deliberately plain DOM code around xterm.js. Don't turn its
+  rendering into React state.
+- The UI calls them **workspaces**, the code and storage call them **tasks** (`Task`, `taskId`, `tasks.yml`,
+  `tasks/<task id>/`). Text the user or Claude sees says "workspace".
+- Write "WebHare" with a capital W and H.

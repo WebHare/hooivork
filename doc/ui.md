@@ -1,0 +1,119 @@
+# The user interface
+
+## Layout
+
+The window has three columns: the workspaces, the conversations of the selected workspace with the workspace's todo
+list below them, and the selected conversation (a chat log or a terminal). The borders between the parts can be
+dragged; their sizes are remembered in the browser.
+
+The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
+names of the workspaces then appears above the conversations, with a » button that shows the column again.
+Choosing a workspace in the pulldown selects it just like clicking it in the list: the conversations and todo list
+are those of that workspace. Choosing **All workspaces** lists the conversations and terminals of every workspace,
+newest first, with a Workspace column. Selecting one of them also selects its workspace, so the todo list, the
+toolbar buttons and the folder above the list are those of the conversation's workspace, while the list keeps
+showing all of them. Showing the workspaces column again (») goes back to the conversations of the selected
+workspace. Whether the column is collapsed, and whether the pulldown is on All workspaces, are remembered in the
+browser.
+
+## Lists
+
+All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`
+(`react-aria-components`) by `src/client/components/Grid.tsx`. It also supports drag and drop, which we may use later
+(eg. to move a conversation to another workspace).
+
+- **One selected row.** Clicking a row selects it, and so does moving to it with the keyboard. The selection stays on
+  the same workspace or conversation when the list is sorted again (eg. because a workspace was updated).
+- **Focus.** The selected row is blue while the list has the keyboard focus, and grey when it doesn't, so you can
+  see which list the keyboard works on.
+- **Keyboard.** The arrow keys, Page Up/Down and Home/End move from row to row, and typing the start of a row's
+  text jumps to it. Enter opens the selected row (the workspace's properties, the conversation's settings), as does
+  a double click. In a list you can edit in (the todo list), Enter or F2 edits the cell instead: Enter or Tab saves,
+  Escape cancels, clicking elsewhere saves. Typing doesn't start editing. Arrow Up from the first row reaches the
+  column headers, where Enter sorts and the arrow keys move between them.
+- **Sorting.** Clicking a column header sorts the list on that column, ascending (▲). Clicking it again sorts
+  descending (▼), and a third click goes back to the list's own order: the workspaces and conversations newest
+  first, the todo items in the order they were added. The workspaces start sorted on Last update and the
+  conversations on Started, both newest first. Each list remembers its sorting in the browser.
+- **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
+  then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
+  content changes; only you change it. Columns can't be moved.
+- **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
+  actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
+  Actions that don't apply to the row are greyed out.
+
+The workspace's menu: New conversation…, New terminal, Properties…, Delete…
+
+The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
+[conversations.md](conversations.md)), Settings…, Remove from task…
+
+The todo item's menu: Edit, Mark as done/not done, Delete…
+
+## Workspaces
+
+A workspace is a piece of work: a title, the folders it works in (much like a VS Code workspace), and its
+conversations, terminals and todo list. The code calls workspaces *tasks* (`Task`, `taskId`,
+`tasks.yml`); they used to be called that in the UI too.
+
+- **New workspace** in the toolbar opens the workspace dialog to add one. There is no other way to add one: a
+  workspace can't exist without a folder.
+- **Properties** (the toolbar, the menu, Enter or a double click on the row) opens the same dialog for the selected
+  workspace. Nothing is stored until OK, Cancel or Esc leaves everything as it was.
+- **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
+  of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
+- **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
+  newest update is on top.
+
+The dialog has the title and the folders. A title is required.
+
+### Folders
+
+- **The primary folder** is the first one, marked Primary. Claude conversations and terminals of the workspace start
+  in it.
+- **The other folders** are given to Claude as additional directories (`--add-dir`, the SDK's
+  `additionalDirectories`), and Claude also reads the `CLAUDE.md` files in them (Hooivork sets
+  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Open in Terminal" passes them along too.
+- A folder is a plain folder (a path, `~` is the home folder) or a folder type a plugin adds, eg. "WebHare module"
+  (see [plugins.md](plugins.md)). Each shows the path it resolves to, or why it can't be resolved.
+- **Add folder…** opens the folder picker; its Add folder button (or Enter) adds the folder after the others. A
+  workspace can't have the same folder twice. For a new workspace the picker is open right away, and the first
+  folder gives the workspace its title (the last part of its path) when you haven't typed one.
+- **Make primary** moves a folder to the front. New conversations and terminals start there; existing ones stay in
+  the folder they started in (Claude keeps its transcripts per folder), and from their next turn get the new primary
+  folder as one of the other folders.
+- **Remove** takes a folder out of the workspace. The primary folder can't be removed directly: make another folder
+  primary first. A workspace needs at least one folder. The files themselves are never touched.
+
+Changes to the folders apply to the next turn of every conversation of the workspace: the other folders are
+determined again each time a turn starts. A secondary folder that can't be resolved (eg. its plugin is disabled) is
+left out; only a primary folder that can't be resolved stops a conversation or terminal from starting.
+
+Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
+a `tasks.yml` gives every task a copy of its workspace's folders, see [storage.md](storage.md).
+
+The dialog is `src/client/components/TaskDialog.tsx`; the API calls are `addTask`, `updateTask`, `getTask` and
+`resolveFolders` in `src/server/api.ts`.
+
+## Workspace todo lists
+
+Every workspace has its own todo list, for the things you still have to do for it. It sits below the workspace's
+conversations; the two share that column half and half, and the border between them can be dragged.
+
+- **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list.
+- **Completing.** Tick the item's checkbox, or press Space on it. A completed item disappears from the list, and
+  the selection moves to the item that takes its place. Unticking it makes it to do again.
+- **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The
+  label shows how many there are. The choice is remembered in the browser, for all tasks.
+- **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
+  isn't saved.
+- **Deleting** an item is in its context menu, after confirming.
+- **In the workspace list**, the Todos column shows how many items are done of how many there are (`2/5`), in both
+  views. It is empty for a task without todo items, and greyed out when all are done.
+- Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
+  place in the workspace list.
+- **Claude** can add items and read the list, with the tools `add_todo` and `list_todos` (see
+  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It may also add
+  something important you have to do yourself on its own, and tells you when it does. It doesn't need permission
+  for either. For now it can't complete, change or delete items.
+- The items are stored in `tasks.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
+  same list.

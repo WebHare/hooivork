@@ -1,0 +1,117 @@
+# Storage: ~/.hooivork
+
+Everything Hooivork stores is in `~/.hooivork/`. Set the environment variable `HOOIVORK_HOME` to use another
+folder (the tests and second instances for development do).
+
+Hooivork used to be called UniCoder, and kept its data in `~/.unicoder/`. When `~/.hooivork/` doesn't exist yet
+(and `HOOIVORK_HOME` isn't set), the backend moves `~/.unicoder/` there when it starts. Stop the old backend
+before starting the new one. The browser moves what it remembered under the old name (`unicoder.<key>` in
+`localStorage`) too. The login cookie got a new name (`hooivork_token_<port>`), so open the URL the backend
+prints (or `/?token=<the token>`) once more; the token itself stays the same.
+
+```
+~/.hooivork/
+  config.yml                         configuration (you edit this)
+  settings.yml                       the settings changed in the UI (the backend writes this)
+  tasks.yml                          the workspaces (tasks in the code) and their conversations
+  token                              the access token
+  tasks/
+    <task id>/                       the big things of one task
+      conversations/
+        <conversation id>.html       the readable log of one Claude conversation
+      terminals/
+        <conversation id>/           one terminal
+          output.log                 everything its shells wrote
+          history                    its bash history
+          meta.json                  { running, cwd }
+```
+
+The rule: small things that describe a task go into `tasks.yml`, anything that grows goes into the task's own
+folder `tasks/<task id>/`. Deleting a task deletes that folder.
+
+Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
+records its session id. What the task's folder does hold is a readable log of each Claude conversation, one
+self-contained HTML file that is written again from the transcript after every turn (see
+[conversations.md](conversations.md)).
+
+## config.yml
+
+Read once at startup. All settings are optional.
+
+```yaml
+port: 7775            # also: --port, or the environment variable HOOIVORK_PORT
+host: 127.0.0.1       # see "Access control" in architecture.md before changing this
+plugins:              # the plugins to load, with their settings. See plugins.md
+  webhare:
+    command: [/path/to/runkit, "@myserver", wh]
+```
+
+## settings.yml
+
+The global settings, changed with the Settings button in the UI. The backend writes this file (atomically, through
+`updateSettings` in `src/server/settings.ts`) and every change applies right away. What the settings do is in
+[settings.md](settings.md).
+
+```yaml
+sendKey: mod-enter    # or enter
+```
+
+## tasks.yml
+
+The workspaces of the UI are stored as `tasks`.
+
+```yaml
+tasks:
+  - id: 11d81239-3bb8-4659-a89d-fe5d7328843d   # random UUID, also the name of the task's folder
+    title: Fix the frobnicator
+    started: 2026-11-27T10:40:37.852Z   # task created
+    updated: 2026-11-27T10:40:50.397Z   # last change made through Hooivork (task or its conversations)
+    folders:                            # where it works, see "Workspaces" in ui.md. The first is the primary folder
+      - { type: folder, value: ~/projects/hooivork }
+      - { type: webhare:module, value: dev }   # or another type from a plugin
+    todos:                              # the task's todo list, see ui.md
+      - id: 9f2c1a7e04b3                # random hex
+        title: Write the tests
+        created: 2026-11-27T11:02:13.000Z
+        done: 2026-11-27T15:40:00.000Z  # only once it's completed
+    conversations:
+      - id: 28e9e2cd1569                # our own id, known before Claude assigns a session id
+        sessionId: b44b4ce4-5336-...    # Claude session id (resume, claude --resume <sessionId>)
+        name: "Fix the frobnicator #1"
+        prompt: ...                     # the first prompt
+        started: 2026-11-27T10:40:42.958Z
+        startFolder: /Users/.../x       # where we started it
+        cwd: /Users/.../x               # where it actually runs, as reported by Claude at the start of each turn
+        permissionMode: auto            # optional, otherwise the user's Claude Code settings decide
+        model: haiku                    # optional
+        unread: true                    # optional: a turn ended while nobody was looking at it
+        question: Which config file     # optional: what Claude wants after its last turn
+        turnState: working              # optional: working, input or error, see "Resume" in conversations.md
+        dismissed: true                 # optional: you dismissed what it wanted, until the next turn
+      - id: b126d0c25465
+        type: terminal                  # a terminal (no type: a Claude conversation)
+        name: Fix the frobnicator shell
+        sessionId: ""                   # unused for terminals, as are prompt, permissionMode and model
+        started: 2026-11-27T16:53:12.000Z
+        startFolder: /Users/.../x       # where the first shell started
+        cwd: /Users/.../x               # the live working folder comes from the terminal's meta.json instead
+```
+
+Older versions of the file are converted when they are read:
+
+- Tasks used to pick one of a list of shared `workspaces:` (`workspace: <its id>`). Each task gets a copy of the
+  folders of its workspace; a task whose workspace is gone gets no folders (and shows that it has none until you
+  add one). The workspaces' titles and the workspaces no task used are dropped.
+- Before that, tasks had a single working folder (`workFolder`). It becomes the task's only folder.
+- Before the backend first writes such a file, it copies it to `tasks.yml.pre-merge` (unless that file already
+  exists), so nothing is lost if you want to go back.
+- Tasks used to have the URL of a pull request (`pr`). It is dropped (without a backup) the next time the file is written.
+
+- A working folder is stored as a type and a value, and resolved to a path when a conversation or terminal starts.
+  So `webhare:module` keeps working when the module moves. The types are described in [plugins.md](plugins.md).
+- `updated` changes when you edit the task (its title or folders), start or remove a conversation, or send a message. Claude's own
+  activity inside a turn doesn't change it.
+- The file is written by `updateState` in `src/server/state.ts` only: updates run one at a time, and the file is
+  replaced atomically (written to `tasks.yml.tmp`, then renamed). The backend is the only writer; don't edit the
+  file while it runs, your change can be overwritten by its next update.
+- Ids end up in paths and arrive from the browser, so `config.ts` checks their format wherever a path is made.
