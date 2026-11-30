@@ -15,7 +15,7 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
 - `ConversationRunner` keeps per conversation: `running`, the `partial` text of the assistant message that is
   streaming in, the current `activity` (tool name), the last `error`, the `prompt` of the running turn and a
   `transcriptVersion`, and the `suggestion` for the next prompt (see below).
-- From the stream it uses: `system/init` (session id and cwd, written to `workspaces.yml`), `stream_event`
+- From the stream it uses: `system/init` (session id, and cwd for a new session, written to `workspaces.yml`), `stream_event`
   `text_delta`s (partial text) and `content_block_start` of a `tool_use` (activity), complete `assistant`
   messages (clear the partial, as it's in the transcript now), `result` (errors) and `prompt_suggestion`.
 - Stop interrupts the turn through its `AbortController`. If the turn is waiting for the user (see below), Stop
@@ -127,8 +127,11 @@ its turn while it runs. When the task ends, Claude Code continues by itself in t
   its task stops a Claude Code process that only runs for its background tasks.
 - A new process is only started once the previous one has exited, so two never write to one transcript.
 
-A conversation starts in the primary folder of its workspace at that moment (`startFolder`). `cwd` is what
-Claude reports at the start of each turn, and what the next turn is started in. Every turn also gets the workspace's
+A conversation starts in the primary folder of its workspace at that moment (`startFolder`). `cwd` is the folder
+Claude reports when its session starts, and what every next turn is started in. Claude Code keeps a session's
+transcript under the folder the session started in, so `cwd` must not follow Claude when it `cd`s elsewhere during a
+turn: the `system/init` of a later turn reports that new folder, and storing it would make the transcript (the whole
+chat) disappear and the next turn fail to resume. Every turn also gets the workspace's
 other folders, as they are when the turn starts (and the primary folder, if the conversation runs elsewhere), as
 additional directories, with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so Claude reads their `CLAUDE.md`
 files. See "Workspaces" in [ui.md](ui.md).

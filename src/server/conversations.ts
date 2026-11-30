@@ -923,11 +923,13 @@ export class ConversationRunner extends EventEmitter {
     }
   }
 
-  /** Store the session id and the working folder Claude reports in the state file */
+  /** Store the session id Claude reports in the state file, with its working folder when the session is new. Claude
+      Code keeps a session's transcript under the folder the session started in, and reports the folder it is in now
+      (which changes when Claude cd's elsewhere): storing that later folder would lose the transcript */
   private async recordSession(live: LiveConversation, sessionId: string, cwd: string) {
     await updateState(state => {
       const conv = getConversation(state, live.taskId, live.convId);
-      if (conv.sessionId === sessionId && conv.cwd === cwd)
+      if (conv.sessionId === sessionId)
         return;
       conv.sessionId = sessionId;
       conv.cwd = cwd;

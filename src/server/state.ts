@@ -37,7 +37,8 @@ export interface Conversation {
   lastMessage?: string;
   /** The folder the conversation was started in (the task's working folder at that time) */
   startFolder: string;
-  /** The working folder the conversation actually uses, as reported by Claude at the start of each turn */
+  /** The working folder of the conversation's Claude session, as reported by Claude when the session started. Claude
+      keeps the transcript under it, and every turn is started in it. Not updated when Claude cd's elsewhere */
   cwd: string;
   permissionMode?: string;
   model?: string;

@@ -194,6 +194,25 @@ test("The session id and folder Claude reports are stored", async () => {
   assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
 });
 
+test("The folder stays where the session started when Claude moves elsewhere", async () => {
+  //Claude Code keeps the transcript under the folder the session started in. After Claude cd's into a subfolder,
+  //the next turn's init reports that subfolder: following it would lose the transcript
+  const sub = mkdtempSync(path.join(home, "sub-"));
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-cd", turn.prompt === "Go" ? home : sub);
+    yield resultMessage();
+  });
+  await until(runner, convId, ended, "the end of the first turn");
+  await api.sendMessage({ taskId, convId, text: "Again" });
+  await until(runner, convId, ended, "the end of the second turn");
+  await eventually(async () => assert.equal(claude.turns.length, 2));
+  assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
+
+  await api.sendMessage({ taskId, convId, text: "Once more" });
+  await until(runner, convId, ended, "the end of the third turn");
+  assert.equal(claude.turns.at(-1)!.options.cwd, home, "the next turn resumes in the session's folder");
+});
+
 test("show_image is allowed without asking", async () => {
   let answer: PermissionResult | undefined;
   const { runner, convId } = await setup(async function* (turn) {
