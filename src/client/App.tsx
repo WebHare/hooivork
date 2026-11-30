@@ -27,6 +27,28 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** How long ago `iso` was, in a few characters: "now", "5m", "2h", "3d" */
+function formatAge(iso: string, now: number) {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  if (minutes < 1)
+    return "now";
+  if (minutes < 60)
+    return `${minutes}m`;
+  if (minutes < 24 * 60)
+    return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / (24 * 60))}d`;
+}
+
+/** The current time, updated every 30 seconds, for the ages in the conversation list */
+function useNow() {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
 export function App() {
   /** "1": the workspaces column is collapsed, a pulldown above the conversations selects the workspace instead */
   const [workspacesCollapsed, setWorkspacesCollapsed] = useStoredState("workspacesCollapsed", "");
@@ -37,6 +59,7 @@ export function App() {
   const [taskDetails, setTaskDetails] = useState<TaskDetails | null>(null);
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [convId, setConvId] = useState("");
+  const now = useNow();
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -249,8 +272,9 @@ export function App() {
       key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`, title: c => c.statusDetail || undefined,
       render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
     },
+    { key: "last", name: "Last", width: 50, render: c => formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}` },
     { key: "started", name: "Started", width: 150, render: c => formatDate(c.started), sortValue: c => c.started }
-  ], [showAll]);
+  ], [showAll, now]);
 
   const conversationsPanel = (
     <div className="pane">

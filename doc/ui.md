@@ -42,6 +42,13 @@ All lists (workspaces, conversations and todo items) behave the same. They are b
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
   Actions that don't apply to the row are greyed out.
 
+The conversation list has the columns Conversation, Status, Last and Started (and Workspace after the name when it
+lists all workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),
+`5m`, `2h`, `3d`. It updates as time passes (every 30 seconds) and sorts on the time itself. Hovering it shows the
+exact local date and time of that message. The last message is when you sent one, or when a turn ended (for a
+terminal: when a command ended or the shell exited). A conversation from before Hooivork stored this counts from
+when it started, until its next message.
+
 The workspace's menu: New conversation…, New terminal, Properties…, Delete…
 
 The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in

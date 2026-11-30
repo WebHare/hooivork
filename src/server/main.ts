@@ -24,6 +24,7 @@ import { ensureHomeDir, homeDir, loadConfig } from "./config.ts";
 import { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
+import { setLastMessage } from "./state.ts";
 import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
@@ -79,6 +80,11 @@ async function main() {
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
   trackUnread([services.conversations, services.terminals], push);
+  //The time of the last message, shown in the conversation list
+  for (const runner of [services.conversations, services.terminals])
+    runner.on("turnEnded", (_taskId: string, convId: string) => {
+      setLastMessage(convId).catch((e: Error) => console.error(`Cannot store the time of the last message: ${e.message}`));
+    });
 
   let vite: ViteDevServer | null = null;
   let serveStatic: ReturnType<typeof sirv> | null = null;

@@ -32,6 +32,9 @@ export interface Conversation {
   prompt: string;
   /** ISO date */
   started: string;
+  /** When the last message was exchanged (ISO date): you sent one, or a turn ended (for a terminal: a command
+      ended, or the shell exited). Not set for conversations from before this was stored: then `started` counts */
+  lastMessage?: string;
   /** The folder the conversation was started in (the task's working folder at that time) */
   startFolder: string;
   /** The working folder the conversation actually uses, as reported by Claude at the start of each turn */
@@ -211,6 +214,15 @@ export function findConversation(state: HooivorkState, convId: string): Conversa
       return conv;
   }
   return undefined;
+}
+
+/** Record that a message was exchanged in a conversation just now (see Conversation.lastMessage) */
+export async function setLastMessage(convId: string): Promise<void> {
+  await updateState(state => {
+    const conv = findConversation(state, convId);
+    if (conv)
+      conv.lastMessage = new Date().toISOString();
+  });
 }
 
 let unreadQueue: Promise<unknown> = Promise.resolve();
