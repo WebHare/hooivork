@@ -142,6 +142,14 @@ async function getConversationStatus(taskId: string, conv: Conversation, { conve
 const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unread", "working", "background", "error", "done", "shell", "new", "ended"];
 const taskStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
 
+/** The statuses with which a conversation waits for you: a turn to resume, a permission request or a question */
+const waitingStatuses: StatusKey[] = ["resume", "input", "question"];
+
+/** A conversation waits for you when it has one of those statuses, or when it is unread and not working */
+function isWaiting(status: StatusKey, unread: boolean) {
+  return waitingStatuses.includes(status) || (unread && status !== "working");
+}
+
 function rankStatus(status: StatusKey, unread: boolean) {
   if (status === "dismissed")
     status = "done";
@@ -216,6 +224,7 @@ export function createAPI(services: Services) {
         const statuses = await Promise.all(active.map(conv => getConversationStatus(task.id, conv, services)));
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
+        const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
         const best = Math.min(...active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread))));
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
         return {
@@ -232,6 +241,8 @@ export function createAPI(services: Services) {
           todosDone: task.todos?.filter(todo => todo.done).length ?? 0,
           working,
           unread,
+          /** The number of conversations and terminals that wait for you (see isWaiting) */
+          waiting,
           /** The most urgent status of its conversations and terminals, "" if it has none */
           status,
           statusLabel: status ? taskStatusLabels[status] ?? statusLabels[status] : ""

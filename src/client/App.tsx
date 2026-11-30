@@ -16,6 +16,7 @@ import { TerminalPane } from "./components/TerminalPane.tsx";
 import { UsageMeter } from "./components/UsageMeter.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { closeNotification, listenForNotifications } from "./notifications.ts";
+import { showWaitingCount } from "./attentionbadge.ts";
 import { useSettings } from "./settings.ts";
 import { socket } from "./socket.ts";
 import { useStoredState } from "./storedstate.ts";
@@ -125,10 +126,9 @@ export function App() {
     };
   }, [convId]);
 
-  //The browser tab shows how many workspaces need you: a turn to resume, a question or permission request, or an unread conversation
+  //The browser tab's title and favicon show how many conversations wait for you (see attentionbadge.ts)
   useEffect(() => {
-    const attention = tasks.filter(t => t.status === "resume" || t.status === "input" || t.status === "question" || t.status === "unread").length;
-    document.title = attention ? `(${attention}) Hooivork` : "Hooivork";
+    void showWaitingCount(tasks.reduce((sum, t) => sum + t.waiting, 0));
   }, [tasks]);
 
   useEffect(() => {

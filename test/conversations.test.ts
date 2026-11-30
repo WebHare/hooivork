@@ -271,12 +271,15 @@ test("A task shows the most urgent status of its conversations", async () => {
   });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal((await task()).status, "unread"));
+  assert.equal((await task()).waiting, 1, "an unread conversation waits for you");
   viewers.look(convId);
   await eventually(async () => assert.equal((await task()).status, "done"));
+  assert.equal((await task()).waiting, 0);
 
   const working = await api.startConversation({ taskId, prompt: "work" });
   await until(runner, working, l => l.running);
   assert.equal((await task()).status, "working");
+  assert.equal((await task()).waiting, 0, "a working conversation doesn't wait for you");
 
   const unread = await api.startConversation({ taskId, prompt: "done" });
   await until(runner, unread, ended);
@@ -286,6 +289,7 @@ test("A task shows the most urgent status of its conversations", async () => {
   await until(runner, asking, l => l.requests.length > 0);
   assert.equal((await task()).status, "input");
   assert.equal((await task()).statusLabel, "Needs your input");
+  assert.equal((await task()).waiting, 2, "the unread conversation and the one asking");
 
   viewers.look(asking); //looking at the question: its turn won't end unread
   await api.answerRequest({ taskId, convId: asking, requestId: "toolu_task", allow: false });
@@ -296,6 +300,7 @@ test("A task shows the most urgent status of its conversations", async () => {
   releases.forEach(release => release());
   await until(runner, working, ended);
   await eventually(async () => assert.equal((await task()).status, "done"));
+  assert.equal((await task()).waiting, 0);
 });
 
 test("A task without Claude conversations has no status", async () => {

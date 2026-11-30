@@ -11,6 +11,22 @@ right and the usage meter left of it (Claude's plan limits, see [usage.md](usage
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
+### The waiting count
+
+The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
+something needs you while you work in another tab.
+
+- **What counts.** A conversation that has to be resumed, needs your input (a permission request) or has a question,
+  and an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
+  don't count. The backend reports the number per workspace (`waiting` in `listTasks`), the browser adds them up.
+- **The title** starts with the number, eg. "(3) Hooivork", and is just "Hooivork" when nothing waits. The number
+  goes first so it stays visible when the tab is narrow.
+- **The favicon** gets a red badge with the number in its top right corner ("9+" above 9), drawn on the icon in
+  the browser. With nothing waiting it is the plain icon again.
+- **An installed app** (Hooivork added as an app, in a Chromium-based browser) also shows the number on its dock or
+  taskbar icon. Other browsers don't support that and only show the title and favicon.
+- It updates whenever the workspace list does, so in every open browser tab.
+
 ### Images in the message box
 
 You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`, also used
