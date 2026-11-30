@@ -97,6 +97,8 @@ export interface RunnerOptions {
   /** Gets Claude Code's title of a session, which a conversation's name follows. null: don't. Defaults to the SDK's,
       but to null when a fake `query` is given */
   sessionTitle?: TitleFunction | null;
+  /** While a turn runs and Claude Code has no title for the session yet: how often to look for one */
+  titlePollMs?: number;
 }
 
 /** The messages for Claude Code, as the stream that query() reads its prompt from. Claude Code runs until it ends */
@@ -181,6 +183,8 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   stopped: boolean;
   /** Claude's final message of the turn, from a successful result */
   finalText: string;
+  /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
+  titleTimer?: ReturnType<typeof setTimeout>;
 }
 
 /** Emits "live" (convId) on every change of a conversation's live state, "status" when a turn starts or ends or
@@ -197,6 +201,7 @@ export class ConversationRunner extends EventEmitter {
   private continueGraceMs: number;
   private classify: Classifier | null;
   private sessionTitle: TitleFunction | null;
+  private titlePollMs: number;
   /** Stores the turn states and dismissals one at a time, see storeTurnState */
   private turnStateQueue: Promise<unknown> = Promise.resolve();
 
@@ -207,6 +212,7 @@ export class ConversationRunner extends EventEmitter {
     this.continueGraceMs = options.continueGraceMs ?? 60_000;
     this.classify = options.classify !== undefined ? options.classify : options.query ? null : createClassifier(sdkQuery);
     this.sessionTitle = options.sessionTitle !== undefined ? options.sessionTitle : options.query ? null : getSessionTitle;
+    this.titlePollMs = options.titlePollMs ?? 2000;
   }
 
   close() {
@@ -323,6 +329,7 @@ export class ConversationRunner extends EventEmitter {
     this.emit("status");
     this.storeTurnState(live.convId, true);
     void this.setQuestion(live, null); //the user answers it with this turn, or moved on
+    this.pollTitle(live);
   }
 
   private queueMessage(live: LiveConversation, text: string) {
@@ -640,6 +647,7 @@ export class ConversationRunner extends EventEmitter {
     this.emit("status");
     this.storeTurnState(live.convId);
     this.emit("turnEnded", live.taskId, live.convId);
+    clearTimeout(live.titleTimer);
     void this.followTitle(live.convId);
     if (live.stopped || (aborted && !live.error)) {
       //the user stopped it, or it was removed or Hooivork is stopping: nothing to tell
@@ -774,25 +782,48 @@ export class ConversationRunner extends EventEmitter {
   /** Name the conversation after Claude Code's title of its session, unless you gave it a name. Returns whether the
       name changed */
   async followTitle(convId: string): Promise<boolean> {
+    return await this.applyTitle(convId) === "changed";
+  }
+
+  /** followTitle, telling whether there is nothing to follow (yet): "none" while Claude Code has no title for the
+      session (or Hooivork doesn't know the session yet), "done" when there is one (or the name doesn't follow it) */
+  private async applyTitle(convId: string): Promise<"none" | "done" | "changed"> {
     try {
       const conv = findConversation(await readState(), convId);
-      if (!this.sessionTitle || !conv || conv.type === "terminal" || conv.nameSetByUser || !conv.sessionId)
-        return false;
+      if (!this.sessionTitle || !conv || conv.type === "terminal" || conv.nameSetByUser)
+        return "done";
+      if (!conv.sessionId)
+        return "none";
       const title = (await this.sessionTitle(conv.sessionId, conv.cwd))?.replace(/\s+/g, " ").trim();
       if (!title)
-        return false;
+        return "none";
       const name = title.length > maxTitleLength ? `${title.slice(0, maxTitleLength - 1).trimEnd()}…` : title;
       return await updateState(state => {
         const found = findConversation(state, convId);
         if (!found || found.nameSetByUser || found.name === name)
-          return false;
+          return "done";
         found.name = name;
-        return true;
+        return "changed";
       });
     } catch (e) {
       console.error(`Cannot get Claude's title of the conversation: ${(e as Error).message}`);
-      return false;
+      return "done";
     }
+  }
+
+  /** Claude Code writes its title for a session a few seconds into the first turn, not at its end: look for it
+      while the turn runs, until there is one. endTurn looks once more, for a title Claude Code changed */
+  private pollTitle(live: LiveConversation) {
+    if (!this.sessionTitle)
+      return;
+    live.titleTimer = setTimeout(async () => {
+      if (this.conversations.get(live.convId) !== live || !live.running)
+        return;
+      const result = await this.applyTitle(live.convId);
+      if (result === "none" && this.conversations.get(live.convId) === live && live.running)
+        this.pollTitle(live);
+    }, this.titlePollMs);
+    live.titleTimer.unref();
   }
 
   /** Store the permission mode Claude Code switched to by itself */

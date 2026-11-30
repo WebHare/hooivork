@@ -22,7 +22,7 @@ const { trackUnread } = await import("../src/server/unread.ts");
 /** A runner with a fake Claude running `script`, the API on top of it, and a task to start conversations in */
 async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
   const claude = fakeClaude(script);
-  const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs, sessionTitle });
+  const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs, sessionTitle, titlePollMs: 10 });
   trackUnread([runner], viewers);
   const api = createAPI({ conversations: runner, terminals: {} as never });
   const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: home }] });
@@ -692,6 +692,24 @@ test("A conversation's name follows Claude's title, once there is one", async ()
   await api.sendMessage({ taskId, convId, text: "Again" });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal((await settingsOf(status)).name, `${"x".repeat(79)}…`));
+});
+
+test("A conversation gets Claude's title while its first turn still runs", async () => {
+  const { titles, sessionTitle } = fakeTitles();
+  const { runner, api, taskId, convId, status } = await setup(async function* (turn) {
+    yield init("fake-session-title", home);
+    await turn.ask("AskUserQuestion", colourQuestions, "toolu_t1");
+    yield resultMessage();
+  }, new FakeViewers, undefined, sessionTitle);
+  await until(runner, convId, l => l.requests.length > 0, "the question");
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal((await settingsOf(status)).name, "Test #1", "no title yet: the temporary name stays");
+
+  titles.set("fake-session-title", "Favourite colours");
+  await eventually(async () => assert.equal((await settingsOf(status)).name, "Favourite colours"));
+  assert.equal(runner.getLive(convId).running, true, "before the turn ended");
+  await api.answerRequest({ taskId, convId, requestId: "toolu_t1", allow: false });
+  await until(runner, convId, ended);
 });
 
 test("A name you give a conversation doesn't follow Claude's title, until you clear it", async () => {

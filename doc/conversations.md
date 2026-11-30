@@ -111,9 +111,11 @@ Claude conversation, its permission mode and model. They are stored in `tasks.ym
 
 The name of a Claude conversation follows Claude's title for it, unless you gave it a name:
 
-- Claude Code gives a session a title (eg. "Why the sky is blue") at the end of its first turn. After every turn
-  Hooivork reads it with the SDK's `getSessionInfo()` (its `summary`) and makes it the conversation's name, with
-  whitespace collapsed and cut off at 80 characters (`ConversationRunner.followTitle`). Until there is a title
+- Claude Code gives a session a title (eg. "Why the sky is blue") a second or so into its first turn, and may
+  update it in later turns. Hooivork reads it with the SDK's `getSessionInfo()` (its `summary`) and makes it the
+  conversation's name, with whitespace collapsed and cut off at 80 characters (`ConversationRunner.followTitle`).
+  It reads it after every turn, and while a turn runs every 2 seconds until there is a title, so a new conversation
+  gets its name right away instead of only when its first turn is done (`pollTitle`). Until there is a title
   (`summary` is then the first prompt), the conversation keeps a temporary name: the task's title and a number.
 - A name you enter when starting the conversation, or in its settings, is yours: it is stored with
   `nameSetByUser` and Claude's title doesn't change it anymore.
