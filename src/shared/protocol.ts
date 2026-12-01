@@ -31,7 +31,18 @@ export type ServerMessage =
   | ChatLiveMessage
   | TermDataMessage
   | { type: "term.error"; attachId: number; message: string }
-  | NotifyMessage;
+  | NotifyMessage
+  /** A draft was written by Claude (its draft_new_conversation tool, convId "": the task's draft for a new
+      conversation). A browser shows it, unless it has changes of its own to that draft that it hasn't saved yet */
+  | { type: "draft"; taskId: string; convId: string; draft: SavedDraft };
+
+/** A draft as the backend stores it: the text, and the selection in it */
+export interface SavedDraft {
+  text: string;
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: "forward" | "backward" | "none";
+}
 
 /** Why a conversation or terminal wants the user's attention. input: a question or permission request (or a program
     in a terminal rang the bell). question: a turn ended with a question. done: a turn or command ended. error: it

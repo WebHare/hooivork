@@ -5,6 +5,7 @@
    The browser saves a draft a moment after you stop typing, and right away when you switch to another conversation
    or leave the page. Writes to one task's file run one at a time and replace the file atomically */
 
+import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { getDraftsPath, isValidConversationId } from "./config.ts";
@@ -77,6 +78,16 @@ function checkDraft(draft: Draft): Draft {
   };
 }
 
+/** Emits "changed" (the task id) when a task's draft for a new conversation appears or goes away: it shows in the
+    task's status (see listTasks in api.ts). Emits "set" (task id, conversation id, Draft) when a draft was written
+    by something else than a browser (Claude's draft_new_conversation), so the browsers show it */
+export const draftEvents = new EventEmitter;
+
+/** Whether the task has a draft for a new conversation (its (New) row in the browser) */
+export async function hasNewConversationDraft(taskId: string) {
+  return Object.hasOwn(await enqueue(taskId, () => readDrafts(taskId)), "");
+}
+
 /** The drafts of the task, after the writes that are still pending (eg. the one a page sent while reloading) */
 export async function getDrafts(taskId: string): Promise<Drafts> {
   getTask(await readState(), taskId);
@@ -97,14 +108,35 @@ export async function saveDraft(taskId: string, convId: string, draft: Draft | n
     else
       getTask(state, taskId);
     const drafts = await readDrafts(taskId);
+    const existed = Object.hasOwn(drafts, convId);
     if (checked)
       drafts[convId] = checked;
-    else if (Object.hasOwn(drafts, convId))
+    else if (existed)
       delete drafts[convId];
     else
       return;
     await writeDrafts(taskId, drafts);
+    if (convId === "" && existed !== Boolean(checked))
+      draftEvents.emit("changed", taskId);
   });
+}
+
+/** Put a prompt in the task's draft for a new conversation (its (New) row), for the user to look at and send. Never
+    replaces what the user typed: throws if the task already has a draft for a new conversation */
+export async function setNewConversationDraft(taskId: string, text: string) {
+  if (!text.trim())
+    throw new Error("The prompt is empty");
+  const draft = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+  await enqueue(taskId, async () => {
+    getTask(await readState(), taskId);
+    const drafts = await readDrafts(taskId);
+    if (Object.hasOwn(drafts, ""))
+      throw new Error("This workspace already has a draft for a new conversation, which the user may be writing. It was left as it is: ask the user to send or discard it first.");
+    drafts[""] = draft;
+    await writeDrafts(taskId, drafts);
+  });
+  draftEvents.emit("changed", taskId);
+  draftEvents.emit("set", taskId, "", draft);
 }
 
 /** Remove the draft of a conversation that is removed from the task */

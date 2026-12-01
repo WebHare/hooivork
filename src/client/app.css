@@ -583,6 +583,12 @@ textarea {
   color: var(--accent);
 }
 
+/* A message you started for a new conversation (see "Starting a conversation" in doc/conversations.md) */
+.status--draft {
+  color: var(--accent);
+  font-style: italic;
+}
+
 .status--ended,
 .status--new,
 .status--dismissed {

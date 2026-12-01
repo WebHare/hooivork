@@ -492,7 +492,7 @@ export class ConversationRunner extends EventEmitter {
   /** The SDK's permission callback: every tool call that needs a decision waits here for the user */
   private canUseTool(proc: ClaudeProcess): CanUseTool {
     return (toolName, input, options) => new Promise<PermissionResult>(resolve => {
-      if (allowedTools.has(toolName)) //never ask: our own tools only read a file or change the task's todo list
+      if (allowedTools.has(toolName)) //never ask: see allowedTools
         return resolve({ behavior: "allow", updatedInput: input });
       const request = describeRequest(toolName, input, options);
       //The request belongs to the current turn. Claude Code may ask before we saw it continue by itself
