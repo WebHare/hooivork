@@ -21,6 +21,7 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
+import { getDrafts, moveDraft, removeDraft, saveDraft, type Draft, type Drafts } from "./drafts.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived";
@@ -646,6 +647,7 @@ export function createAPI(services: Services) {
       });
       if (!isTerminal(conv))
         await removeChatLog(taskId, convId);
+      await removeDraft(taskId, convId);
     },
 
     /** Move a conversation or terminal to another task, with its log. Not while Claude Code runs for it or its shell
@@ -683,8 +685,19 @@ export function createAPI(services: Services) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
           throw e;
       }
+      await moveDraft(taskId, convId, targetTaskId);
       if (!isTerminal(conv)) //its header names the task
         await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
+    },
+
+    /** The unsent texts in the task's message box, by conversation id ("": for a new conversation). See drafts.ts */
+    async getDrafts({ taskId }: { taskId: string }): Promise<Drafts> {
+      return await getDrafts(taskId);
+    },
+
+    /** Save (or with an empty text or null: remove) the draft for a conversation, or with convId "" for a new one */
+    async saveDraft({ taskId, convId, draft }: { taskId: string; convId: string; draft: Draft | null }) {
+      await saveDraft(taskId, convId, draft);
     },
 
     /** Claude's plan usage limits as last fetched (see usage.ts), null if not (yet) known. Every browser gets them

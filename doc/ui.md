@@ -44,8 +44,33 @@ The images are listed below the text, each with a small thumbnail and its name: 
 - Only what Claude accepts can be added: PNG, JPEG, GIF and WebP images of at most 5 MB, at most 10 per message.
   Other files are refused with a message below the box (click it to hide it), the rest are still added.
 - A message may be only images, without text: Send is enabled as soon as there is text or an image.
-- The images belong to the message being written, like its text: switching to another conversation keeps them, and
-  sending clears them.
+- The images belong to the message being written, like its text: they stay with the draft of their conversation
+  (see "Drafts" below), and sending clears them.
+
+### Drafts
+
+What you type in the message box is a draft that belongs to the selected conversation, or, with no conversation
+selected, to the workspace (the message that will start a new conversation in it). Each has its own.
+
+- **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
+  the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
+  cursor position it had.
+- **Saved by the backend**, in the workspace's folder (`drafts.json`, see [storage.md](storage.md)), so a draft
+  survives a reload, closing the browser, or a crash. The browser saves it a moment (¾ s) after you stop typing or
+  moving the cursor, right away when you switch or the tab is hidden, and while the page goes away: closing or
+  reloading it, also when Vite reloads it during development (browsers send at most 64 KB at that moment; a larger
+  draft was saved at the previous pause). When Vite hot-replaces the code, the page keeps its
+  drafts. If the backend can't be reached, the browser tries again every few seconds.
+- **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
+  draft, and the new conversation starts without one.
+- **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
+  only the text is back.
+- A conversation that **moves** to another workspace takes its draft along; removing it, or deleting the
+  workspace, deletes its drafts.
+- Drafts are per workspace on the backend, not per browser: a browser fetches a workspace's drafts the first time
+  you select it. Two browser tabs typing in the same draft at once overwrite each other's (the last save wins).
+- **Without a workspace** (none selected yet, or the one remembered in the browser no longer exists) the message
+  box is disabled, with "Select a workspace first" as its placeholder: there's nothing for a message to go to.
 
 The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
 names of the workspaces then appears above the conversations, with a » button that shows the column again.

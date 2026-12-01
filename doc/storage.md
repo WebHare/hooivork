@@ -24,11 +24,18 @@ prints (or `/?token=<the token>`) once more; the token itself stays the same.
           output.log                 everything its shells wrote
           history                    its bash history
           meta.json                  { running, cwd }
+      drafts.json                    the unsent texts in the message box, see below
 ```
 
 The rule: small things that describe a task go into `tasks.yml`, anything that grows goes into the task's own
 folder `tasks/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
 conversation" in [ui.md](ui.md)) moves its entry in `tasks.yml` and its log or terminal folder along.
+
+`drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and
+under `""` the draft for a new conversation, the text with its selection (`selectionStart`, `selectionEnd`, offsets
+in UTF-16 code units as the browser counts them, and `selectionDirection`). A draft with no text is removed, and so
+is the file when the last one is. Written by `src/server/drafts.ts` only, one write at a time per task and atomically
+(through `drafts.json.tmp`).
 
 Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
 records its session id. What the task's folder does hold is a readable log of each Claude conversation, one

@@ -26,6 +26,17 @@ async function call(method: string, params: unknown): Promise<unknown> {
   return body.result;
 }
 
+/** Call the API while the page goes away (closed, reloaded): the browser finishes the request after the page is
+    gone. No result. The body may be at most 64 KB */
+export function callWhileLeaving<M extends keyof API>(method: M, params: Parameters<API[M]>[0]) {
+  void fetch(`/api/${method}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(params ?? null),
+    keepalive: true
+  }).catch(() => undefined);
+}
+
 export const api = new Proxy({}, {
   get: (_target, method: string) => (params: unknown) => call(method, params)
 }) as API;
