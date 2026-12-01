@@ -31,10 +31,16 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too).
+  - `list_workspaces` lists all workspaces: id, title, folders, number of (unarchived) conversations, and whether it
+    has a draft for a new conversation. The conversation's own workspace is marked.
+  - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
+    conversation's own) with a `prompt`, see "Conversations drafted by Claude" below.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
-  change the task's todo list, which you see and can change right away, and archiving can be undone with Unarchive. They aren't in the SDK's `allowedTools`, as
+  change the task's todo list, which you see and can change right away, `list_workspaces` only reads,
+  `draft_new_conversation` only fills an empty draft, which you send or discard yourself, and archiving can be
+  undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
@@ -145,6 +151,22 @@ through is never lost in a popup:
   is selected. A name of your own can be given afterwards in its Settings….
 - Sending with no conversation selected at all (eg. a draft from before, shown while its (New) row isn't
   selected) starts a conversation in the same way.
+
+### Conversations drafted by Claude
+
+Claude can prepare a new conversation, in its own workspace or another one, with the tool `draft_new_conversation`
+(eg. "make a conversation in the frontend workspace to fix the tests"). It can't start it:
+
+- The prompt becomes the workspace's draft for a new conversation, so the workspace gets a **(New)** row with the
+  status Draft, and the workspace itself the status Draft (see above). Open browsers show it right away (the
+  WebSocket message `draft`), also in the message box if that (New) row is selected.
+- Nothing is sent: you read the prompt, change it if you like, and send it, or discard it.
+- It never replaces a draft that is there already, which may be a prompt you're writing: the tool then fails and
+  tells Claude to ask you to send or discard that one first. (A browser that has changes to that draft it hasn't
+  saved yet, in the ¾ s before it saves them, keeps its own text.)
+- The new conversation starts like one you start yourself: in the workspace's primary folder, with the defaults for
+  new conversations. It doesn't see the conversation that drafted it, so Claude is told to make the prompt complete
+  on its own.
 
 The permission mode and model come from the **defaults for new conversations**:
 

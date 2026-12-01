@@ -79,7 +79,8 @@ function checkDraft(draft: Draft): Draft {
 }
 
 /** Emits "changed" (the task id) when a task's draft for a new conversation appears or goes away: it shows in the
-    task's status (see listTasks in api.ts) */
+    task's status (see listTasks in api.ts). Emits "set" (task id, conversation id, Draft) when a draft was written
+    by something else than a browser (Claude's draft_new_conversation), so the browsers show it */
 export const draftEvents = new EventEmitter;
 
 /** Whether the task has a draft for a new conversation (its (New) row in the browser) */
@@ -118,6 +119,24 @@ export async function saveDraft(taskId: string, convId: string, draft: Draft | n
     if (convId === "" && existed !== Boolean(checked))
       draftEvents.emit("changed", taskId);
   });
+}
+
+/** Put a prompt in the task's draft for a new conversation (its (New) row), for the user to look at and send. Never
+    replaces what the user typed: throws if the task already has a draft for a new conversation */
+export async function setNewConversationDraft(taskId: string, text: string) {
+  if (!text.trim())
+    throw new Error("The prompt is empty");
+  const draft = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+  await enqueue(taskId, async () => {
+    getTask(await readState(), taskId);
+    const drafts = await readDrafts(taskId);
+    if (Object.hasOwn(drafts, ""))
+      throw new Error("This workspace already has a draft for a new conversation, which the user may be writing. It was left as it is: ask the user to send or discard it first.");
+    drafts[""] = draft;
+    await writeDrafts(taskId, drafts);
+  });
+  draftEvents.emit("changed", taskId);
+  draftEvents.emit("set", taskId, "", draft);
 }
 
 /** Remove the draft of a conversation that is removed from the task */

@@ -3,7 +3,7 @@
 
 import { EventEmitter } from "node:events";
 import type { WebSocket } from "ws";
-import type { ClientMessage, NotifyMessage, ServerMessage } from "../shared/protocol.ts";
+import type { ClientMessage, NotifyMessage, SavedDraft, ServerMessage } from "../shared/protocol.ts";
 import type { Attention } from "./attention.ts";
 import { renderMarkdown } from "./chatmodel.ts";
 import type { Services } from "./api.ts";
@@ -191,6 +191,10 @@ export class PushServer extends EventEmitter implements Viewers {
     services.terminals.on("status", () => this.changed());
     stateEvents.on("changed", () => this.changed());
     draftEvents.on("changed", () => this.changed());
+    draftEvents.on("set", (taskId: string, convId: string, draft: SavedDraft) => {
+      for (const client of this.clients)
+        client.send({ type: "draft", taskId, convId, draft });
+    });
     settingsEvents.on("changed", (settings: Settings) => {
       for (const client of this.clients)
         client.send({ type: "settings", settings });

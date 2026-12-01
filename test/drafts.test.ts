@@ -112,3 +112,46 @@ test("a draft for a new conversation shows in the task's status, below what wait
     draftEvents.off("changed", listener);
   }
 });
+
+test("Claude can list the workspaces and draft a new conversation, but never replaces a draft", async () => {
+  const { workspaceTools, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
+  const { draftEvents } = await import("../src/server/drafts.ts");
+  const ownTaskId = await api.addTask({ title: "Claude's own", folders: [{ type: "folder", value: home }] });
+  const targetTaskId = await api.addTask({ title: "Target", folders: [{ type: "folder", value: home }] });
+  const { listWorkspaces, draftNewConversation } = workspaceTools(ownTaskId);
+  const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
+
+  const listed = text(await listWorkspaces.handler({}, undefined));
+  assert.match(listed, new RegExp(`- Claude's own \\(this conversation's workspace\\)\\n  id: ${ownTaskId}\\n  folders: `));
+  assert.match(listed, new RegExp(`- Target\\n  id: ${targetTaskId}\\n`));
+
+  const pushed: unknown[] = [];
+  const listener = (...args: unknown[]) => pushed.push(args);
+  draftEvents.on("set", listener);
+  try {
+    const result = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Fix the tests" }, undefined);
+    assert.equal(result.isError, undefined);
+    assert.match(text(result), /'Target'.*decides whether to send/);
+    assert.deepEqual((await api.getDrafts({ taskId: targetTaskId }))[""], { text: "Fix the tests", selectionStart: 13, selectionEnd: 13, selectionDirection: "none" });
+    assert.deepEqual(pushed, [[targetTaskId, "", { text: "Fix the tests", selectionStart: 13, selectionEnd: 13, selectionDirection: "none" }]]);
+    assert.equal((await api.listTasks()).find(t => t.id === targetTaskId)!.status, "draft");
+    assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n  has a draft for a new conversation/);
+
+    //What the user typed is never replaced
+    const refused = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Something else" }, undefined);
+    assert.equal(refused.isError, true);
+    assert.match(text(refused), /already has a draft/);
+    assert.equal((await api.getDrafts({ taskId: targetTaskId }))[""].text, "Fix the tests");
+
+    //Without a workspace: its own. An unknown one or an empty prompt fails
+    await draftNewConversation.handler({ workspace_id: undefined, prompt: "For here" }, undefined);
+    assert.equal((await api.getDrafts({ taskId: ownTaskId }))[""].text, "For here");
+    assert.match(text(await draftNewConversation.handler({ workspace_id: "nope", prompt: "x" }, undefined)), /no workspace with id 'nope'/);
+    assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: " " }, undefined)), /empty/);
+  } finally {
+    draftEvents.off("set", listener);
+  }
+
+  assert.ok(allowedTools.has("mcp__hooivork__draft_new_conversation") && allowedTools.has("mcp__hooivork__list_workspaces"));
+  assert.match(toolInstructions, /draft_new_conversation/);
+});
