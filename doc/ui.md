@@ -125,7 +125,7 @@ when it started, until its next message.
 
 The (New) row's menu: Discard… (removes the row and the message started in it, after asking if there is one).
 
-The workspace's menu: New conversation, New terminal, the items the plugins add (eg. Open in VS Code, see
+The workspace's menu: New conversation, New terminal, the items the enabled plugins add (eg. Open in VS Code, see
 [plugins.md](plugins.md)), Properties…, Delete…
 
 The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in

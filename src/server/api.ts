@@ -14,7 +14,7 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
-import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, getWorkspaceActions } from "./plugins.ts";
+import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { describeWorkFolder, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
@@ -271,9 +271,15 @@ export function createAPI(services: Services) {
       }));
     },
 
-    /** The items plugins add to the context menu of a workspace */
-    async getWorkspaceActions() {
-      return getWorkspaceActions();
+    /** Every plugin that exists: whether it's enabled, its settings, and the items it adds to a workspace's context
+        menu. See doc/plugins.md */
+    async listPlugins() {
+      return await listPlugins();
+    },
+
+    /** Enable or disable a plugin, or replace its settings. Every browser is told to fetch the plugins again */
+    async updatePlugin({ name, enabled, settings }: { name: string; enabled?: boolean; settings?: Record<string, unknown> }) {
+      await updatePlugin(name, { enabled, settings });
     },
 
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */

@@ -3,6 +3,7 @@
    ~/.hooivork/                       (or $HOOIVORK_HOME)
      config.yml                       settings, see Config
      settings.yml                     the settings changed in the UI, see settings.ts
+     plugins.yml                      the enabled plugins and their settings, see plugins.ts
      workspaces.yml                   the tasks and their conversations, see state.ts
      token                            the access token, see auth.ts
      workspaces/<task id>/            the big things of one task
@@ -21,7 +22,7 @@ export interface Config {
   port: number;
   /** Address to listen on. Anything but a loopback address exposes shells as your user to the network */
   host: string;
-  /** The plugins to load, by name, with their settings. See doc/plugins.md */
+  /** The plugins to load, by name, with their settings. Only used until plugins.yml exists. See doc/plugins.md */
   plugins: Record<string, Record<string, unknown>>;
 }
 
@@ -32,6 +33,7 @@ export const homeDir = path.resolve(process.env.HOOIVORK_HOME || path.join(os.ho
 export const paths = {
   config: path.join(homeDir, "config.yml"),
   settings: path.join(homeDir, "settings.yml"),
+  plugins: path.join(homeDir, "plugins.yml"),
   tasksFile: path.join(homeDir, "workspaces.yml"),
   token: path.join(homeDir, "token"),
   tasksDir: path.join(homeDir, "workspaces")

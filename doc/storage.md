@@ -18,6 +18,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
 ~/.hooivork/
   config.yml                         configuration (you edit this)
   settings.yml                       the settings changed in the UI (the backend writes this)
+  plugins.yml                        the enabled plugins and their settings (the backend writes this)
   workspaces.yml                     the workspaces (tasks in the code) and their conversations
   token                              the access token
   workspaces/
@@ -55,7 +56,7 @@ Read once at startup. All settings are optional.
 ```yaml
 port: 7775            # also: --port, or the environment variable HOOIVORK_PORT
 host: 127.0.0.1       # see "Access control" in architecture.md before changing this
-plugins:              # the plugins to load, with their settings. See plugins.md
+plugins:              # only until plugins.yml exists: the plugins to enable, with their settings. See plugins.md
   webhare:
     command: [/path/to/runkit, "@myserver", wh]
 ```
@@ -68,6 +69,22 @@ The global settings, changed with the Settings button in the UI. The backend wri
 
 ```yaml
 sendKey: mod-enter    # or enter
+```
+
+## plugins.yml
+
+Which plugins are enabled and their settings, changed on the Plugins page of the Settings dialog and the plugins'
+own pages (see [plugins.md](plugins.md)). The backend writes this file (atomically, through `updatePlugin` in
+`src/server/plugins.ts`) and every change applies right away. A plugin's settings stay when it is disabled.
+
+```yaml
+webhare:
+  enabled: true
+  settings:
+    command: [/path/to/runkit, "@myserver", wh]
+vscode:
+  enabled: false
+  settings: {}
 ```
 
 ## workspaces.yml

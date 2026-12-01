@@ -7,6 +7,7 @@ import type { ClientMessage, NotifyMessage, SavedDraft, ServerMessage } from "..
 import type { Attention } from "./attention.ts";
 import { renderMarkdown } from "./chatmodel.ts";
 import type { Services } from "./api.ts";
+import { pluginEvents } from "./plugins.ts";
 import { settingsEvents, type Settings } from "./settings.ts";
 import { getConversation, readState, stateEvents } from "./state.ts";
 import { draftEvents } from "./drafts.ts";
@@ -198,6 +199,10 @@ export class PushServer extends EventEmitter implements Viewers {
     settingsEvents.on("changed", (settings: Settings) => {
       for (const client of this.clients)
         client.send({ type: "settings", settings });
+    });
+    pluginEvents.on("changed", () => {
+      for (const client of this.clients)
+        client.send({ type: "plugins" });
     });
     services.usage?.on("changed", (usage: UsageReport) => {
       for (const client of this.clients)

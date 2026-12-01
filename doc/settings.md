@@ -9,6 +9,10 @@ The dialog works like macOS Settings:
 
 - A sidebar on the left lists its pages; clicking one shows it on the right. It always opens on **General**.
   - **General**: the settings below, and whether this browser shows notifications.
+  - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
+  - Below that a page for each enabled plugin that has settings (eg. **WebHare**), built from what the plugin
+    describes. When the plugin is disabled (here or in another browser) while its page is shown, the dialog goes
+    back to General.
 - Every change applies (and is stored) right away. There is no OK or Cancel: the ✕ button or Esc just closes the
   dialog. When storing a change fails, the page shows the error.
 
@@ -23,6 +27,8 @@ The dialog works like macOS Settings:
 
 The dialog also has one setting that is kept per browser instead: whether this browser shows desktop
 notifications, see [notifications.md](notifications.md).
+
+The plugins and their settings are stored separately, in `~/.hooivork/plugins.yml`, see [plugins.md](plugins.md).
 
 The types and defaults are in `src/shared/settings.ts`, the storage in `src/server/settings.ts`, the dialog in
 `src/client/components/SettingsDialog.tsx`.

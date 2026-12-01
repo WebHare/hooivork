@@ -1,18 +1,14 @@
 /* VS Code plugin: "Open in VS Code" in the context menu of a workspace. It writes a VS Code workspace file with the
    workspace's folders (in their order, the primary folder first) and opens it in VS Code.
 
-   The file is ~/.hooivork/workspaces/<task id>/vscode/<slug of the title>.code-workspace. Enable the plugin in
-   ~/.hooivork/config.yml:
-
-   plugins:
-     vscode:
-       command: [code]    # how to open a file in VS Code. Default on macOS: [open, -a, Visual Studio Code] */
+   The file is ~/.hooivork/workspaces/<task id>/vscode/<slug of the title>.code-workspace. Enable the plugin in the
+   Settings dialog (Plugins); its VS Code page sets the command that opens a file in VS Code. */
 
 import { execFile } from "node:child_process";
 import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { promisify } from "node:util";
-import type { Plugin } from "../../server/plugins.ts";
+import type { Plugin, PluginSettingField } from "../../server/plugins.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -50,6 +46,19 @@ export async function writeWorkspaceFile(dir: string, title: string, folders: st
 }
 
 const defaultCommand = process.platform === "darwin" ? ["open", "-a", "Visual Studio Code"] : ["code"];
+
+export const title = "VS Code";
+export const description = "Open in VS Code in the context menu of a workspace: opens its folders as a VS Code workspace";
+export const settingFields: PluginSettingField[] = [
+  {
+    key: "command",
+    title: "Command to open a file in VS Code",
+    type: "command",
+    placeholder: defaultCommand.map(arg => arg.includes(" ") ? `"${arg}"` : arg).join(" "),
+    hint: "The workspace file is added as its last argument. Eg. code, or open -a Cursor for an editor like VS Code. Empty: " +
+      (process.platform === "darwin" ? "open -a \"Visual Studio Code\"" : "code")
+  }
+];
 
 export function createPlugin(settings: Record<string, unknown>): Plugin {
   const command = Array.isArray(settings.command) && settings.command.length ? settings.command.map(String) : defaultCommand;

@@ -1,17 +1,13 @@
 /* WebHare plugin: lets a task work in the WebHare platform checkout or in a module, by name.
 
-   It only talks to WebHare through its `wh` command, so Hooivork itself doesn't depend on WebHare. Enable it in
-   ~/.hooivork/config.yml:
-
-   plugins:
-     webhare:
-       command: [wh]      # how to run wh, eg. [/path/to/runkit, "@myserver", wh]. This is the default */
+   It only talks to WebHare through its `wh` command, so Hooivork itself doesn't depend on WebHare. Enable it in the
+   Settings dialog (Plugins); its WebHare page sets the command to run wh. */
 
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { promisify } from "node:util";
-import type { Plugin } from "../../server/plugins.ts";
+import type { Plugin, PluginSettingField } from "../../server/plugins.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,6 +17,18 @@ const cacheTime = 60_000;
 function stripSlash(folder: string) {
   return folder.length > 1 ? folder.replace(/\/+$/, "") : folder;
 }
+
+export const title = "WebHare";
+export const description = "Workspace folders that point at the WebHare platform checkout or a WebHare module by name";
+export const settingFields: PluginSettingField[] = [
+  {
+    key: "command",
+    title: "Command to run wh",
+    type: "command",
+    placeholder: "wh",
+    hint: "Eg. /path/to/runkit @myserver wh to use a WebHare installation through runkit. Empty: wh"
+  }
+];
 
 export function createPlugin(settings: Record<string, unknown>): Plugin {
   const command = Array.isArray(settings.command) && settings.command.length ? settings.command.map(String) : ["wh"];

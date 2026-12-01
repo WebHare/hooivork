@@ -40,7 +40,7 @@ turns, stops Vite and exits.
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
-| `plugins.ts` | The plugin interface and loading plugins |
+| `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
 
 ## The UI

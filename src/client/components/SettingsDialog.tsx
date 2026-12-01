@@ -1,7 +1,10 @@
 /* The global settings (see shared/settings.ts and doc/settings.md) */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Settings } from "../../shared/settings.ts";
+import { formatCommand, parseCommand } from "../../shared/commandline.ts";
+import type { PluginInfo } from "../api.ts";
+import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
 
@@ -19,18 +22,30 @@ const notificationHints: Record<NotificationSupport, string> = {
   unsupported: "This browser can't show notifications for this page. Browsers only allow them for https pages or pages on localhost."
 };
 
-/** The pages of the dialog, in the order of its sidebar */
-const pages = [
-  { key: "general", title: "General", render: () => <GeneralSettings /> }
-] as const;
+interface Page {
+  key: string;
+  title: string;
+  render: () => ReactNode;
+}
 
-type PageKey = typeof pages[number]["key"];
+/** The pages of the dialog, in the order of its sidebar: General, Plugins, and a page for each enabled plugin that
+    has settings */
+function getPages(plugins: PluginInfo[]): Page[] {
+  return [
+    { key: "general", title: "General", render: () => <GeneralSettings /> },
+    { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
+    ...plugins.filter(p => p.enabled && p.settingFields.length).map(p => ({
+      key: `plugin:${p.name}`, title: p.title, render: () => <PluginSettings key={p.name} name={p.name} />
+    }))
+  ];
+}
 
 /** The settings dialog, like macOS Settings: a sidebar with pages on the left, and every change applies right away
     (there is no OK or Cancel) */
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [page, setPage] = useState<PageKey>("general");
+  const [page, setPage] = useState("general");
+  const pages = getPages(usePlugins());
 
   useEffect(() => {
     const node = dialog.current!;
@@ -106,6 +121,79 @@ function GeneralSettings() {
       }}>Send a test notification</button></div>}
       {testResult && <div className="hint">{testResult}</div>}
     </fieldset>
+    {error && <div className="error">{error}</div>}
+  </>;
+}
+
+/** Enable and disable the plugins. An enabled plugin with settings gets a page of its own */
+function PluginsSettings() {
+  const plugins = usePlugins();
+  const [error, setError] = useState("");
+
+  function toggle(name: string, enabled: boolean) {
+    setError("");
+    updatePlugin({ name, enabled }).catch((e: Error) => setError(e.message));
+  }
+
+  return <>
+    <div className="hint">Plugins add knowledge about the environment you work in. A change applies right away.</div>
+    {plugins.map(p => (
+      <fieldset key={p.name} className="field">
+        <label className="checkbox">
+          <input type="checkbox" checked={p.enabled} onChange={e => toggle(p.name, e.target.checked)} />
+          <strong>{p.title}</strong>
+        </label>
+        <div className="hint">{p.description}</div>
+        {p.enabled && p.error && <div className="error">Cannot load {p.title}: {p.error}</div>}
+      </fieldset>
+    ))}
+    {error && <div className="error">{error}</div>}
+  </>;
+}
+
+/** The settings of one plugin, described by the plugin itself (see server/plugins.ts). A field is saved when it
+    loses the focus or on Enter */
+function PluginSettings({ name }: { name: string }) {
+  const plugin = usePlugins().find(p => p.name === name);
+  const [error, setError] = useState("");
+  if (!plugin)
+    return null;
+
+  function save(key: string, value: unknown) {
+    const settings = { ...plugin!.settings };
+    if (value === "" || (Array.isArray(value) && !value.length))
+      delete settings[key];
+    else
+      settings[key] = value;
+    if (JSON.stringify(settings) === JSON.stringify(plugin!.settings))
+      return;
+    setError("");
+    updatePlugin({ name, settings }).catch((e: Error) => setError(e.message));
+  }
+
+  return <>
+    {plugin.settingFields.map(field => {
+      const stored = plugin.settings[field.key];
+      const text = field.type === "command"
+        ? (Array.isArray(stored) ? formatCommand(stored.map(String)) : "")
+        : (typeof stored === "string" ? stored : "");
+      const commit = (value: string) => save(field.key, field.type === "command" ? parseCommand(value) : value.trim());
+      return (
+        <div key={field.key} className="field">
+          <label className="field__label" htmlFor={`plugin-${name}-${field.key}`}>{field.title}</label>
+          {/* keyed by the stored value: a change elsewhere (another browser) shows up */}
+          <input key={text} id={`plugin-${name}-${field.key}`} type="text" defaultValue={text} placeholder={field.placeholder}
+            spellCheck={false} autoComplete="off"
+            onBlur={e => commit(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === "Enter")
+                commit(e.currentTarget.value);
+            }} />
+          {field.hint && <div className="hint">{field.hint}</div>}
+        </div>
+      );
+    })}
+    {plugin.error && <div className="error">Cannot load {plugin.title} with these settings: {plugin.error}</div>}
     {error && <div className="error">{error}</div>}
   </>;
 }

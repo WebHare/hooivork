@@ -18,6 +18,7 @@ import { closeNotification, listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { hasDraft, moveDraft, useDraft } from "./drafts.ts";
 import { useSettings } from "./settings.ts";
+import { usePlugins } from "./plugins.ts";
 import { socket } from "./socket.ts";
 import { useStoredState } from "./storedstate.ts";
 
@@ -80,13 +81,8 @@ export function App() {
   const [suggestion, setSuggestion] = useState("");
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
-  /** The items the plugins add to a workspace's context menu. Plugins are loaded when the backend starts, so
-      they're fetched again when the connection comes back */
-  const [workspaceActions, setWorkspaceActions] = useState<Array<{ id: string; title: string }>>([]);
-  useEffect(() => {
-    if (connected)
-      api.getWorkspaceActions().then(setWorkspaceActions, () => { });
-  }, [connected]);
+  /** The items the enabled plugins add to a workspace's context menu */
+  const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
       the footer below the message box while no conversation was selected */
   const [storedPermissionMode, setStoredPermissionMode] = useStoredState("newConversation.permissionMode", "");
@@ -163,7 +159,7 @@ export function App() {
 
   useEffect(() => {
     const unsubscribe = socket.subscribe(msg => {
-      if (msg.type === "changed")
+      if (msg.type === "changed" || msg.type === "plugins") //plugins describe the workspaces' folders
         setRefresh(r => r + 1);
     });
     const unlisten = socket.onConnection(isConnected => {
