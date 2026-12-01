@@ -113,6 +113,10 @@ function Workspace({ taskId }: { taskId: string }) {
         setNewRow(false);
         setConvId(newConvId);
       }}
+      onForked={newConvId => {
+        setConvId(newConvId);
+        setFocusRequest(n => n + 1);
+      }}
       onUnarchive={c => void unarchiveConversation(c)} run={run} />
   );
 

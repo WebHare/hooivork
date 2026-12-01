@@ -2,20 +2,24 @@
    pushed live state says the transcript changed; the text that is streaming in comes with that live state.
    Item HTML is rendered and escaped by the backend (server/chatmodel.ts). */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
 import { api, type ChatItem } from "../api.ts";
 import "../chat/chat.css";
 import { socket } from "../socket.ts";
+import { ContextMenu, type MenuPosition } from "./ContextMenu.tsx";
 import { RequestCard } from "./RequestCard.tsx";
 
 function describeActivity(activity: string) {
   return activity && activity !== "Thinking…" && activity !== "Starting…" ? `Using ${activity}…` : activity || "Working…";
 }
 
-/** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none) */
-export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void }) {
+/** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none). `onFork`
+    forks the conversation at one of your messages (its transcript id): "Fork from here" in the message's context menu */
+export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [menu, setMenu] = useState<{ messageId: string; position: MenuPosition } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
   const [error, setError] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
@@ -29,6 +33,7 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
     setItems([]);
     setLive(null);
     setError("");
+    setMenu(null);
     stickToBottom.current = true;
 
     async function fetchItems() {
@@ -84,6 +89,15 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
       scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [items, live]);
 
+  /** The context menu of a message you sent. With text selected in it, the browser's own menu shows instead, to copy it */
+  function onItemContextMenu(event: React.MouseEvent, item: ChatItem) {
+    const selection = window.getSelection();
+    if (!item.messageId || !onFork || (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)))
+      return;
+    event.preventDefault();
+    setMenu({ messageId: item.messageId, position: { x: event.clientX, y: event.clientY } });
+  }
+
   function onScroll() {
     const node = scroller.current!;
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
@@ -92,7 +106,8 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
   return (
     <div className="chat" ref={scroller} onScroll={onScroll}>
       <div className="chat__content">
-        {items.map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }} />)}
+        {items.map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }}
+          onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />)}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
@@ -102,6 +117,8 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
         </div>)}
         {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
       </div>
+      {menu && <ContextMenu position={menu.position} onClose={closeMenu}
+        items={[{ label: "Fork from here", action: () => onFork?.(menu.messageId) }]} />}
     </div>
   );
 }

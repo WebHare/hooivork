@@ -253,6 +253,10 @@ export function App() {
         setNewRows(rows => rows.filter(t => t !== taskId));
         setConvId(newConvId);
       }}
+      onForked={newConvId => {
+        setConvId(newConvId);
+        setFocusRequest(n => n + 1);
+      }}
       onUnarchive={c => void unarchiveConversation(c)} run={run} />
   );
 

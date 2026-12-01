@@ -233,6 +233,31 @@ Changing them for a conversation:
 - The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default mode)"
   and "(default model)" for Claude Code's own default. The API also takes a full model id.
 
+## Forking a conversation
+
+To try a different direction from an earlier point, without losing what came after it, you fork the conversation at
+one of your messages: right click the message (your bubble in the chat) and choose **Fork from here**.
+
+- The fork is a new conversation in the same workspace, with the history *before* that message: Claude in the fork
+  knows nothing of the message or what came after it. The message itself is put in the fork's message box (its
+  draft), with the cursor at the end, so you can change it and send it. Nothing is sent until you do.
+- The fork is selected, with the focus in its message box. The original conversation stays as it is, and can go on
+  by itself (also while it is working, as the fork only copies what was written before that message).
+- It is named after the original with " (fork)" added. When the original's name is yours (`nameSetByUser`), the
+  fork's is too; otherwise it follows Claude's title, which starts as that same name. It gets the original's
+  permission mode, model, start folder and working folder.
+- How: `findForkPoint` (`chatmodel.ts`) looks up the message in the transcript and the entry just before it, and the
+  SDK's `forkSession()` copies the transcript up to and including that entry into a new session (new ids, in the same
+  project folder, so the next turn resumes it in the same working folder). The API call is `forkConversation`, with
+  the transcript id of the message, which the chat items of your messages carry (`messageId`).
+- Forking at the first message copies nothing: the fork has no session yet, and its first message starts a new one.
+- Only messages you typed can be forked from, not Claude's, notices (eg. background task notifications) or the
+  prompt of a turn that Claude hasn't written to its transcript yet. An archived conversation can be forked too.
+- With text selected in the message, right click shows the browser's own menu instead, so you can copy it.
+- Images you sent along with the message aren't put in the fork's message box: add them again. Undo history for
+  files (Claude Code's checkpoints) isn't copied, and the files in the folder aren't reset: the fork goes on with them
+  as they are now.
+
 ## Suggested next prompt
 
 Like the VS Code extension, the message box shows Claude Code's guess at what you'll send next as its

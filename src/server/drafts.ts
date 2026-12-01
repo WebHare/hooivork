@@ -139,6 +139,19 @@ export async function setNewConversationDraft(taskId: string, text: string) {
   draftEvents.emit("set", taskId, "", draft);
 }
 
+/** Put a text in the draft of a conversation of the task (eg. a fork's, see forkConversation in api.ts), with the cursor
+    at its end, and show it in the browsers */
+export async function setConversationDraft(taskId: string, convId: string, text: string) {
+  const draft = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+  await enqueue(taskId, async () => {
+    getConversation(await readState(), taskId, convId);
+    const drafts = await readDrafts(taskId);
+    drafts[convId] = draft;
+    await writeDrafts(taskId, drafts);
+  });
+  draftEvents.emit("set", taskId, convId, draft);
+}
+
 /** Remove the draft of a conversation that is removed from the task */
 export async function removeDraft(taskId: string, convId: string) {
   await enqueue(taskId, async () => {

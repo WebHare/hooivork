@@ -8,7 +8,8 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
@@ -21,7 +22,7 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { getDrafts, hasNewConversationDraft, moveDraft, removeDraft, saveDraft, type Draft, type Drafts } from "./drafts.ts";
+import { getDrafts, hasNewConversationDraft, moveDraft, removeDraft, saveDraft, setConversationDraft, type Draft, type Drafts } from "./drafts.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
@@ -521,6 +522,39 @@ export function createAPI(services: Services) {
       });
       conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt: data.prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
       return convId;
+    },
+
+    /** Fork a Claude conversation at one of your messages: a new conversation in the same task with the history
+        before that message (a copy of the transcript, see the SDK's forkSession), and the message in its message
+        box, to change and send again. The original stays as it is. Returns the new conversation's id */
+    async forkConversation({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      if (isTerminal(conv) || !conv.sessionId)
+        throw new Error("Only a Claude conversation that has started can be forked");
+      const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId);
+      const name = `${conv.name} (fork)`;
+      //Forking from the first message: there is no history to copy, the fork starts a new session when you send
+      const sessionId = previousId ? (await forkSession(conv.sessionId, { dir: conv.cwd, upToMessageId: previousId, title: name })).sessionId : "";
+
+      const newConvId = newConversationId();
+      await updateState(state => {
+        const task = getTask(state, taskId);
+        task.conversations.push({
+          id: newConvId,
+          sessionId,
+          name,
+          ...(conv.nameSetByUser ? { nameSetByUser: true } : {}),
+          prompt: sessionId ? conv.prompt : "",
+          started: new Date().toISOString(),
+          startFolder: conv.startFolder,
+          cwd: conv.cwd,
+          ...(conv.permissionMode ? { permissionMode: conv.permissionMode } : {}),
+          ...(conv.model ? { model: conv.model } : {})
+        });
+        touchTask(task);
+      });
+      await setConversationDraft(taskId, newConvId, text);
+      return newConvId;
     },
 
     /** Start a terminal conversation: a bash shell in the task's primary folder */

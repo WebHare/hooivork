@@ -1,6 +1,6 @@
 /* Converts a Claude session transcript into chat items for the chat pane */
 
-import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import MarkdownIt from "markdown-it";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
@@ -11,6 +11,9 @@ export interface ChatItem {
   role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
+  /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
+      findForkPoint) */
+  messageId?: string;
 }
 
 /** Claude's built-in tool for asking the user questions (see toolrequests.ts) */
@@ -139,7 +142,7 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         if (msg.type === "user" && isNotFromUser(msg))
           items.push({ key, role: "notice", html: renderNotice(block.text) });
         else if (msg.type === "user")
-          items.push({ key, role: "user", html: renderUserText(block.text) });
+          items.push({ key, role: "user", html: renderUserText(block.text), messageId: msg.uuid });
         else if (msg.type === "assistant")
           items.push({ key, role: "assistant", html: renderMarkdown(block.text) });
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
@@ -167,4 +170,27 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
     });
   }
   return items;
+}
+
+/** The text the user typed in a message, "" if none */
+function getUserText(msg: SessionMessage) {
+  const content = (msg.message as { content?: string | ContentBlock[] } | undefined)?.content;
+  if (typeof content === "string")
+    return content.trim();
+  return (content ?? []).filter(block => block.type === "text" && block.text?.trim()).map(block => block.text!.trim()).join("\n\n");
+}
+
+/** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`,
+    and the id of the transcript entry just before it (`previousId`, null if it is the first message: the fork then
+    starts without history). Throws if it isn't a message you typed in the session's current history */
+export async function findForkPoint(sessionId: string, cwd: string, messageId: string): Promise<{ text: string; previousId: string | null }> {
+  const messages = (await getSessionMessages(sessionId, { dir: cwd })).filter(msg => !msg.parent_tool_use_id);
+  const idx = messages.findIndex(msg => msg.uuid === messageId);
+  const msg = messages[idx];
+  if (!msg || msg.type !== "user" || isNotFromUser(msg))
+    throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
+  const text = getUserText(msg);
+  if (!text)
+    throw new Error("This message has no text to send again");
+  return { text, previousId: idx > 0 ? messages[idx - 1].uuid : null };
 }

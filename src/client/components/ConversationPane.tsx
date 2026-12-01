@@ -30,11 +30,13 @@ export interface ConversationPaneProps {
   onNewConversation: () => void;
   /** A new conversation was started from the message box */
   onStarted: (convId: string) => void;
+  /** The conversation was forked: select the fork (its message box has the message to send again) */
+  onForked: (convId: string) => void;
   onUnarchive: (c: ConversationItem) => void;
   run: Run;
 }
 
-export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSelected, focusRequest, onNewConversation, onStarted, onUnarchive, run }: ConversationPaneProps) {
+export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSelected, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, run }: ConversationPaneProps) {
   const settings = useSettings();
   const [suggestion, setSuggestion] = useState("");
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
@@ -97,7 +99,8 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSel
   return (
     <div className="pane">
       {conversation
-        ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} />
+        ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion}
+          onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))} />
         : <div className="empty">{!taskId ? "Select a workspace" : newRowSelected ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">
