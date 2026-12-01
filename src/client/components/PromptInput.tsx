@@ -1,7 +1,7 @@
 /* The box to type a message for Claude in, with images attached to it: pasted (eg. a screenshot) or dropped onto it.
    The attachments are listed below the text: clicking one shows the image in a popover, its × removes it */
 
-import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type Ref } from "react";
 import { imageMimeTypes, maxImageBytes, maxPromptImages, type PromptImage } from "../../shared/images.ts";
 
 export interface Attachment {
@@ -30,7 +30,7 @@ function readAsDataURL(file: File) {
   });
 }
 
-export function PromptInput({ value, onChange, attachments, onAttachmentsChange, className, rows, placeholder, required, autoFocus, onKeyDown }: {
+export function PromptInput({ value, onChange, attachments, onAttachmentsChange, className, rows, placeholder, required, autoFocus, disabled, onKeyDown, onSelect, textareaRef }: {
   value: string;
   onChange: (value: string) => void;
   attachments: Attachment[];
@@ -43,7 +43,12 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
   /** The text is required, unless there are attachments */
   required?: boolean;
   autoFocus?: boolean;
+  /** No typing, and no pasting or dropping images */
+  disabled?: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** The selection or cursor position changed */
+  onSelect?: () => void;
+  textareaRef?: Ref<HTMLTextAreaElement>;
 }) {
   const [problem, setProblem] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -89,7 +94,7 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
   }
 
   function onDragOver(event: DragEvent) {
-    if (!event.dataTransfer.types.includes("Files"))
+    if (disabled || !event.dataTransfer.types.includes("Files"))
       return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
@@ -103,7 +108,7 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
 
   function onDrop(event: DragEvent) {
     setDragging(false);
-    if (!event.dataTransfer.files.length)
+    if (disabled || !event.dataTransfer.files.length)
       return;
     event.preventDefault();
     void addFiles([...event.dataTransfer.files], false);
@@ -118,8 +123,8 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
 
   return (
     <div className={`prompt${dragging ? " prompt--dragging" : ""}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      <textarea className={className} rows={rows} value={value} placeholder={placeholder} required={required && !attachments.length} autoFocus={autoFocus}
-        onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+      <textarea ref={textareaRef} className={className} rows={rows} value={value} placeholder={placeholder} required={required && !attachments.length} autoFocus={autoFocus} disabled={disabled}
+        onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} onSelect={onSelect} />
       {attachments.length > 0 && <ul className="prompt__attachments">
         {attachments.map(attachment => <li key={attachment.id} className="prompt__attachment">
           <button type="button" className="prompt__name" title="Show the image" popoverTarget={popoverId} popoverTargetAction="show" onClick={() => setPreviewId(attachment.id)}>

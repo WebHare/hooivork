@@ -9,13 +9,15 @@ import { ConversationDialog, ModelSelect, PermissionModeSelect, validDefaults, t
 import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { NewConversationDialog } from "./components/NewConversationDialog.tsx";
-import { PromptInput, toPromptImages, type Attachment } from "./components/PromptInput.tsx";
+import { PromptInput, toPromptImages } from "./components/PromptInput.tsx";
 import { describeSendKey, isSendKey, SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TerminalPane } from "./components/TerminalPane.tsx";
 import { UsageMeter } from "./components/UsageMeter.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { closeNotification, listenForNotifications } from "./notifications.ts";
+import { showWaitingCount } from "./attentionbadge.ts";
+import { moveDraft, useDraft } from "./drafts.ts";
 import { useSettings } from "./settings.ts";
 import { socket } from "./socket.ts";
 import { useStoredState } from "./storedstate.ts";
@@ -70,9 +72,6 @@ export function App() {
   const now = useNow();
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  /** Images pasted or dropped into the message box, sent along with the message */
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [suggestion, setSuggestion] = useState("");
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
@@ -96,6 +95,10 @@ export function App() {
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
+  /** What you typed in the message box, with the images pasted or dropped into it: each conversation has its own,
+      and so has the workspace for a new conversation (see drafts.ts) */
+  const draft = useDraft(taskId, conversation?.id ?? "");
+  const { text: message, attachments } = draft;
 
   /** Run something that talks to the backend, showing its error if it fails */
   const run = useCallback(async (action: () => Promise<unknown>) => {
@@ -125,10 +128,9 @@ export function App() {
     };
   }, [convId]);
 
-  //The browser tab shows how many workspaces need you: a turn to resume, a question or permission request, or an unread conversation
+  //The browser tab's title and favicon show how many conversations wait for you (see attentionbadge.ts)
   useEffect(() => {
-    const attention = tasks.filter(t => t.status === "resume" || t.status === "input" || t.status === "question" || t.status === "unread").length;
-    document.title = attention ? `(${attention}) Hooivork` : "Hooivork";
+    void showWaitingCount(tasks.reduce((sum, t) => sum + t.waiting, 0));
   }, [tasks]);
 
   useEffect(() => {
@@ -256,6 +258,7 @@ export function App() {
     if (from.taskId === targetTaskId)
       return;
     await api.moveConversation({ ...from, targetTaskId });
+    moveDraft(from.convId, from.taskId, targetTaskId);
     selectTask(targetTaskId);
     setConvId(from.convId);
   });
@@ -265,12 +268,15 @@ export function App() {
     if ((!message.trim() && !attachments.length) || !taskId)
       return;
     const images = toPromptImages(attachments);
-    if (conversation)
+    const sent = { taskId, convId: conversation?.id ?? "" };
+    if (conversation) {
       await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
-    else
-      setConvId(await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults }));
-    setMessage("");
-    setAttachments([]);
+      draft.clear(sent);
+    } else {
+      const newConvId = await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults });
+      draft.clear(sent);
+      setConvId(newConvId);
+    }
   });
 
   const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true);
@@ -406,12 +412,14 @@ export function App() {
               <button onClick={() => void unarchiveConversation(conversation)}>Unarchive</button>
             </div>
             : <div className="pane__bar pane__bar--bottom">
-              <PromptInput className="message" rows={4} value={message} placeholder={shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`} onChange={setMessage}
-                attachments={attachments} onAttachmentsChange={setAttachments}
+              <PromptInput className="message" rows={4} value={message} disabled={!task}
+                placeholder={!task ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`}
+                textareaRef={draft.textareaRef} onChange={draft.onChange} onSelect={draft.onSelect}
+                attachments={attachments} onAttachmentsChange={draft.setAttachments}
                 onKeyDown={e => {
                   if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
                     e.preventDefault();
-                    setMessage(shownSuggestion);
+                    draft.setText(shownSuggestion);
                     return;
                   }
                   if (isSendKey(settings.sendKey, e)) {
@@ -457,6 +465,7 @@ export function App() {
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}
         onMoved={targetTaskId => {
+          moveDraft(conversation.id, conversation.taskId, targetTaskId);
           selectTask(targetTaskId);
           setConvId(conversation.id);
         }} />}

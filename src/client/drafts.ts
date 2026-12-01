@@ -1,0 +1,251 @@
+/* The drafts in the message box: what you typed but haven't sent yet, with the selection (or cursor position) in it.
+   Each conversation has its own, and so does each workspace for the message box without a selected conversation.
+   Switching to another conversation keeps the draft of the one you leave and shows the draft of the other.
+
+   The backend keeps the text and selection (server/drafts.ts), so they survive a reload or a crash: a moment after
+   you stop typing or moving the cursor, right away when you switch, and while the page goes away (closed, reloaded,
+   or reloaded by Vite). Images attached to a draft are only kept while the page is open. See "Drafts" in doc/ui.md */
+
+import { useCallback, useLayoutEffect, useReducer, useRef } from "react";
+import { api, callWhileLeaving } from "./api.ts";
+import type { Attachment } from "./components/PromptInput.tsx";
+
+export interface Draft {
+  text: string;
+  selectionStart: number;
+  selectionEnd: number;
+  selectionDirection: "forward" | "backward" | "none";
+  attachments: Attachment[];
+}
+
+interface DraftKey {
+  taskId: string;
+  /** "" for a new conversation */
+  convId: string;
+}
+
+const emptyDraft: Draft = { text: "", selectionStart: 0, selectionEnd: 0, selectionDirection: "none", attachments: [] };
+
+/** How long after the last change a draft is saved */
+const saveDelayMs = 750;
+/** How long to wait before trying again when the backend couldn't be reached */
+const retryDelayMs = 5000;
+
+/** The state of this module, kept in Vite's data for it: when Vite replaces the module by a new version (App.tsx
+    accepts the update, so this module isn't disposed), the new version goes on with the same drafts */
+const shared = (import.meta.hot?.data ?? {}) as {
+  drafts?: Map<string, Draft>;
+  fetched?: Map<string, Promise<void>>;
+  unsaved?: Map<string, DraftKey>;
+  /** What the listeners for leaving the page call: the latest version of this module */
+  onLeave?: () => void;
+  onHide?: () => void;
+  listening?: boolean;
+};
+/** The drafts known in this page, by "<task id>/<conversation id>". The latest version: unsaved changes included */
+const drafts = shared.drafts ??= new Map<string, Draft>();
+/** The workspaces whose drafts were fetched (or are being fetched) from the backend */
+const fetched = shared.fetched ??= new Map<string, Promise<void>>();
+/** The drafts that changed since they were last sent to the backend */
+const unsaved = shared.unsaved ??= new Map<string, DraftKey>();
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+/** Saves are sent one after the other, so an older version never overwrites a newer one */
+let saving: Promise<void> = Promise.resolve();
+
+function keyOf({ taskId, convId }: DraftKey) {
+  return `${taskId}/${convId}`;
+}
+
+/** The draft as the backend stores it: without the images, and null when there's no text */
+function toSaved(key: string) {
+  const draft = drafts.get(key);
+  return draft?.text ? { text: draft.text, selectionStart: draft.selectionStart, selectionEnd: draft.selectionEnd, selectionDirection: draft.selectionDirection } : null;
+}
+
+function scheduleSave(delayMs = saveDelayMs) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushDrafts, delayMs);
+}
+
+/** Send the changed drafts to the backend now */
+export function flushDrafts() {
+  clearTimeout(saveTimer);
+  const changed = [...unsaved];
+  unsaved.clear();
+  for (const [key, which] of changed) {
+    saving = saving.then(async () => {
+      try {
+        await api.saveDraft({ ...which, draft: toSaved(key) });
+      } catch (e) {
+        //Not reachable: try again later, unless it changed again meanwhile. Refused (eg. the conversation is gone): drop it
+        if (e instanceof TypeError && !unsaved.has(key)) {
+          unsaved.set(key, which);
+          scheduleSave(retryDelayMs);
+        }
+      }
+    });
+  }
+}
+
+/** The page goes away: hand the changed drafts to the browser, which sends them after the page is gone */
+function flushWhileLeaving() {
+  clearTimeout(saveTimer);
+  for (const [key, which] of unsaved)
+    callWhileLeaving("saveDraft", { ...which, draft: toSaved(key) });
+  unsaved.clear();
+}
+
+function changeDraft(which: DraftKey, change: Partial<Draft>) {
+  const key = keyOf(which);
+  const draft = { ...drafts.get(key) ?? emptyDraft, ...change };
+  if (!draft.text && !draft.attachments.length)
+    drafts.delete(key);
+  else
+    drafts.set(key, draft);
+  if ("text" in change || "selectionStart" in change || "selectionEnd" in change || "selectionDirection" in change) {
+    unsaved.set(key, which);
+    scheduleSave();
+  }
+}
+
+/** Fetch the drafts of a workspace from the backend, once. A draft changed in this page meanwhile is kept */
+function fetchDrafts(taskId: string) {
+  let fetching = fetched.get(taskId);
+  if (!fetching) {
+    fetching = api.getDrafts({ taskId }).then(saved => {
+      for (const [convId, draft] of Object.entries(saved)) {
+        const key = keyOf({ taskId, convId });
+        if (!drafts.has(key) && !unsaved.has(key))
+          drafts.set(key, { ...draft, attachments: [] });
+      }
+    }, () => {
+      fetched.delete(taskId); //try again next time
+    });
+    fetched.set(taskId, fetching);
+  }
+  return fetching;
+}
+
+shared.onLeave = flushWhileLeaving;
+shared.onHide = flushDrafts;
+if (!shared.listening) {
+  shared.listening = true;
+  window.addEventListener("pagehide", () => shared.onLeave!());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && shared.onHide!());
+  import.meta.hot?.on("vite:beforeFullReload", () => shared.onLeave!());
+}
+
+/** A conversation moved to another workspace: so does its draft (the backend moved the saved one already) */
+export function moveDraft(convId: string, fromTaskId: string, toTaskId: string) {
+  const from = keyOf({ taskId: fromTaskId, convId });
+  const draft = drafts.get(from);
+  if (!draft)
+    return;
+  const to = { taskId: toTaskId, convId };
+  drafts.delete(from);
+  unsaved.delete(from);
+  drafts.set(keyOf(to), draft);
+  unsaved.set(keyOf(to), to);
+  scheduleSave();
+}
+
+/** The draft in the message box for the conversation (convId "": a new conversation in the workspace). Give
+    `textareaRef` to the message box's textarea, and call `onChange` and `onSelect` from it: the draft records the
+    selection and restores it when you come back to it */
+export function useDraft(taskId: string, convId: string) {
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  /** Set the textarea's selection to the draft's after the next render */
+  const restoreSelection = useRef(true);
+  const restoreTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const key = keyOf({ taskId, convId });
+  const draft = taskId ? drafts.get(key) ?? emptyDraft : emptyDraft;
+
+  //Switched: save what you typed in the previous one right away, and show this one (once it's fetched)
+  useLayoutEffect(() => {
+    flushDrafts();
+    restoreSelection.current = true;
+    if (!taskId)
+      return;
+    let current = true;
+    void fetchDrafts(taskId).then(() => {
+      if (current) {
+        restoreSelection.current = true;
+        rerender();
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, [taskId, convId]);
+
+  useLayoutEffect(() => {
+    const textarea = textareaRef.current;
+    if (!restoreSelection.current || !textarea || textarea.value !== draft.text)
+      return;
+    restoreSelection.current = false;
+    const restore = () => {
+      if (textarea.value === draft.text)
+        textarea.setSelectionRange(draft.selectionStart, draft.selectionEnd, draft.selectionDirection);
+    };
+    restore();
+    /* Again once the event that switched is handled: clicking a list row moves the document's selection into the
+       row afterwards, and Chrome then puts the textarea's selection back at the start */
+    clearTimeout(restoreTimer.current);
+    restoreTimer.current = setTimeout(restore);
+  });
+  useLayoutEffect(() => () => clearTimeout(restoreTimer.current), []);
+
+  /** Record the text and selection as they are in the textarea now */
+  const record = useCallback((text: string) => {
+    if (!taskId)
+      return;
+    const textarea = textareaRef.current;
+    const selection = textarea && textarea.value === text
+      ? { selectionStart: textarea.selectionStart, selectionEnd: textarea.selectionEnd, selectionDirection: textarea.selectionDirection }
+      : { selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" as const };
+    changeDraft({ taskId, convId }, { text, ...selection });
+    rerender();
+  }, [taskId, convId]);
+
+  /** The text was typed in the textarea */
+  const onChange = record;
+
+  /** The selection or cursor moved in the textarea */
+  const onSelect = useCallback(() => {
+    const textarea = textareaRef.current;
+    const current = drafts.get(key) ?? emptyDraft;
+    if (textarea && textarea.value === current.text && (textarea.selectionStart !== current.selectionStart || textarea.selectionEnd !== current.selectionEnd || textarea.selectionDirection !== current.selectionDirection))
+      record(textarea.value);
+  }, [key, record]);
+
+  /** Replace the text, with the cursor at its end */
+  const setText = useCallback((text: string) => {
+    if (!taskId)
+      return;
+    changeDraft({ taskId, convId }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+    restoreSelection.current = true;
+    rerender();
+  }, [taskId, convId]);
+
+  /** Change the attached images. Images that were still being read when you switched go to the draft they were added to */
+  const setAttachments = useCallback((update: (attachments: Attachment[]) => Attachment[]) => {
+    if (!taskId)
+      return;
+    changeDraft({ taskId, convId }, { attachments: update(drafts.get(keyOf({ taskId, convId }))?.attachments ?? []) });
+    rerender();
+  }, [taskId, convId]);
+
+  /** Throw away a draft (this one or another), eg. once it was sent. Saved right away */
+  const clear = useCallback((which: DraftKey) => {
+    const cleared = keyOf(which);
+    drafts.delete(cleared);
+    unsaved.set(cleared, which);
+    flushDrafts();
+    if (cleared === key)
+      restoreSelection.current = true;
+    rerender();
+  }, [key]);
+
+  return { ...draft, textareaRef, onChange, onSelect, setText, setAttachments, clear };
+}

@@ -7,7 +7,8 @@
      token                            the access token, see auth.ts
      tasks/<task id>/                 the big things of one task
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
-       terminals/<conversation id>/   the log of one terminal, see terminals.ts */
+       terminals/<conversation id>/   the log of one terminal, see terminals.ts
+       drafts.json                    the unsent texts in the message box, see drafts.ts */
 
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename } from "node:fs/promises";
@@ -68,6 +69,11 @@ export function getConversationLogPath(taskId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
   return path.join(getTaskDir(taskId), "conversations", `${convId}.html`);
+}
+
+/** The drafts of a task's messages, see drafts.ts */
+export function getDraftsPath(taskId: string) {
+  return path.join(getTaskDir(taskId), "drafts.json");
 }
 
 /** Where the data was kept before Hooivork was renamed from UniCoder */

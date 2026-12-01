@@ -11,6 +11,22 @@ right and the usage meter left of it (Claude's plan limits, see [usage.md](usage
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
+### The waiting count
+
+The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
+something needs you while you work in another tab.
+
+- **What counts.** A conversation that has to be resumed, needs your input (a permission request) or has a question,
+  and an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
+  don't count. The backend reports the number per workspace (`waiting` in `listTasks`), the browser adds them up.
+- **The title** starts with the number, eg. "(3) Hooivork", and is just "Hooivork" when nothing waits. The number
+  goes first so it stays visible when the tab is narrow.
+- **The favicon** gets a red badge with the number in its top right corner ("9+" above 9), drawn on the icon in
+  the browser. With nothing waiting it is the plain icon again.
+- **An installed app** (Hooivork added as an app, in a Chromium-based browser) also shows the number on its dock or
+  taskbar icon. Other browsers don't support that and only show the title and favicon.
+- It updates whenever the workspace list does, so in every open browser tab.
+
 ### Images in the message box
 
 You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`, also used
@@ -28,8 +44,33 @@ The images are listed below the text, each with a small thumbnail and its name: 
 - Only what Claude accepts can be added: PNG, JPEG, GIF and WebP images of at most 5 MB, at most 10 per message.
   Other files are refused with a message below the box (click it to hide it), the rest are still added.
 - A message may be only images, without text: Send is enabled as soon as there is text or an image.
-- The images belong to the message being written, like its text: switching to another conversation keeps them, and
-  sending clears them.
+- The images belong to the message being written, like its text: they stay with the draft of their conversation
+  (see "Drafts" below), and sending clears them.
+
+### Drafts
+
+What you type in the message box is a draft that belongs to the selected conversation, or, with no conversation
+selected, to the workspace (the message that will start a new conversation in it). Each has its own.
+
+- **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
+  the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
+  cursor position it had.
+- **Saved by the backend**, in the workspace's folder (`drafts.json`, see [storage.md](storage.md)), so a draft
+  survives a reload, closing the browser, or a crash. The browser saves it a moment (¾ s) after you stop typing or
+  moving the cursor, right away when you switch or the tab is hidden, and while the page goes away: closing or
+  reloading it, also when Vite reloads it during development (browsers send at most 64 KB at that moment; a larger
+  draft was saved at the previous pause). When Vite hot-replaces the code, the page keeps its
+  drafts. If the backend can't be reached, the browser tries again every few seconds.
+- **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
+  draft, and the new conversation starts without one.
+- **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
+  only the text is back.
+- A conversation that **moves** to another workspace takes its draft along; removing it, or deleting the
+  workspace, deletes its drafts.
+- Drafts are per workspace on the backend, not per browser: a browser fetches a workspace's drafts the first time
+  you select it. Two browser tabs typing in the same draft at once overwrite each other's (the last save wins).
+- **Without a workspace** (none selected yet, or the one remembered in the browser no longer exists) the message
+  box is disabled, with "Select a workspace first" as its placeholder: there's nothing for a message to go to.
 
 The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
 names of the workspaces then appears above the conversations, with a » button that shows the column again.

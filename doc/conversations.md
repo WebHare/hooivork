@@ -388,8 +388,8 @@ Unarchiving removes `archived`, and it is Done or Dismissed again.
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
 Resume statuses), Needs your input, Has a question, Unread, Working (a turn or a command running), Background task, Error (also a
 terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt), Not started, Shell ended.
-Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab's title counts the tasks that need you (Resume, Needs
-your input, Has a question or Unread), eg. "(2) Hooivork".
+Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab shows how many conversations
+and terminals wait for you, see "The waiting count" in [ui.md](ui.md).
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
 see [settings.md](settings.md).

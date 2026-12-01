@@ -1,0 +1,75 @@
+/* Tests for the drafts in the message box, through the API. They run against a temporary data folder */
+
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+
+const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
+process.env.HOOIVORK_HOME = home; //before config.ts is loaded
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const { createAPI } = await import("../src/server/api.ts");
+const { getDraftsPath } = await import("../src/server/config.ts");
+const { updateState, getTask, newConversationId } = await import("../src/server/state.ts");
+
+const api = createAPI({ conversations: { interrupt() {}, isActive: () => false, moveToTask() {} } as never, terminals: {} as never });
+
+/** Add a Claude conversation to the task directly, without starting it */
+async function addConversation(taskId: string) {
+  const id = newConversationId();
+  await updateState(state => {
+    getTask(state, taskId).conversations.push({ id, sessionId: "", name: "Draft test", prompt: "", started: new Date().toISOString(), startFolder: home, cwd: home });
+  });
+  return id;
+}
+
+const draft = (text: string, selectionStart = text.length, selectionEnd = selectionStart) => ({ text, selectionStart, selectionEnd, selectionDirection: "none" as const });
+
+test("drafts are kept per conversation and for a new conversation", async () => {
+  const taskId = await api.addTask({ title: "Drafts", folders: [{ type: "folder", value: home }] });
+  const convId = await addConversation(taskId);
+  assert.deepEqual(await api.getDrafts({ taskId }), {});
+
+  await api.saveDraft({ taskId, convId: "", draft: draft("A new one", 2, 5) });
+  await api.saveDraft({ taskId, convId, draft: { ...draft("For the conversation", 4, 0), selectionDirection: "backward" } });
+  assert.deepEqual(await api.getDrafts({ taskId }), {
+    "": draft("A new one", 2, 5),
+    [convId]: { text: "For the conversation", selectionStart: 4, selectionEnd: 4, selectionDirection: "backward" } //end before start: clamped
+  });
+  assert.ok(existsSync(getDraftsPath(taskId)));
+
+  //An empty text removes it, the file goes when the last one does
+  await api.saveDraft({ taskId, convId: "", draft: draft("") });
+  await api.saveDraft({ taskId, convId, draft: null });
+  assert.deepEqual(await api.getDrafts({ taskId }), {});
+  assert.ok(!existsSync(getDraftsPath(taskId)));
+});
+
+test("saves arriving in quick succession keep the last one", async () => {
+  const taskId = await api.addTask({ title: "Quick", folders: [{ type: "folder", value: home }] });
+  await Promise.all(["a", "ab", "abc"].map(text => api.saveDraft({ taskId, convId: "", draft: draft(text) })));
+  assert.equal((await api.getDrafts({ taskId }))[""].text, "abc");
+});
+
+test("a draft moves and goes with its conversation, and needs an existing one", async () => {
+  const taskId = await api.addTask({ title: "From", folders: [{ type: "folder", value: home }] });
+  const targetTaskId = await api.addTask({ title: "To", folders: [{ type: "folder", value: home }] });
+  const convId = await addConversation(taskId);
+  await api.saveDraft({ taskId, convId, draft: draft("Moving along") });
+
+  await api.moveConversation({ taskId, convId, targetTaskId });
+  assert.deepEqual(await api.getDrafts({ taskId }), {});
+  assert.equal((await api.getDrafts({ taskId: targetTaskId }))[convId].text, "Moving along");
+
+  //A late save for the old place is refused instead of leaving a draft behind
+  await assert.rejects(api.saveDraft({ taskId, convId, draft: draft("Late") }), /No such conversation/);
+
+  await api.removeConversation({ taskId: targetTaskId, convId });
+  assert.deepEqual(await api.getDrafts({ taskId: targetTaskId }), {});
+
+  await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: "../x", draft: draft("x") }), /Invalid conversation id/);
+  await assert.rejects(api.getDrafts({ taskId: "nope" }), /No such workspace/);
+  await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: "", draft: { text: 5 } as never }), /needs a text/);
+});
