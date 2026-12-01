@@ -239,8 +239,9 @@ conversations; the two share that column half and half, and the border between t
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
   place in the workspace list.
 - **Claude** can add items and read the list, with the tools `add_todo` and `list_todos` (see
-  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It may also add
-  something important you have to do yourself on its own, and tells you when it does. It doesn't need permission
+  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It also adds, on its
+  own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder in a config
+  file), and tells you when it does. It doesn't need permission
   for either. For now it can't complete, change or delete items.
 - The items are stored in `tasks.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.
