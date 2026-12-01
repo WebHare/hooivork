@@ -62,6 +62,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: lists, toolbar, layout |
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |
+| `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
@@ -113,6 +114,12 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 | `term.attach` | to backend | Push this terminal's output from an offset in its log |
 | `term.data` | to browser | Output, the new offset, whether a shell is running |
 | `term.open`, `term.input`, `term.resize` | to backend | Start a shell, typed keys, the terminal's size |
+
+**The transport.** The UI makes API calls and opens the WebSocket only through `src/client/transport.ts`. In the
+browser that is `fetch` and a `WebSocket` to the page's own origin, carrying the access token cookie. A host that
+embeds the UI somewhere whose origin isn't the backend's (eg. a VS Code webview, which `auth.ts` would rightly
+refuse) installs its own transport with `setTransport()` before the first call, and relays the requests to the
+backend itself. That way such a host needs no exception in the access control.
 
 What a connection watches is kept per connection in the backend. The UI's socket reconnects by itself, and
 whoever watches something sends that again when it does. The UI never polls.

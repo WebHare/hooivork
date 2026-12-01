@@ -2,13 +2,14 @@
    Subscriptions live in the backend per connection, so whoever watches something sends that again in onConnect */
 
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
+import { getTransport, type TransportSocket } from "./transport.ts";
 
 type MessageListener = (msg: ServerMessage) => void;
 type ConnectionListener = (connected: boolean) => void;
 
 const messageListeners = new Set<MessageListener>();
 const connectionListeners = new Set<ConnectionListener>();
-let ws: WebSocket | null = null;
+let ws: TransportSocket | null = null;
 let connected = false;
 let closed = false;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -22,22 +23,28 @@ function setConnected(value: boolean) {
 }
 
 function connect() {
-  const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  const socket = getTransport().connect({
+    onOpen: () => {
+      if (ws === socket)
+        setConnected(true);
+    },
+    onMessage: data => {
+      if (ws !== socket)
+        return;
+      const msg = JSON.parse(data) as ServerMessage;
+      for (const listener of [...messageListeners])
+        listener(msg);
+    },
+    onClose: () => {
+      if (ws !== socket)
+        return;
+      ws = null;
+      setConnected(false);
+      if (!closed)
+        retryTimer = setTimeout(connect, 1500);
+    }
+  });
   ws = socket;
-  socket.onopen = () => setConnected(true);
-  socket.onmessage = event => {
-    const msg = JSON.parse(String(event.data)) as ServerMessage;
-    for (const listener of [...messageListeners])
-      listener(msg);
-  };
-  socket.onclose = () => {
-    if (ws !== socket)
-      return;
-    ws = null;
-    setConnected(false);
-    if (!closed)
-      retryTimer = setTimeout(connect, 1500);
-  };
 }
 
 export const socket = {
