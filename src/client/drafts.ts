@@ -8,6 +8,8 @@
 
 import { useCallback, useLayoutEffect, useReducer, useRef } from "react";
 import { api, callWhileLeaving } from "./api.ts";
+import { socket } from "./socket.ts";
+import type { ServerMessage } from "../shared/protocol.ts";
 import type { Attachment } from "./components/PromptInput.tsx";
 
 export interface Draft {
@@ -40,7 +42,9 @@ const shared = (import.meta.hot?.data ?? {}) as {
   /** What the listeners for leaving the page call: the latest version of this module */
   onLeave?: () => void;
   onHide?: () => void;
+  onMessage?: (msg: ServerMessage) => void;
   listening?: boolean;
+  rerenders?: Set<() => void>;
 };
 /** The drafts known in this page, by "<task id>/<conversation id>". The latest version: unsaved changes included */
 const drafts = shared.drafts ??= new Map<string, Draft>();
@@ -48,6 +52,8 @@ const drafts = shared.drafts ??= new Map<string, Draft>();
 const fetched = shared.fetched ??= new Map<string, Promise<void>>();
 /** The drafts that changed since they were last sent to the backend */
 const unsaved = shared.unsaved ??= new Map<string, DraftKey>();
+/** The useDraft hooks in the page, to show a draft that Claude wrote */
+const rerenders = shared.rerenders ??= new Set<() => void>();
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Saves are sent one after the other, so an older version never overwrites a newer one */
 let saving: Promise<void> = Promise.resolve();
@@ -126,10 +132,25 @@ function fetchDrafts(taskId: string) {
   return fetching;
 }
 
+/** Claude wrote a draft (see draft_new_conversation in server/tools.ts). Keep what you typed but haven't saved yet,
+    and the images of the draft. A workspace whose drafts weren't fetched gets it when they are */
+function showPushedDraft(msg: ServerMessage) {
+  if (msg.type !== "draft" || !fetched.has(msg.taskId))
+    return;
+  const key = keyOf(msg);
+  if (unsaved.has(key))
+    return;
+  drafts.set(key, { ...msg.draft, attachments: drafts.get(key)?.attachments ?? [] });
+  for (const rerender of rerenders)
+    rerender();
+}
+
 shared.onLeave = flushWhileLeaving;
 shared.onHide = flushDrafts;
+shared.onMessage = showPushedDraft;
 if (!shared.listening) {
   shared.listening = true;
+  socket.subscribe(msg => shared.onMessage!(msg));
   window.addEventListener("pagehide", () => shared.onLeave!());
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && shared.onHide!());
   import.meta.hot?.on("vite:beforeFullReload", () => shared.onLeave!());
@@ -147,6 +168,12 @@ export function moveDraft(convId: string, fromTaskId: string, toTaskId: string) 
   drafts.set(keyOf(to), draft);
   unsaved.set(keyOf(to), to);
   scheduleSave();
+}
+
+/** Whether there is a draft (text or images) for the conversation, as far as this page knows: a workspace's drafts
+    are only known once it was selected */
+export function hasDraft(taskId: string, convId: string) {
+  return drafts.has(keyOf({ taskId, convId }));
 }
 
 /** The draft in the message box for the conversation (convId "": a new conversation in the workspace). Give
@@ -195,6 +222,16 @@ export function useDraft(taskId: string, convId: string) {
     restoreTimer.current = setTimeout(restore);
   });
   useLayoutEffect(() => () => clearTimeout(restoreTimer.current), []);
+
+  //A draft that Claude wrote shows right away, with the cursor at its end if it is this one
+  useLayoutEffect(() => {
+    const pushed = () => {
+      restoreSelection.current = true;
+      rerender();
+    };
+    rerenders.add(pushed);
+    return () => void rerenders.delete(pushed);
+  }, []);
 
   /** Record the text and selection as they are in the textarea now */
   const record = useCallback((text: string) => {

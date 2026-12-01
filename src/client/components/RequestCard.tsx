@@ -1,6 +1,7 @@
 /* A tool call that waits for the user, shown at the bottom of the chat: Claude's questions as a form (radio buttons
    or checkboxes per question, plus "Other" with free text), or a permission request with Allow and Deny, and
-   "Always allow" when Claude Code suggested permission changes so it won't ask again. The answer
+   "Always allow" when Claude Code suggested permission changes so it won't ask again. A request never takes the
+   focus: you may be typing elsewhere, and a Space or Enter meant for that must not answer it. The answer
    goes to the API's answerRequest; the request disappears when the pushed live state no longer has it. */
 
 import { useState } from "react";
@@ -129,9 +130,9 @@ function PermissionCard(props: Props & { request: PermissionRequest }) {
       )}
       {error && <div className="request__error">{error}</div>}
       <div className="request__buttons">
-        <button disabled={busy} autoFocus={request.defaultToNo} className={request.defaultToNo ? "primary" : ""} onClick={() => void send({ allow: false, message: reason })}>Deny</button>
+        <button disabled={busy} className={request.defaultToNo ? "primary" : ""} onClick={() => void send({ allow: false, message: reason })}>Deny</button>
         {request.alwaysAllow.length > 0 && <button disabled={busy} onClick={() => void send({ allow: true, always: true })}>Always allow</button>}
-        <button disabled={busy} autoFocus={!request.defaultToNo} className={request.defaultToNo ? "" : "primary"} onClick={() => void send({ allow: true })}>Allow</button>
+        <button disabled={busy} className={request.defaultToNo ? "" : "primary"} onClick={() => void send({ allow: true })}>Allow</button>
       </div>
     </div>
   );

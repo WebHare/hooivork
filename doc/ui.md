@@ -29,8 +29,7 @@ something needs you while you work in another tab.
 
 ### Images in the message box
 
-You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`, also used
-for the prompt in the New conversation dialog) takes them in two ways:
+You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`) takes them in two ways:
 
 - **Pasting** (Cmd+V) an image, eg. a screenshot copied to the clipboard. Pasting text still pastes the text.
 - **Dropping** image files onto it. While files are dragged over it, the box is outlined.
@@ -49,8 +48,10 @@ The images are listed below the text, each with a small thumbnail and its name: 
 
 ### Drafts
 
-What you type in the message box is a draft that belongs to the selected conversation, or, with no conversation
-selected, to the workspace (the message that will start a new conversation in it). Each has its own.
+What you type in the message box is a draft that belongs to the selected conversation, or to the workspace's
+**(New)** row: the message that will start a new conversation in it (see "Starting a conversation" in
+[conversations.md](conversations.md)). Each has its own. A workspace has at most one (New) row, so one draft for a
+new conversation; the backend stores it under the conversation id `""`.
 
 - **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
   the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
@@ -106,6 +107,11 @@ conversation, see "Moving a conversation" below.
 - **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
   content changes; only you change it. Columns can't be moved.
+- **Filling the width.** A list always fills the width of its column: one column stretches to take the space the
+  others leave (Workspace, Conversation, and Todo in the todo list). The width you give that column is its minimum:
+  when the list is narrower than all columns together, it scrolls sideways instead of shrinking it further. Resizing
+  another column takes its space from, or gives it to, the stretching column. Columns with short numbers or times (Todos in the
+  workspace list, Last in the conversation list) are right-aligned, header included.
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
   Actions that don't apply to the row are greyed out.
@@ -117,7 +123,9 @@ exact local date and time of that message, and when the conversation started. Th
 terminal: when a command ended or the shell exited). A conversation from before Hooivork stored this counts from
 when it started, until its next message.
 
-The workspace's menu: New conversation…, New terminal, Properties…, Delete…
+The (New) row's menu: Discard… (removes the row and the message started in it, after asking if there is one).
+
+The workspace's menu: New conversation, New terminal, Properties…, Delete…
 
 The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
@@ -138,7 +146,10 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
 - **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
-  newest update is on top.
+  newest update is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
+  Working, **Draft** (the workspace has a message started for a new conversation, its (New) row), Background task,
+  Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
+  isn't in the count on the browser tab or the app icon).
 
 The dialog has the title and the folders. A title is required.
 
@@ -233,8 +244,9 @@ conversations; the two share that column half and half, and the border between t
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
   place in the workspace list.
 - **Claude** can add items and read the list, with the tools `add_todo` and `list_todos` (see
-  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It may also add
-  something important you have to do yourself on its own, and tells you when it does. It doesn't need permission
+  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It also adds, on its
+  own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder in a config
+  file), and tells you when it does. It doesn't need permission
   for either. For now it can't complete, change or delete items.
 - The items are stored in `tasks.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.

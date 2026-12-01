@@ -32,7 +32,7 @@ turns, stops Vite and exits.
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `archive_this_conversation` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `draft_new_conversation`, `archive_this_conversation` |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
@@ -66,7 +66,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
-| `components/TaskDialog.tsx`, `NewConversationDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
+| `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
 The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the column

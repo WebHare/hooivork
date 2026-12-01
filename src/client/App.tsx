@@ -8,7 +8,6 @@ import { ChatPane } from "./components/ChatPane.tsx";
 import { ConversationDialog, ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./components/ConversationDialog.tsx";
 import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
-import { NewConversationDialog } from "./components/NewConversationDialog.tsx";
 import { PromptInput, toPromptImages } from "./components/PromptInput.tsx";
 import { describeSendKey, isSendKey, SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
@@ -17,7 +16,7 @@ import { UsageMeter } from "./components/UsageMeter.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { closeNotification, listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
-import { moveDraft, useDraft } from "./drafts.ts";
+import { hasDraft, moveDraft, useDraft } from "./drafts.ts";
 import { useSettings } from "./settings.ts";
 import { socket } from "./socket.ts";
 import { useStoredState } from "./storedstate.ts";
@@ -27,6 +26,12 @@ type ConversationItem = ConversationRow & { taskId: string; workspace: string };
 
 /** The drag type of a conversation that can move to another workspace. Its data: `{ taskId, convId }` as JSON */
 const conversationDragType = "application/x-hooivork-conversation";
+
+/** The key of a workspace's (New) row in the conversation list: the conversation you're writing the first message
+    for. It isn't a conversation yet, its message is the workspace's draft for a new conversation (see drafts.ts) */
+const newRowPrefix = "*new*/";
+const newRowId = (taskId: string) => newRowPrefix + taskId;
+const isNewRow = (c: { id: string }) => c.id.startsWith(newRowPrefix);
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -73,7 +78,7 @@ export function App() {
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
   const [suggestion, setSuggestion] = useState("");
-  const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversation" | "conversationSettings" | "moveConversation" | "settings">("");
+  const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
       the footer below the message box while no conversation was selected */
@@ -84,6 +89,11 @@ export function App() {
     setStoredPermissionMode(permissionMode);
     setStoredModel(model);
   };
+  /** The workspaces with a (New) row you added (New conversation, or typing with no conversation selected). A
+      workspace with a draft for a new conversation has one too */
+  const [newRows, setNewRows] = useState<string[]>([]);
+  /** Give the message box the focus after the next render */
+  const focusPrompt = useRef(false);
   /** Increased to fetch the lists again */
   const [refresh, setRefresh] = useState(0);
 
@@ -95,10 +105,21 @@ export function App() {
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
+  const newRowSelected = convId === newRowId(taskId);
   /** What you typed in the message box, with the images pasted or dropped into it: each conversation has its own,
       and so has the workspace for a new conversation (see drafts.ts) */
   const draft = useDraft(taskId, conversation?.id ?? "");
   const { text: message, attachments } = draft;
+
+  useEffect(() => {
+    if (!focusPrompt.current)
+      return;
+    focusPrompt.current = false;
+    //Also after the event that got here is handled: a closing context menu gives the focus back to its list
+    const focus = () => draft.textareaRef.current?.focus();
+    focus();
+    setTimeout(focus);
+  });
 
   /** Run something that talks to the backend, showing its error if it fails */
   const run = useCallback(async (action: () => Promise<unknown>) => {
@@ -199,8 +220,15 @@ export function App() {
     };
   }, [taskId, conversationsKey, showAll, run]); //`tasks` is in conversationsKey
 
+  /** Leaving the selected (New) row: it goes away, unless it holds a draft */
+  function leaveNewRow() {
+    if (newRowSelected)
+      setNewRows(rows => rows.filter(t => t !== taskId));
+  }
+
   function selectTask(id: string) {
     if (id !== taskId) {
+      leaveNewRow();
       setConversations([]);
       setTaskDetails(null);
       setConvId("");
@@ -210,11 +238,33 @@ export function App() {
 
   /** Select a conversation in the list. With all workspaces listed, that also selects its workspace */
   function selectConversation(id: string) {
-    const conv = conversations.find(c => c.id === id);
-    if (conv && conv.taskId !== taskId)
-      setTaskId(conv.taskId);
+    if (id === convId)
+      return;
+    leaveNewRow();
+    const rowTaskId = id.startsWith(newRowPrefix) ? id.slice(newRowPrefix.length) : conversations.find(c => c.id === id)?.taskId;
+    if (rowTaskId && rowTaskId !== taskId)
+      setTaskId(rowTaskId);
     setConvId(id);
   }
+
+  /** Add a (New) row for the workspace (if it hasn't one yet), select it and put the focus in the message box */
+  function newConversation(id: string) {
+    if (id !== taskId)
+      selectTask(id);
+    setNewRows(rows => rows.includes(id) ? rows : [...rows, id]);
+    setConvId(newRowId(id));
+    focusPrompt.current = true;
+  }
+
+  /** Remove a (New) row, and the message you started in it */
+  const discardNewRow = (row: ConversationItem) => {
+    if (hasDraft(row.taskId, "") && !confirm("Discard the message you started for this new conversation?"))
+      return;
+    draft.clear({ taskId: row.taskId, convId: "" });
+    setNewRows(rows => rows.filter(t => t !== row.taskId));
+    if (convId === row.id)
+      setConvId("");
+  };
 
   //Clicking a desktop notification selects its conversation (see notifications.ts)
   const selectTaskRef = useRef(selectTask);
@@ -275,6 +325,7 @@ export function App() {
     } else {
       const newConvId = await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults });
       draft.clear(sent);
+      setNewRows(rows => rows.filter(t => t !== taskId));
       setConvId(newConvId);
     }
   });
@@ -297,7 +348,7 @@ export function App() {
     { key: "title", name: "Workspace", width: 260, render: t => t.title, sortValue: t => t.title, cellClass: t => t.unread ? "unread" : undefined },
     { key: "status", name: "Status", width: 140, render: t => t.statusLabel, sortValue: t => t.statusLabel, cellClass: t => `status status--${t.status}` },
     {
-      key: "todos", name: "Todos", width: 70, sortValue: t => t.todos - t.todosDone, cellClass: t => t.todos && t.todosDone === t.todos ? "todos--done" : undefined,
+      key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone, cellClass: t => t.todos && t.todosDone === t.todos ? "todos--done" : undefined,
       title: t => t.todos ? `${t.todosDone} of ${t.todos} todo items done` : undefined,
       render: t => t.todos ? `${t.todosDone}/${t.todos}` : ""
     },
@@ -322,7 +373,7 @@ export function App() {
             }
           }}
           menu={t => [
-            { label: "New conversation…", action: () => setDialog("conversation") },
+            { label: "New conversation", action: () => newConversation(t.id) },
             { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
             "separator",
             { label: "Properties…", action: () => setDialog("task") },
@@ -340,8 +391,19 @@ export function App() {
       key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`, title: c => c.statusDetail || undefined,
       render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
     },
-    { key: "last", name: "Last", width: 50, render: c => formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
+    { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
   ], [showAll, now]);
+
+  /** The (New) rows, at the top of the list: the selected workspace's, or with all workspaces listed every one's */
+  const startedAt = useMemo(() => new Date().toISOString(), []);
+  const newRowItems = tasks
+    .filter(t => (showAll || t.id === taskId) && (newRows.includes(t.id) || hasDraft(t.id, "")))
+    .map((t): ConversationItem => ({
+      id: newRowId(t.id), taskId: t.id, workspace: t.title, name: "(New)", type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
+      cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, archived: "",
+      canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false
+    }));
+  const listRows = newRowItems.length ? [...newRowItems, ...shownConversations] : shownConversations;
 
   const conversationsPanel = (
     <div className="pane">
@@ -359,10 +421,16 @@ export function App() {
       </div>}
       <div className="pane__bar hint">{taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}</div>
       <div className="list">
-        <Grid id="conversations" columns={conversationColumns} rows={shownConversations} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
-          onOpen={() => setDialog("conversationSettings")} rowClass={c => c.archived ? "conversation--archived" : undefined}
+        <Grid id="conversations" columns={conversationColumns} rows={listRows} rowKey={c => c.id} selected={convId} onSelect={selectConversation}
+          onOpen={c => {
+            if (isNewRow(c)) {
+              focusPrompt.current = true;
+              setConvId(c.id);
+            } else
+              setDialog("conversationSettings");
+          }} rowClass={c => c.archived ? "conversation--archived" : undefined}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
-          menu={c => [
+          menu={c => isNewRow(c) ? [{ label: "Discard…", action: () => discardNewRow(c) }] : [
             { label: "Open in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
@@ -405,7 +473,7 @@ export function App() {
         : <>
           {conversation
             ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} />
-            : <div className="empty">{taskId ? "Select a conversation, or send a message to start one" : "Select a workspace"}</div>}
+            : <div className="empty">{!taskId ? "Select a workspace" : newRowSelected ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
           {conversation?.archived
             ? <div className="pane__bar pane__bar--bottom archived">
               <span>This conversation is archived, and read-only.</span>
@@ -414,8 +482,17 @@ export function App() {
             : <div className="pane__bar pane__bar--bottom">
               <PromptInput className="message" rows={4} value={message} disabled={!task}
                 placeholder={!task ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`}
-                textareaRef={draft.textareaRef} onChange={draft.onChange} onSelect={draft.onSelect}
-                attachments={attachments} onAttachmentsChange={draft.setAttachments}
+                textareaRef={draft.textareaRef} onChange={text => {
+                  //Typing with no conversation selected starts a new one: it gets a (New) row, which holds the draft
+                  if (!conversation && !newRowSelected && text)
+                    newConversation(taskId);
+                  draft.onChange(text);
+                }} onSelect={draft.onSelect}
+                attachments={attachments} onAttachmentsChange={update => {
+                  if (!conversation && !newRowSelected)
+                    newConversation(taskId);
+                  draft.setAttachments(update);
+                }}
                 onKeyDown={e => {
                   if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
                     e.preventDefault();
@@ -445,7 +522,7 @@ export function App() {
       <header className="toolbar">
         <strong className="toolbar__title">Hooivork</strong>
         <button onClick={() => setDialog("newTask")}>New workspace</button>
-        <button disabled={!task} onClick={() => setDialog("conversation")}>New conversation</button>
+        <button disabled={!task} onClick={() => newConversation(taskId)}>New conversation</button>
         <button disabled={!task} onClick={() => void newTerminal()}>New terminal</button>
         <button disabled={!task} onClick={() => setDialog("task")}>Properties</button>
         <button disabled={!task} onClick={() => void deleteTask(task)}>Delete</button>
@@ -468,11 +545,6 @@ export function App() {
           moveDraft(conversation.id, conversation.taskId, targetTaskId);
           selectTask(targetTaskId);
           setConvId(conversation.id);
-        }} />}
-      {dialog === "conversation" && taskDetails && <NewConversationDialog task={taskDetails} defaults={newConversationDefaults} onClose={() => setDialog("")}
-        onStarted={(newConvId, used) => {
-          setNewConversationDefaults(used);
-          setConvId(newConvId);
         }} />}
     </div>
   );

@@ -274,6 +274,19 @@ test("Claude puts what you ask it to remind you of on the task's todo list, with
   assert.match(todos[0].title, /Jan/);
 });
 
+test("Claude drafts a new conversation in another workspace without starting it, and without asking", { timeout: 2 * turnTimeout }, async () => {
+  const setupApi = createAPI({ conversations: {} as never, terminals: {} as never });
+  const frontendId = await setupApi.addTask({ title: "Frontend redesign", folders: [{ type: "folder", value: home }] });
+  const { api, wait } = await start("Prepare a new conversation in the 'Frontend redesign' workspace that asks to make the header sticky. Don't do the work here.");
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.deepEqual(done.requests, []);
+  const draft = (await api.getDrafts({ taskId: frontendId }))[""];
+  assert.ok(draft, "expected a draft for a new conversation in the Frontend redesign workspace");
+  assert.match(draft.text, /sticky/i);
+  assert.deepEqual(await api.listConversations({ taskId: frontendId }), [], "the conversation isn't started");
+});
+
 test("Claude archives the conversation with archive_this_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
   const statusOf = async (api: Awaited<ReturnType<typeof start>>["api"], taskId: string, convId: string) =>
     (await api.listConversations({ taskId })).find(c => c.id === convId)!;

@@ -217,6 +217,18 @@ test("The todo tools are allowed without asking", async () => {
   assert.deepEqual(live.requests, []);
 });
 
+test("The workspace tools are allowed without asking", async () => {
+  const answers: PermissionResult[] = [];
+  const { runner, convId } = await setup(async function* (turn) {
+    answers.push(await turn.ask("mcp__hooivork__list_workspaces", {}));
+    answers.push(await turn.ask("mcp__hooivork__draft_new_conversation", { prompt: "Fix the tests" }));
+    yield resultMessage();
+  });
+  const live = await until(runner, convId, ended);
+  assert.deepEqual(answers.map(a => a.behavior), ["allow", "allow"]);
+  assert.deepEqual(live.requests, []);
+});
+
 test("A turn that ends while nobody looks makes the conversation unread, until someone looks", async () => {
   const { runner, viewers, api, taskId, convId, status, task } = await setup(async function* () {
     yield init("fake-session-u1", home);
