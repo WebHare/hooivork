@@ -2,11 +2,17 @@
    workspace's folders (in their order, the primary folder first) and opens it in VS Code.
 
    The file is ~/.hooivork/workspaces/<task id>/vscode/<slug of the title>.code-workspace. Enable the plugin in the
-   Settings dialog (Plugins); its VS Code page sets the command that opens a file in VS Code. */
+   Settings dialog (Plugins); its VS Code page sets the command that opens a file in VS Code.
+
+   Before opening, it installs Hooivork's VS Code extension (vscode-extension/, packaged into
+   dist/vscode/hooivork-vscode.vsix by npm run build) into VS Code if this version isn't there yet, unless that is
+   turned off on its settings page. See doc/plugins.md and doc/vscode-extension.md */
 
 import { execFile } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Plugin, PluginSettingField } from "../../server/plugins.ts";
 
@@ -47,6 +53,45 @@ export async function writeWorkspaceFile(dir: string, title: string, folders: st
 
 const defaultCommand = process.platform === "darwin" ? ["open", "-a", "Visual Studio Code"] : ["code"];
 
+/** VS Code's command line tool. On macOS `code` is often not on the PATH, but it is in the app */
+const macCli = "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+const defaultCli = process.platform === "darwin" && existsSync(macCli) ? [macCli] : ["code"];
+
+/** The extension's id in VS Code: <publisher>.<name> of vscode-extension/package.json */
+export const extensionId = "webhare.hooivork-vscode";
+
+/** The package's root: this file is src/plugins/vscode/index.ts in a checkout, dist/plugins/vscode/index.js in the
+    npm package */
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+/** The packaged extension, made by npm run build. Not there in a checkout that wasn't built */
+export const vsixPath = path.join(packageRoot, "dist", "vscode", "hooivork-vscode.vsix");
+/** The extension has Hooivork's version (npm version keeps them the same) */
+const hooivorkVersion = String((JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")) as { version: unknown }).version);
+
+/** The versions of the extension known to be installed, by the CLI that was asked, so it is only checked once */
+const installed = new Map<string, string>();
+
+/** Install the extension from `vsix` with VS Code's CLI, unless `version` of it is installed already. Returns
+    whether it installed it */
+export async function ensureExtension(cli: string[], vsix: string, version: string): Promise<boolean> {
+  const key = cli.join("\0");
+  if (installed.get(key) === version)
+    return false;
+  const run = async (args: string[], timeout: number) => {
+    try {
+      return (await execFileAsync(cli[0], [...cli.slice(1), ...args], { timeout })).stdout;
+    } catch (e) {
+      throw new Error(`'${[...cli, ...args].join(" ")}' failed: ${(e as Error & { stderr?: string }).stderr?.trim() || (e as Error).message}`);
+    }
+  };
+  const list = await run(["--list-extensions", "--show-versions"], 30_000);
+  const current = list.split("\n").some(line => line.trim().toLowerCase() === `${extensionId}@${version}`);
+  if (!current)
+    await run(["--install-extension", vsix, "--force"], 120_000);
+  installed.set(key, version);
+  return !current;
+}
+
 export const title = "VS Code";
 export const description = "Open in VS Code in the context menu of a workspace: opens its folders as a VS Code workspace";
 export const settingFields: PluginSettingField[] = [
@@ -57,11 +102,27 @@ export const settingFields: PluginSettingField[] = [
     placeholder: defaultCommand.map(arg => arg.includes(" ") ? `"${arg}"` : arg).join(" "),
     hint: "The workspace file is added as its last argument. Eg. code, or open -a Cursor for an editor like VS Code. Empty: " +
       (process.platform === "darwin" ? "open -a \"Visual Studio Code\"" : "code")
+  },
+  {
+    key: "installExtension",
+    title: "Install the Hooivork extension in VS Code",
+    type: "checkbox",
+    default: true,
+    hint: "Open in VS Code first installs Hooivork's extension into VS Code (once per Hooivork version). It shows the workspace's conversations, todo list and chat in a view of the window"
+  },
+  {
+    key: "cli",
+    title: "VS Code's command line tool",
+    type: "command",
+    placeholder: defaultCli.map(arg => arg.includes(" ") ? `"${arg}"` : arg).join(" "),
+    hint: "Installs the extension. For another editor like VS Code, its own, eg. cursor. Empty: " + defaultCli.map(arg => arg.includes(" ") ? `"${arg}"` : arg).join(" ")
   }
 ];
 
 export function createPlugin(settings: Record<string, unknown>): Plugin {
   const command = Array.isArray(settings.command) && settings.command.length ? settings.command.map(String) : defaultCommand;
+  const cli = Array.isArray(settings.cli) && settings.cli.length ? settings.cli.map(String) : defaultCli;
+  const installExtension = settings.installExtension !== false;
 
   return {
     name: "vscode",
@@ -73,11 +134,17 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
           if (!folders.length)
             throw new Error(`Workspace '${title}' has no folders that can be found`);
           const file = await writeWorkspaceFile(dataDir, title, folders);
+          //A checkout that wasn't built has no extension to install: open it without
+          let installError = "";
+          if (installExtension && existsSync(vsixPath))
+            await ensureExtension(cli, vsixPath, hooivorkVersion).catch((e: Error) => installError = e.message);
           try {
             await execFileAsync(command[0], [...command.slice(1), file], { timeout: 15_000 });
           } catch (e) {
             throw new Error(`Cannot start VS Code ('${command.join(" ")}'): ${(e as Error & { stderr?: string }).stderr?.trim() || (e as Error).message}`);
           }
+          if (installError)
+            throw new Error(`Opened in VS Code, but couldn't install the Hooivork extension: ${installError}`);
         }
       }
     ]

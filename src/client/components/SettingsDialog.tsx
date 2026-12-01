@@ -174,6 +174,16 @@ function PluginSettings({ name }: { name: string }) {
   return <>
     {plugin.settingFields.map(field => {
       const stored = plugin.settings[field.key];
+      if (field.type === "checkbox")
+        return (
+          <div key={field.key} className="field">
+            <label className="checkbox">
+              <input type="checkbox" checked={typeof stored === "boolean" ? stored : Boolean(field.default)} onChange={e => save(field.key, e.target.checked)} />
+              {field.title}
+            </label>
+            {field.hint && <div className="hint">{field.hint}</div>}
+          </div>
+        );
       const text = field.type === "command"
         ? (Array.isArray(stored) ? formatCommand(stored.map(String)) : "")
         : (typeof stored === "string" ? stored : "");

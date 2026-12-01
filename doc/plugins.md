@@ -70,7 +70,8 @@ A plugin module exports `settingFields`, the fields of its settings page (`Plugi
 |---|---|
 | `key` | The key in the plugin's settings |
 | `title` | The field's label |
-| `type` | `text` (a string) or `command` (an array of strings: a command and its arguments, edited as one line in which an argument with spaces goes in quotes) |
+| `type` | `text` (a string), `command` (an array of strings: a command and its arguments, edited as one line in which an argument with spaces goes in quotes) or `checkbox` (a boolean, with `title` as the checkbox's label) |
+| `default` | `checkbox`: whether it is checked while the setting isn't stored |
 | `placeholder`, `hint` | Shown in and below the field, eg. the default |
 
 The settings arrive in `createPlugin(settings)`. A plugin must handle missing or wrongly typed settings itself
@@ -124,3 +125,19 @@ folders as one VS Code workspace:
 - It then opens the file in VS Code, with the command from its settings page **VS Code** (`command`), the file
   added as the last argument. Default on macOS: `open -a "Visual Studio Code"`, otherwise `code`. Another editor
   that understands `.code-workspace` files (eg. `open -a Cursor`) works too.
+
+Before it opens the file, it makes sure Hooivork's VS Code extension is installed in VS Code (see
+[vscode-extension.md](vscode-extension.md)), so the window shows the workspace's conversations:
+
+- **Install the Hooivork extension in VS Code** (`installExtension`, a checkbox on its settings page, on by
+  default) turns this off.
+- It asks VS Code's command line tool which extensions it has (`--list-extensions --show-versions`) and, if this
+  version of `webhare.hooivork-vscode` isn't among them, installs it from the `.vsix` that comes with Hooivork
+  (`--install-extension <vsix> --force`). An older or newer version is replaced, so it always matches the backend.
+  Once it knows a version is installed it doesn't ask again until the backend restarts.
+- The tool is the setting **VS Code's command line tool** (`cli`). Default on macOS: `code` inside the app
+  (`/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code`) if it's there, otherwise `code`. For
+  another editor, its own tool (eg. `cursor`).
+- The `.vsix` is made by `npm run build` (`dist/vscode/hooivork-vscode.vsix`). A checkout that wasn't built has
+  none: then it opens the window without installing anything.
+- If installing fails, the window is still opened, and the error says the extension couldn't be installed.

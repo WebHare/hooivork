@@ -14,7 +14,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
-const { slugify, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
+const { ensureExtension, extensionId, slugify, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
 
 const api = createAPI({ conversations: {} as never, terminals: {} as never });
 
@@ -101,4 +101,29 @@ test("a workspace action gets the workspace's folders and a folder of its own", 
   await plugins.updatePlugin("vscode", { enabled: false });
   await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /is its plugin enabled/);
   assert.ok(existsSync(file));
+});
+
+test("the VS Code plugin installs its extension only when VS Code doesn't have this version", async () => {
+  //A fake VS Code CLI: lists what's in its "installed" file, and logs every call
+  const dir = mkdtempSync(path.join(home, "fakecode-"));
+  const cli = path.join(dir, "code");
+  writeFileSync(cli, `#!/bin/sh\necho "$@" >> "${dir}/calls"\nif [ "$1" = "--list-extensions" ]; then cat "${dir}/installed" 2>/dev/null; fi\n`, { mode: 0o755 });
+  const calls = () => existsSync(path.join(dir, "calls")) ? readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n") : [];
+
+  writeFileSync(path.join(dir, "installed"), `ms-python.python@1.0.0\n${extensionId}@0.9.0\n`);
+  assert.equal(await ensureExtension([cli], "/x/hooivork.vsix", "1.0.0"), true);
+  assert.deepEqual(calls(), ["--list-extensions --show-versions", "--install-extension /x/hooivork.vsix --force"]);
+
+  //Known to be installed now: not even asked again
+  assert.equal(await ensureExtension([cli], "/x/hooivork.vsix", "1.0.0"), false);
+  assert.equal(calls().length, 2);
+
+  //Another CLI (eg. another editor) that has it already (the case of the id doesn't matter)
+  const other = path.join(dir, "other");
+  writeFileSync(other, readFileSync(cli, "utf8"), { mode: 0o755 });
+  writeFileSync(path.join(dir, "installed"), "WebHare.hooivork-vscode@1.0.0\n");
+  assert.equal(await ensureExtension([other], "/x/hooivork.vsix", "1.0.0"), false);
+  assert.deepEqual(calls().slice(2), ["--list-extensions --show-versions"]);
+
+  await assert.rejects(ensureExtension([path.join(dir, "missing")], "/x/hooivork.vsix", "1.0.0"), /failed/);
 });

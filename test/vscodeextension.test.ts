@@ -2,6 +2,7 @@
    control (auth.ts), and finding the workspace of a window */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -130,4 +131,9 @@ test("matchTasks: the same folders first, else the primary folder", () => {
   assert.deepEqual(matchTasks([a, b, c], ["/p/one", "/p/other"]).map(t => t.id), ["a", "b"]);
   assert.deepEqual(matchTasks([a, b, c], ["/p/three"]).map(t => t.id), ["c"]);
   assert.deepEqual(matchTasks([a, b, c], []).map(t => t.id), []);
+});
+
+test("the extension has Hooivork's version (npm version keeps them the same, see scripts/syncversion.ts)", () => {
+  const read = (file: string) => (JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")) as { version: string }).version;
+  assert.equal(read("../vscode-extension/package.json"), read("../package.json"));
 });

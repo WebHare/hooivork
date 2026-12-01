@@ -151,7 +151,7 @@ GitHub Actions (`.github/workflows/build.yml`) runs `./test.sh` on Linux and mac
 (the `build` job is the one check to require for merging), and publishes to npm when a tag `v<version>` is pushed:
 
 ```sh
-npm version <patch|minor|major>   # updates package.json and package-lock.json, commits and tags v<version>
+npm version <patch|minor|major>   # updates package.json, package-lock.json and the VS Code extension's version, commits and tags v<version>
 git push github main --follow-tags
 ```
 

@@ -74,6 +74,18 @@ looking at the view: it is visible and the window has the focus. **Show** in the
 and selects the conversation. The setting `hooivork.notifications` (on by default) turns them off. They don't
 depend on the browser's notification setting.
 
+## Installing it
+
+It isn't published anywhere: it is only useful next to a Hooivork backend, so it comes with Hooivork. `npm run
+build` packages it with `@vscode/vsce` into `dist/vscode/hooivork-vscode.vsix`, which is in the npm package, and
+the VS Code plugin's **Open in VS Code** installs it into VS Code when VS Code doesn't have this version yet (see
+"The VS Code plugin" in [plugins.md](plugins.md); it can be turned off there). By hand:
+`code --install-extension dist/vscode/hooivork-vscode.vsix`.
+
+The extension always has Hooivork's own version: `npm version` runs `scripts/syncversion.ts`, which writes it into
+`vscode-extension/package.json`, and a test checks they're the same. So a new Hooivork brings a new extension, and
+the next Open in VS Code installs it.
+
 ## Building and trying it
 
 ```sh
@@ -81,7 +93,8 @@ npm run build:vscode
 ```
 
 builds the webview's UI with `vite.vscode.config.ts` into `vscode-extension/media/` (`webview.js`, `webview.css`)
-and bundles the extension with esbuild into `vscode-extension/dist/extension.cjs`. Neither is committed.
+and bundles the extension with esbuild into `vscode-extension/dist/extension.cjs`. Neither is committed. `npm run
+build:vsix` does that and packages the result into `dist/vscode/hooivork-vscode.vsix`.
 
 To try it, open `vscode-extension/` as an extension in development: `code --extensionDevelopmentPath=$PWD/vscode-extension`,
 or F5 with a launch configuration of type `extensionHost`. To keep it away from your real Hooivork, start a second
@@ -91,4 +104,3 @@ backend (see [development.md](development.md)), put its port in that data folder
 The parts that don't need VS Code (finding the backend, relaying past the real `auth.ts`, finding the workspace)
 are tested in `test/vscodeextension.test.ts`.
 
-Packaging it as a `.vsix` (with `@vscode/vsce`) and publishing it are still to do.

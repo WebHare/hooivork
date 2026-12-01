@@ -13,6 +13,7 @@ listed in `doc/README.md`. Keep them up to date in the same change as the code t
 | `npm run dev` | Start the backend with the UI served by a Vite dev server (hot reloading) |
 | `npm run build` | Build the UI into `dist/client` and compile the backend into `dist/server` (for the npm package) |
 | `npm run build:vscode` | Build the VS Code extension into `vscode-extension/` (see `doc/vscode-extension.md`) |
+| `npm run build:vsix` | Also package it into `dist/vscode/hooivork-vscode.vsix` (part of `npm run build`) |
 | `npm start` | Start the backend serving the built UI |
 | `npm run check` | Type-check everything (`tsc --noEmit`, also for `vscode-extension/`) |
 | `npm test` | Run the tests in `test/` (`node --test`) |
