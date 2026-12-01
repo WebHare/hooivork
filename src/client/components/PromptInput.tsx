@@ -1,8 +1,10 @@
 /* The box to type a message for Claude in, with images attached to it: pasted (eg. a screenshot) or dropped onto it.
-   The attachments are listed below the text: clicking one shows the image in a popover, its × removes it */
+   The attachments are listed below the text: clicking one shows the image in a popover, its × removes it. A draft
+   for a new conversation can also have files that Claude attached to it (kept by the backend): listed there too */
 
 import { useId, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type Ref } from "react";
 import { imageMimeTypes, maxImageBytes, maxPromptImages, type PromptImage } from "../../shared/images.ts";
+import type { DraftFile } from "../../shared/protocol.ts";
 
 export interface Attachment {
   id: string;
@@ -30,12 +32,24 @@ function readAsDataURL(file: File) {
   });
 }
 
-export function PromptInput({ value, onChange, attachments, onAttachmentsChange, className, rows, placeholder, required, autoFocus, disabled, onKeyDown, onSelect, textareaRef }: {
+/** A size in a few characters: "512 B", "12 KB", "3.4 MB" */
+function formatSize(bytes: number) {
+  if (bytes < 1024)
+    return `${bytes} B`;
+  if (bytes < 1024 * 1024)
+    return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function PromptInput({ value, onChange, attachments, onAttachmentsChange, files, onRemoveFile, className, rows, placeholder, required, autoFocus, disabled, onKeyDown, onSelect, textareaRef }: {
   value: string;
   onChange: (value: string) => void;
   attachments: Attachment[];
   /** Gets a function, as images are added after they have been read */
   onAttachmentsChange: (update: (attachments: Attachment[]) => Attachment[]) => void;
+  /** The files Claude attached to the draft, which go along with the message */
+  files?: DraftFile[];
+  onRemoveFile?: (file: DraftFile) => void;
   /** Class of the textarea */
   className?: string;
   rows?: number;
@@ -125,7 +139,11 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
     <div className={`prompt${dragging ? " prompt--dragging" : ""}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <textarea ref={textareaRef} className={className} rows={rows} value={value} placeholder={placeholder} required={required && !attachments.length} autoFocus={autoFocus} disabled={disabled}
         onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} onSelect={onSelect} />
-      {attachments.length > 0 && <ul className="prompt__attachments">
+      {(attachments.length > 0 || Boolean(files?.length)) && <ul className="prompt__attachments">
+        {files?.map(file => <li key={`file:${file.name}`} className="prompt__attachment prompt__file" title={`Attached by Claude: ${file.name} (${formatSize(file.size)}). Sending gives the new conversation its path`}>
+          <span className="prompt__name">📎 {file.name} <span className="hint">{formatSize(file.size)}</span></span>
+          {onRemoveFile && <button type="button" className="prompt__remove" title={`Remove ${file.name}`} aria-label={`Remove ${file.name}`} onClick={() => onRemoveFile(file)}>×</button>}
+        </li>)}
         {attachments.map(attachment => <li key={attachment.id} className="prompt__attachment">
           <button type="button" className="prompt__name" title="Show the image" popoverTarget={popoverId} popoverTargetAction="show" onClick={() => setPreviewId(attachment.id)}>
             <img src={attachment.url} alt="" />

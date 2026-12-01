@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { useDraft, writeDraft } from "../drafts.ts";
+import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ChatPane } from "./ChatPane.tsx";
@@ -53,6 +53,8 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
       and so has each draft for a new conversation (see drafts.ts) */
   const draft = useDraft(taskId, conversation?.id ?? draftId);
   const { text: message, attachments } = draft;
+  /** The files Claude attached to the selected draft for a new conversation */
+  const files = !conversation && draftId ? draft.files ?? [] : [];
 
   useEffect(() => {
     if (!focusRequest)
@@ -66,7 +68,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
 
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
-    if ((!message.trim() && !attachments.length) || !taskId)
+    if ((!message.trim() && !attachments.length && !files.length) || !taskId)
       return;
     const images = toPromptImages(attachments);
     const sent = { taskId, convId: conversation?.id ?? draftId };
@@ -74,7 +76,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
       await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
       draft.clear(sent);
     } else {
-      const newConvId = await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults });
+      const newConvId = await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults, ...draftId && { draftId } });
       draft.clear(sent);
       onStarted(newConvId);
     }
@@ -118,6 +120,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
               else
                 draft.onChange(text);
             }} onSelect={draft.onSelect}
+            files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
             attachments={attachments} onAttachmentsChange={update => {
               if (!conversation && !draftId)
                 writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
@@ -141,7 +144,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
             <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
             {!conversation && <span className="hint">for new conversations</span>}
             <UsageMeter />
-            <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length)} onClick={() => void sendMessage()}>Send</button>
+            <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length)} onClick={() => void sendMessage()}>Send</button>
           </div>
         </div>}
     </div>

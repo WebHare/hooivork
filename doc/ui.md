@@ -72,6 +72,11 @@ workspace can have any number of drafts for new conversations; the backend store
   draft, and the new conversation starts without one.
 - **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
   only the text is back.
+- **Files attached by Claude** (to a draft for a new conversation it made with `draft_new_conversation`, see
+  [conversations.md](conversations.md)) are listed below the text like images, as 📎 and their name and size. They
+  are kept by the backend (see [storage.md](storage.md)), so they are back after a reload. Hovering one tells what
+  happens with it; its × removes it from the draft (and deletes its copy). Such a draft stays while its text is
+  empty, and Send is enabled with only files. Discarding the draft asks first, and deletes the files with it.
 - A conversation that **moves** to another workspace takes its draft along; removing it, or deleting the
   workspace, deletes its drafts.
 - Drafts are per workspace on the backend, not per browser: a browser fetches a workspace's drafts the first time

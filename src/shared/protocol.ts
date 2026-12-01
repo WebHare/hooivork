@@ -48,6 +48,15 @@ export interface SavedDraft {
   /** A draft for a new conversation: its number, shown as "Draft #<number>", and when it was made */
   number?: number;
   created?: string;
+  /** The files attached to a draft for a new conversation (by Claude's draft_new_conversation). Only the backend
+      changes these */
+  files?: DraftFile[];
+}
+
+/** A file attached to a draft for a new conversation: its name in the draft's folder, and its size in bytes */
+export interface DraftFile {
+  name: string;
+  size: number;
 }
 
 /** Why a conversation or terminal wants the user's attention. input: a question or permission request (or a program

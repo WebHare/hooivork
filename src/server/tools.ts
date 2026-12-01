@@ -11,7 +11,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
-import { addNewConversationDraft, countNewConversationDrafts } from "./drafts.ts";
+import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes, maxDraftFiles, maxDraftFilesBytes } from "./drafts.ts";
 import { describeWorkFolder, readState } from "./state.ts";
 import { addTodo, listTodos } from "./todos.ts";
 
@@ -37,6 +37,8 @@ Before you end your turn, reread your reply. If it tells the user to do somethin
 Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace.
 
 Hooivork has other workspaces too. list_workspaces lists them all. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
+
+To hand files to that conversation (eg. a mockup, a screenshot or notes that aren't part of the workspace's folders), pass their absolute paths in draft_new_conversation's attachments: Hooivork copies them into the draft, shows them to the user, and gives the new conversation their paths when the draft is sent. Never put files of your own anywhere in Hooivork's data folder (~/.hooivork, or $HOOIVORK_HOME): it belongs to Hooivork. Make files you hand over in the workspace's folders or a temporary folder, and attach them.
 
 When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.`;
 
@@ -104,19 +106,21 @@ export function workspaceTools(taskId: string) {
       },
       { annotations: { readOnlyHint: true }, alwaysLoad: true }),
     draftNewConversation: tool("draft_new_conversation",
-      "Prepare a new conversation in a Hooivork workspace: adds a draft with the prompt to the workspace, shown to the user as a row named 'Draft #<number>' with the status Draft. It does NOT start the conversation or send the prompt: the user reviews it, may change it, and sends it (or discards it). The drafts that are there already are left as they are. The new conversation starts in the workspace's primary folder and doesn't see this conversation, so make the prompt complete on its own.",
+      `Prepare a new conversation in a Hooivork workspace: adds a draft with the prompt to the workspace, shown to the user as a row named 'Draft #<number>' with the status Draft. It does NOT start the conversation or send the prompt: the user reviews it, may change it, and sends it (or discards it). The drafts that are there already are left as they are. The new conversation starts in the workspace's primary folder and doesn't see this conversation, so make the prompt complete on its own. To hand over files, pass their absolute paths in attachments (at most ${maxDraftFiles} regular files, ${maxDraftFileBytes / 1024 / 1024} MB each and ${maxDraftFilesBytes / 1024 / 1024} MB together): Hooivork copies them, and when the draft is sent adds the paths of its copies to the prompt (and sends images along), so don't refer to the originals in the prompt.`,
       {
         workspace_id: z.string().describe("The workspace's id, from list_workspaces. Defaults to this conversation's workspace").optional(),
-        prompt: z.string().describe("The first message of the new conversation")
+        prompt: z.string().describe("The first message of the new conversation"),
+        attachments: z.array(z.string()).describe("Absolute paths of files to hand over to the new conversation, copied into the draft").optional()
       },
-      async ({ workspace_id, prompt }) => {
+      async ({ workspace_id, prompt, attachments }) => {
         try {
           const target = workspace_id?.trim() || taskId;
           const task = (await readState()).tasks.find(t => t.id === target);
           if (!task)
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
-          const { number } = await addNewConversationDraft(task.id, prompt);
-          return { content: [{ type: "text", text: `The prompt is in Draft #${number}, a draft for a new conversation in workspace '${task.title}'. The user decides whether to send it.` }] };
+          const { number, files } = await addNewConversationDraft(task.id, prompt, attachments);
+          const attached = files.length ? ` with ${files.length === 1 ? "1 attached file" : `${files.length} attached files`}` : "";
+          return { content: [{ type: "text", text: `The prompt is in Draft #${number}${attached}, a draft for a new conversation in workspace '${task.title}'. The user decides whether to send it.` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }

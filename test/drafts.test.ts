@@ -1,7 +1,7 @@
 /* Tests for the drafts in the message box, through the API. They run against a temporary data folder */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -11,12 +11,18 @@ process.env.HOOIVORK_HOME = home; //before config.ts is loaded
 after(() => rmSync(home, { recursive: true, force: true }));
 
 const { createAPI } = await import("../src/server/api.ts");
-const { getDraftsPath } = await import("../src/server/config.ts");
+const { getConversationFilesDir, getDraftFilesDir, getDraftsPath } = await import("../src/server/config.ts");
 const { updateState, getTask, newConversationId } = await import("../src/server/state.ts");
 
+/** The turns started through the API, instead of running Claude */
+const startedTurns: Array<{ convId: string; prompt: string; images: Array<{ mimeType: string; data: string }>; additionalDirectories: string[] }> = [];
+
 const api = createAPI({
-  conversations: { interrupt() {}, isActive: () => false, moveToTask() {}, getLive: () => ({ running: false, background: [], requests: [] }), hasRun: () => false } as never,
-  terminals: {} as never
+  conversations: {
+    interrupt() {}, isActive: () => false, moveToTask() {}, getLive: () => ({ running: false, background: [], requests: [] }), hasRun: () => false,
+    startTurn: (options: typeof startedTurns[number]) => void startedTurns.push(options)
+  } as never,
+  terminals: { killTask() {} } as never
 });
 
 /** Add a Claude conversation to the task directly, without starting it */
@@ -159,7 +165,7 @@ test("Claude can list the workspaces and draft new conversations, but never repl
   try {
     //The user's own draft #1 is there already
     await api.saveDraft({ taskId: targetTaskId, convId: newId(1), draft: { ...draft("Mine"), number: 1 } });
-    const result = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Fix the tests" }, undefined);
+    const result = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Fix the tests", attachments: undefined }, undefined);
     assert.equal(result.isError, undefined);
     assert.match(text(result), /Draft #2.*'Target'.*decides whether to send/);
     const drafts = await api.getDrafts({ taskId: targetTaskId });
@@ -171,18 +177,132 @@ test("Claude can list the workspaces and draft new conversations, but never repl
     assert.equal((await api.listTasks()).find(t => t.id === targetTaskId)!.status, "draft");
 
     //Another one: draft #3
-    assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Something else" }, undefined)), /Draft #3/);
+    assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Something else", attachments: undefined }, undefined)), /Draft #3/);
     assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n  drafts for new conversations: 3/);
 
     //Without a workspace: its own. An unknown one or an empty prompt fails
-    await draftNewConversation.handler({ workspace_id: undefined, prompt: "For here" }, undefined);
+    await draftNewConversation.handler({ workspace_id: undefined, prompt: "For here", attachments: undefined }, undefined);
     assert.deepEqual(Object.values(await api.getDrafts({ taskId: ownTaskId })).map(d => [d.text, d.number]), [["For here", 1]]);
-    assert.match(text(await draftNewConversation.handler({ workspace_id: "nope", prompt: "x" }, undefined)), /no workspace with id 'nope'/);
-    assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: " " }, undefined)), /empty/);
+    assert.match(text(await draftNewConversation.handler({ workspace_id: "nope", prompt: "x", attachments: undefined }, undefined)), /no workspace with id 'nope'/);
+    assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: " ", attachments: undefined }, undefined)), /empty/);
   } finally {
     draftEvents.off("set", listener);
   }
 
   assert.ok(allowedTools.has("mcp__hooivork__draft_new_conversation") && allowedTools.has("mcp__hooivork__list_workspaces"));
   assert.match(toolInstructions, /draft_new_conversation/);
+});
+
+/** A 1×1 PNG */
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+/** A folder with files for Claude to attach */
+function makeSources() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hooivork-sources-"));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(path.join(dir, "other"));
+  writeFileSync(path.join(dir, "mockup.html"), "<p>Mockup</p>");
+  writeFileSync(path.join(dir, "mockup.png"), png);
+  writeFileSync(path.join(dir, "other", "mockup.png"), png);
+  return dir;
+}
+
+test("Claude can attach files to a draft: they are checked and copied into the draft", async () => {
+  const { workspaceTools, toolInstructions } = await import("../src/server/tools.ts");
+  const { maxDraftFileBytes } = await import("../src/server/drafts.ts");
+  const sources = makeSources();
+  const taskId = await api.addTask({ title: "Attachments", folders: [{ type: "folder", value: home }] });
+  const { draftNewConversation } = workspaceTools(taskId);
+  const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
+  const draftWith = (attachments: string[]) => draftNewConversation.handler({ workspace_id: undefined, prompt: "Build the viewer", attachments }, undefined);
+
+  const result = await draftWith([path.join(sources, "mockup.html"), path.join(sources, "mockup.png"), path.join(sources, "other", "mockup.png")]);
+  assert.match(text(result), /Draft #1 with 3 attached files/);
+  const [[draftId, stored]] = Object.entries(await api.getDrafts({ taskId }));
+  assert.deepEqual(stored.files, [{ name: "mockup.html", size: 13 }, { name: "mockup.png", size: png.length }, { name: "mockup (2).png", size: png.length }]);
+  const dir = getDraftFilesDir(taskId, draftId);
+  assert.equal(readFileSync(path.join(dir, "mockup.html"), "utf8"), "<p>Mockup</p>");
+  assert.ok(existsSync(path.join(dir, "mockup (2).png")));
+
+  //What a browser saves doesn't change the files; clearing the text keeps a draft that has files
+  await api.saveDraft({ taskId, convId: draftId, draft: { ...draft("Changed"), files: [] } as never });
+  assert.equal((await api.getDrafts({ taskId }))[draftId].files!.length, 3);
+  await api.saveDraft({ taskId, convId: draftId, draft: null });
+  assert.deepEqual((await api.getDrafts({ taskId }))[draftId], { text: "", selectionStart: 0, selectionEnd: 0, selectionDirection: "none", number: 1, created: stored.created, files: stored.files });
+
+  //Removing files: only those it lists. Without text, the last one takes the draft along
+  await assert.rejects(api.removeDraftFile({ taskId, draftId, name: "../drafts.json" }), /no file/);
+  await api.removeDraftFile({ taskId, draftId, name: "mockup (2).png" });
+  assert.ok(!existsSync(path.join(dir, "mockup (2).png")));
+  await api.removeDraftFile({ taskId, draftId, name: "mockup.png" });
+  await api.removeDraftFile({ taskId, draftId, name: "mockup.html" });
+  assert.deepEqual(await api.getDrafts({ taskId }), {});
+  assert.ok(!existsSync(dir));
+
+  //Refused: nothing is copied, no draft is added
+  const refusals: Array<[string[], RegExp]> = [
+    [["mockup.html"], /absolute path/],
+    [[path.join(sources, "missing.txt")], /doesn't exist/],
+    [[path.join(sources, "other")], /only regular files/],
+    [Array(21).fill(path.join(sources, "mockup.png")), /At most 20 files/]
+  ];
+  writeFileSync(path.join(sources, "big.bin"), Buffer.alloc(maxDraftFileBytes + 1));
+  refusals.push([[path.join(sources, "mockup.png"), path.join(sources, "big.bin")], /larger than 10 MB/]);
+  writeFileSync(path.join(sources, "nine.bin"), Buffer.alloc(9 * 1024 * 1024));
+  refusals.push([Array(3).fill(path.join(sources, "nine.bin")), /larger than 25 MB together/]);
+  for (const [attachments, expected] of refusals) {
+    const refused = await draftWith(attachments);
+    assert.equal(refused.isError, true);
+    assert.match(text(refused), expected);
+  }
+  assert.deepEqual(await api.getDrafts({ taskId }), {});
+  assert.ok(!existsSync(path.join(getDraftsPath(taskId), "..", "drafts")) || readdirSync(path.join(getDraftsPath(taskId), "..", "drafts")).length === 0);
+
+  assert.match(toolInstructions, /attachments/);
+  assert.match(toolInstructions, /Never put files of your own anywhere in Hooivork's data folder/);
+});
+
+test("sending a draft hands its files to the new conversation, which keeps them until it is removed", async () => {
+  const { addNewConversationDraft } = await import("../src/server/drafts.ts");
+  const sources = makeSources();
+  const taskId = await api.addTask({ title: "Sending", folders: [{ type: "folder", value: home }] });
+  const targetTaskId = await api.addTask({ title: "Elsewhere", folders: [{ type: "folder", value: home }] });
+  const { id: draftId } = await addNewConversationDraft(taskId, "Build the viewer", [path.join(sources, "mockup.html"), path.join(sources, "mockup.png")]);
+
+  startedTurns.length = 0;
+  const convId = await api.startConversation({ taskId, prompt: "Build the viewer, as in the mockup", draftId });
+  const files = getConversationFilesDir(taskId, convId);
+  assert.deepEqual(await api.getDrafts({ taskId }), {}, "the draft is gone");
+  assert.ok(!existsSync(getDraftFilesDir(taskId, draftId)));
+  assert.deepEqual(readdirSync(files).sort(), ["mockup.html", "mockup.png"]);
+
+  const [turn] = startedTurns;
+  assert.equal(turn.convId, convId);
+  assert.equal(turn.prompt, `Build the viewer, as in the mockup\n\nFiles handed over with this message (copies that Hooivork keeps with this conversation; the images among them are attached too):\n- ${path.join(files, "mockup.html")}\n- ${path.join(files, "mockup.png")}`);
+  assert.deepEqual(turn.images, [{ mimeType: "image/png", data: png.toString("base64") }]);
+  assert.ok(turn.additionalDirectories.includes(files), "Claude may read them");
+
+  //The next turns may read them too
+  await api.sendMessage({ taskId, convId, text: "And now?" });
+  assert.ok(startedTurns[1].additionalDirectories.includes(files));
+
+  //They move along with the conversation, and go when it is removed
+  await api.moveConversation({ taskId, convId, targetTaskId });
+  const moved = getConversationFilesDir(targetTaskId, convId);
+  assert.ok(!existsSync(files) && existsSync(path.join(moved, "mockup.png")));
+  await api.removeConversation({ taskId: targetTaskId, convId });
+  assert.ok(!existsSync(moved));
+
+  //A draft without files starts as before; discarding a draft deletes its files; so does deleting the workspace
+  const { id: plainId } = await addNewConversationDraft(taskId, "Plain");
+  startedTurns.length = 0;
+  await api.startConversation({ taskId, prompt: "Plain", draftId: plainId });
+  assert.equal(startedTurns[0].prompt, "Plain");
+  const { id: discardedId } = await addNewConversationDraft(taskId, "Never mind", [path.join(sources, "mockup.png")]);
+  await api.discardDraft({ taskId, draftId: discardedId });
+  assert.ok(!existsSync(getDraftFilesDir(taskId, discardedId)));
+  assert.deepEqual(await api.getDrafts({ taskId }), {});
+  const { id: keptId } = await addNewConversationDraft(taskId, "Kept", [path.join(sources, "mockup.png")]);
+  await api.deleteTask({ taskId });
+  assert.ok(!existsSync(getDraftFilesDir(taskId, keptId)));
 });

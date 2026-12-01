@@ -13,7 +13,7 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
-import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
+import { getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
@@ -23,7 +23,8 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { countNewConversationDrafts, getDrafts, moveDraft, removeDraft, saveDraft, setConversationDraft, type Draft, type Drafts } from "./drafts.ts";
+import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
+import { existsSync } from "node:fs";
 import type { RequestAnswer } from "./toolrequests.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
@@ -204,9 +205,9 @@ async function describeFolders(folders: WorkFolder[]) {
 
 /** The folders of the task that a conversation running in `cwd` gets as additional directories: all of them (the
     primary one too, if the conversation started elsewhere) except `cwd`. Folders that can't be resolved are left out */
-async function getAdditionalFolders(taskId: string, cwd: string): Promise<string[]> {
+async function getAdditionalFolders(taskId: string, convId: string, cwd: string): Promise<string[]> {
   const task = getTask(await readState(), taskId);
-  const folders: string[] = [];
+  const folders: string[] = withHandedOverFiles(taskId, convId, []);
   for (const folder of task.folders) {
     try {
       const resolved = await resolveWorkFolder(folder);
@@ -223,6 +224,13 @@ async function getAdditionalFolders(taskId: string, cwd: string): Promise<string
 async function getChatFolders(taskId: string, convId: string) {
   const state = await readState();
   return await getConversationFolders(getTask(state, taskId), getConversation(state, taskId, convId));
+}
+
+/** The folders, and the folder with the files handed over with the conversation if it has one (see takeDraftFiles in
+    drafts.ts): Claude may read those without asking, like the workspace's folders */
+function withHandedOverFiles(taskId: string, convId: string, folders: string[]) {
+  const files = getConversationFilesDir(taskId, convId);
+  return existsSync(files) ? [...folders, files] : folders;
 }
 
 export function createAPI(services: Services) {
@@ -520,16 +528,30 @@ export function createAPI(services: Services) {
       return await getFileWebLink(await getChatFolders(taskId, convId), file, num(line), num(endLine));
     },
 
-    /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any */
-    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string }) {
+    /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any.
+        `draftId`: the draft for a new conversation it is started from. That draft is removed, and its files go to the
+        conversation: their paths are added to the prompt, the images among them are sent along too */
+    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
       const images = checkPromptImages(data.images);
-      if (!data.prompt.trim() && !images.length)
+      let prompt = data.prompt;
+      if (!prompt.trim() && !images.length && !data.draftId)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
       checkModel(data.model);
       const convId = newConversationId();
       const startState = await readState();
-      const { primary: startFolder, additional } = await resolveTaskFolders(getTask(startState, data.taskId));
+      const { primary: startFolder, additional: folders } = await resolveTaskFolders(getTask(startState, data.taskId));
+      if (data.draftId) {
+        const files = await takeDraftFiles(data.taskId, data.draftId, convId);
+        if (files.length) {
+          const handedOver = await describeHandedOverFiles(files, images.length);
+          prompt = prompt.trim() ? `${prompt}\n\n${handedOver.text}` : handedOver.text;
+          images.push(...handedOver.images);
+        }
+      }
+      if (!prompt.trim() && !images.length)
+        throw new Error("A conversation needs a prompt");
+      const additional = withHandedOverFiles(data.taskId, convId, folders);
       await updateState(state => {
         const task = getTask(state, data.taskId);
         task.conversations.push({
@@ -538,7 +560,7 @@ export function createAPI(services: Services) {
           //Until Claude has a title for it, without a name of yours
           name: data.name?.trim() || `${task.title} #${task.conversations.length + 1}`,
           ...(data.name?.trim() ? { nameSetByUser: true } : {}),
-          prompt: data.prompt,
+          prompt,
           started: new Date().toISOString(),
           startFolder,
           cwd: startFolder,
@@ -547,7 +569,7 @@ export function createAPI(services: Services) {
         });
         touchTask(task);
       });
-      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt: data.prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
       return convId;
     },
 
@@ -624,7 +646,7 @@ export function createAPI(services: Services) {
       });
       //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
       //task's other folders as they are now
-      const additional = await getAdditionalFolders(taskId, conv.cwd);
+      const additional = await getAdditionalFolders(taskId, convId, conv.cwd);
       conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
     },
 
@@ -723,7 +745,7 @@ export function createAPI(services: Services) {
     async openConversationInTerminal({ taskId, convId }: { taskId: string; convId: string }) {
       const conv = getConversation(await readState(), taskId, convId);
       checkNotArchived(conv); //it would continue the conversation
-      const command = getResumeCommand(conv, await getAdditionalFolders(taskId, conv.cwd));
+      const command = getResumeCommand(conv, await getAdditionalFolders(taskId, convId, conv.cwd));
       if (!command)
         throw new Error("This conversation hasn't started yet");
       await openInTerminal(command);
@@ -742,8 +764,10 @@ export function createAPI(services: Services) {
         task.conversations = task.conversations.filter(c => c.id !== convId);
         touchTask(task);
       });
-      if (!isTerminal(conv))
+      if (!isTerminal(conv)) {
         await removeChatLog(taskId, convId);
+        await rm(getConversationFilesDir(taskId, convId), { recursive: true, force: true });
+      }
       await removeDraft(taskId, convId);
     },
 
@@ -782,6 +806,13 @@ export function createAPI(services: Services) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
           throw e;
       }
+      if (!isTerminal(conv)) { //and the files handed over with it
+        const [filesFrom, filesTo] = [getConversationFilesDir(taskId, convId), getConversationFilesDir(targetTaskId, convId)];
+        if (existsSync(filesFrom)) {
+          await rm(filesTo, { recursive: true, force: true });
+          await rename(filesFrom, filesTo);
+        }
+      }
       await moveDraft(taskId, convId, targetTaskId);
       if (!isTerminal(conv)) //its header names the task
         await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
@@ -795,6 +826,16 @@ export function createAPI(services: Services) {
     /** Save (or with an empty text or null: remove) the draft for a conversation, or with a draft id ("new-<hex>") a draft for a new conversation */
     async saveDraft({ taskId, convId, draft }: { taskId: string; convId: string; draft: Draft | null }) {
       await saveDraft(taskId, convId, draft);
+    },
+
+    /** Throw away a draft for a new conversation, with the files attached to it */
+    async discardDraft({ taskId, draftId }: { taskId: string; draftId: string }) {
+      await discardDraft(taskId, draftId);
+    },
+
+    /** Remove a file attached to a draft for a new conversation */
+    async removeDraftFile({ taskId, draftId, name }: { taskId: string; draftId: string; name: string }) {
+      await removeDraftFile(taskId, draftId, name);
     },
 
     /** Claude's plan usage limits as last fetched (see usage.ts), null if not (yet) known. Every browser gets them

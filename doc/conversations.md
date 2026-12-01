@@ -34,7 +34,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `list_workspaces` lists all workspaces: id, title, folders, number of (unarchived) conversations, and how many
     drafts for new conversations it has. The conversation's own workspace is marked.
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
-    conversation's own) with a `prompt`, see "Conversations drafted by Claude" below.
+    conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
+    drafted by Claude" below.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
@@ -172,6 +173,16 @@ Claude can prepare a new conversation, in its own workspace or another one, with
 - The new conversation starts like one you start yourself: in the workspace's primary folder, with the defaults for
   new conversations. It doesn't see the conversation that drafted it, so Claude is told to make the prompt complete
   on its own.
+- **Files** Claude wants to hand over (a mockup, a screenshot, notes) go in `attachments`: absolute paths of files,
+  which the backend checks and copies into the draft (the limits and where they are kept are in
+  [storage.md](storage.md)). If one is refused, the tool fails and nothing is added. The draft shows them (see
+  "Drafts" in [ui.md](ui.md)), and you can remove them before sending.
+- **Sending** a draft with files moves them to the new conversation, adds a paragraph to the prompt with the paths
+  of their copies ("Files handed over with this message …"), and sends the images among them (PNG, JPEG, GIF or
+  WebP, within the limits of images in a message) along as images. The folder with the files is added to the
+  conversation's additional directories on every turn, so Claude can read them without asking.
+- Hooivork's MCP server instructions tell Claude to hand over files this way, and never to put files of its own
+  anywhere in Hooivork's data folder.
 
 The permission mode and model come from the **defaults for new conversations**:
 

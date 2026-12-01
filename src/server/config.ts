@@ -8,8 +8,10 @@
      token                            the access token, see auth.ts
      workspaces/<task id>/            the big things of one task
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
+       conversations/<conversation id>.files/ the files handed over with it (from its draft), see drafts.ts
        terminals/<conversation id>/   the log of one terminal, see terminals.ts
-       drafts.json                    the unsent texts in the message box, see drafts.ts */
+       drafts.json                    the unsent texts in the message box, see drafts.ts
+       drafts/<draft id>/             the files attached to a draft for a new conversation, see drafts.ts */
 
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename } from "node:fs/promises";
@@ -78,6 +80,20 @@ export function getConversationLogPath(taskId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
   return path.join(getTaskDir(taskId), "conversations", `${convId}.html`);
+}
+
+/** The files handed over with a conversation: those that came with the draft it was started from (see drafts.ts) */
+export function getConversationFilesDir(taskId: string, convId: string) {
+  if (!isValidConversationId(convId))
+    throw new Error(`Invalid conversation id '${convId}'`);
+  return path.join(getTaskDir(taskId), "conversations", `${convId}.files`);
+}
+
+/** The files attached to a draft for a new conversation, see drafts.ts */
+export function getDraftFilesDir(taskId: string, draftId: string) {
+  if (!isValidNewDraftId(draftId))
+    throw new Error(`Invalid draft id '${draftId}'`);
+  return path.join(getTaskDir(taskId), "drafts", draftId);
 }
 
 /** The drafts of a task's messages, see drafts.ts */

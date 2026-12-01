@@ -10,7 +10,7 @@
 import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
 import { api, callWhileLeaving } from "./api.ts";
 import { socket } from "./socket.ts";
-import type { ServerMessage } from "../shared/protocol.ts";
+import type { DraftFile, ServerMessage } from "../shared/protocol.ts";
 import type { Attachment } from "./components/PromptInput.tsx";
 
 export interface Draft {
@@ -22,6 +22,8 @@ export interface Draft {
   /** A draft for a new conversation: its number ("Draft #<number>") and when it was made */
   number?: number;
   created?: string;
+  /** The files Claude attached to a draft for a new conversation, kept by the backend */
+  files?: DraftFile[];
 }
 
 interface DraftKey {
@@ -151,7 +153,7 @@ function changeDraft(which: DraftKey, change: Partial<Draft>) {
   if (isNewDraftId(which.convId) && !newRows.has(key)) //eg. one that was sent or discarded in another browser
     setNewRow({ taskId: which.taskId, id: which.convId, number: freeNumber(which.taskId), created: new Date().toISOString() });
   const draft = { ...drafts.get(key) ?? emptyDraft, ...change };
-  if (!draft.text && !draft.attachments.length)
+  if (!draft.text && !draft.attachments.length && !draft.files?.length)
     drafts.delete(key);
   else
     drafts.set(key, draft);
@@ -283,19 +285,35 @@ export function writeDraft(which: DraftKey, change: Partial<Draft>) {
     rerender();
 }
 
-/** Throw away a draft from outside the message box, eg. when the row of a draft for a new conversation is discarded.
-    Saved right away */
+/** Throw away a draft from outside the message box, eg. when the row of a draft for a new conversation is discarded
+    (with its files). Saved right away */
 export function clearDraft(which: DraftKey) {
   const cleared = keyOf(which);
   drafts.delete(cleared);
   deleteNewRow(cleared);
-  unsaved.set(cleared, which);
-  flushDrafts();
+  if (isNewDraftId(which.convId)) {
+    unsaved.delete(cleared);
+    flushDrafts();
+    saving = saving.then(() => api.discardDraft({ taskId: which.taskId, draftId: which.convId }).catch(() => undefined));
+  } else {
+    unsaved.set(cleared, which);
+    flushDrafts();
+  }
   for (const rerender of rerenders)
     rerender();
 }
 
-/** Whether there is a draft (text or images) for the conversation, as far as this page knows: a workspace's drafts
+/** Remove a file that Claude attached to a draft for a new conversation */
+export async function removeDraftFile(which: DraftKey, name: string) {
+  await api.removeDraftFile({ taskId: which.taskId, draftId: which.convId, name });
+  const draft = drafts.get(keyOf(which));
+  if (draft)
+    changeDraft(which, { files: draft.files?.filter(file => file.name !== name) });
+  for (const rerender of rerenders)
+    rerender();
+}
+
+/** Whether there is a draft (text, images or files) for the conversation, as far as this page knows: a workspace's drafts
     are only known once it was selected */
 export function hasDraft(taskId: string, convId: string) {
   return drafts.has(keyOf({ taskId, convId }));
