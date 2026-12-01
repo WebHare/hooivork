@@ -137,7 +137,7 @@ The todo item's menu: Edit, Mark as done/not done, Delete…
 
 A workspace is a piece of work: a title, the folders it works in (much like a VS Code workspace), and its
 conversations, terminals and todo list. The code calls workspaces *tasks* (`Task`, `taskId`,
-`tasks.yml`); they used to be called that in the UI too.
+`workspaces.yml`); they used to be called that in the UI too.
 
 - **New workspace** in the toolbar opens the workspace dialog to add one. There is no other way to add one: a
   workspace can't exist without a folder.
@@ -176,7 +176,7 @@ determined again each time a turn starts. A secondary folder that can't be resol
 left out; only a primary folder that can't be resolved stops a conversation or terminal from starting.
 
 Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
-a `tasks.yml` gives every task a copy of its workspace's folders, see [storage.md](storage.md).
+such a file gives every task a copy of its workspace's folders, see [storage.md](storage.md).
 
 ### Moving a conversation
 
@@ -194,7 +194,7 @@ work split off.
   todo tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
   the API refuses with "stop it first". Stop it first, or wait until it's done.
 - What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
-  question it has), and its log or the terminal's folder (`tasks/<task id>/...`, see [storage.md](storage.md)). The
+  question it has), and its log or the terminal's folder (`workspaces/<task id>/...`, see [storage.md](storage.md)). The
   log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
   an update ("Last update").
 - It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
@@ -248,5 +248,5 @@ conversations; the two share that column half and half, and the border between t
   own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder in a config
   file), and tells you when it does. It doesn't need permission
   for either. For now it can't complete, change or delete items.
-- The items are stored in `tasks.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
+- The items are stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.

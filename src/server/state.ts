@@ -1,4 +1,4 @@
-/* Hooivork state: ~/.hooivork/tasks.yml holds the workspaces (called tasks in the code) and their conversations. It
+/* Hooivork state: ~/.hooivork/workspaces.yml holds the workspaces (called tasks in the code) and their conversations. It
    stays small: anything big (terminal logs) goes into the task's own folder, and Claude keeps its transcripts itself
    in ~/.claude/projects. */
 
@@ -74,7 +74,7 @@ export interface Todo {
 
 /** A workspace in the UI: a title, the folders it works in, and its conversations and todo list */
 export interface Task {
-  /** A random UUID, also the name of the task's folder in ~/.hooivork/tasks/ */
+  /** A random UUID, also the name of the task's folder in ~/.hooivork/workspaces/ */
   id: string;
   title: string;
   /** When the task was created (ISO date) */
@@ -93,7 +93,7 @@ export interface HooivorkState {
   tasks: Task[];
 }
 
-/** What tasks.yml looked like before tasks had folders of their own */
+/** What workspaces.yml looked like before tasks had folders of their own */
 interface OldState {
   workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
   /** `pr`: the URL of a linked pull request, which tasks no longer have */

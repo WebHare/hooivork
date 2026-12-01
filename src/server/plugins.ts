@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { expandHome, type Config } from "./config.ts";
 
 export interface WorkFolderType {
-  /** Stored in tasks.yml as workFolder.type. Plugins prefix it with their name, eg. "webhare:module" */
+  /** Stored in workspaces.yml as workFolder.type. Plugins prefix it with their name, eg. "webhare:module" */
   type: string;
   /** Label of this type in the task dialog */
   title: string;

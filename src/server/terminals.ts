@@ -1,6 +1,6 @@
 /* Runs the bash shells of terminal conversations.
 
-   A terminal session is a log on disk, not a process: ~/.hooivork/tasks/<task id>/terminals/<conversation id>/ holds
+   A terminal session is a log on disk, not a process: ~/.hooivork/workspaces/<task id>/terminals/<conversation id>/ holds
    - output.log  everything the shell wrote, append-only, including the shell integration escape codes
    - history     the session's bash history
    - meta.json   { running, cwd }

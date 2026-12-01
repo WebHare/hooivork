@@ -3,9 +3,9 @@
    ~/.hooivork/                       (or $HOOIVORK_HOME)
      config.yml                       settings, see Config
      settings.yml                     the settings changed in the UI, see settings.ts
-     tasks.yml                        the tasks and their conversations, see state.ts
+     workspaces.yml                   the tasks and their conversations, see state.ts
      token                            the access token, see auth.ts
-     tasks/<task id>/                 the big things of one task
+     workspaces/<task id>/            the big things of one task
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
        terminals/<conversation id>/   the log of one terminal, see terminals.ts
        drafts.json                    the unsent texts in the message box, see drafts.ts */
@@ -32,9 +32,9 @@ export const homeDir = path.resolve(process.env.HOOIVORK_HOME || path.join(os.ho
 export const paths = {
   config: path.join(homeDir, "config.yml"),
   settings: path.join(homeDir, "settings.yml"),
-  tasksFile: path.join(homeDir, "tasks.yml"),
+  tasksFile: path.join(homeDir, "workspaces.yml"),
   token: path.join(homeDir, "token"),
-  tasksDir: path.join(homeDir, "tasks")
+  tasksDir: path.join(homeDir, "workspaces")
 };
 
 const taskIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -88,10 +88,25 @@ export async function migrateLegacyHomeDir(from: string, to: string) {
   return true;
 }
 
+/** Rename what used to be called after tasks (tasks.yml, its backup and tasks/) to their names after workspaces, in
+    the data folder `home`. Each one only when its new name doesn't exist yet. Returns what was renamed */
+export async function migrateTaskNames(home: string) {
+  const renamed: string[] = [];
+  for (const [from, to] of [["tasks.yml", "workspaces.yml"], ["tasks.yml.pre-merge", "workspaces.yml.pre-merge"], ["tasks", "workspaces"]]) {
+    if (existsSync(path.join(home, from)) && !existsSync(path.join(home, to))) {
+      await rename(path.join(home, from), path.join(home, to));
+      renamed.push(from);
+    }
+  }
+  return renamed;
+}
+
 export async function ensureHomeDir() {
   //Only for the default place: with HOOIVORK_HOME you chose the folder yourself
   if (!process.env.HOOIVORK_HOME && await migrateLegacyHomeDir(legacyHomeDir, homeDir))
     console.log(`Moved ${legacyHomeDir} to ${homeDir} (Hooivork was called UniCoder before)`);
+  for (const from of await migrateTaskNames(homeDir))
+    console.log(`Renamed ${path.join(homeDir, from)} (now named after workspaces)`);
   await mkdir(paths.tasksDir, { recursive: true, mode: 0o700 });
 }
 

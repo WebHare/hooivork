@@ -12,7 +12,7 @@ used for the folders of a workspace (see "Workspaces" in [ui.md](ui.md)). A type
 
 | Member | Purpose |
 |---|---|
-| `type` | Stored in `tasks.yml` as the `type` of a workspace folder. Prefixed with the plugin's name, eg. `webhare:module` |
+| `type` | Stored in `workspaces.yml` as the `type` of a workspace folder. Prefixed with the plugin's name, eg. `webhare:module` |
 | `title` | The label of the type when choosing a folder |
 | `input` | How the dialog asks for the value: `none`, `text` or `select` |
 | `valueTitle` | The label of the value |

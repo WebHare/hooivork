@@ -1,6 +1,6 @@
 /* What you typed in the message box but haven't sent yet: one draft per conversation, and one for the task itself
    (the message box with no conversation selected, which starts a new conversation). Kept in the task's folder
-   (tasks/<task id>/drafts.json) so it survives a crash or a reload of the browser. See "Drafts" in doc/ui.md.
+   (workspaces/<task id>/drafts.json) so it survives a crash or a reload of the browser. See "Drafts" in doc/ui.md.
 
    The browser saves a draft a moment after you stop typing, and right away when you switch to another conversation
    or leave the page. Writes to one task's file run one at a time and replace the file atomically */
