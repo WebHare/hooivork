@@ -34,8 +34,9 @@ export type ServerMessage =
   | TermDataMessage
   | { type: "term.error"; attachId: number; message: string }
   | NotifyMessage
-  /** A draft was written by Claude (its draft_new_conversation tool, convId "": the task's draft for a new
-      conversation). A browser shows it, unless it has changes of its own to that draft that it hasn't saved yet */
+  /** A draft was written by something else than a browser: Claude's draft_new_conversation tool (convId: the id of
+      the new draft, "new-<hex>") or a fork. A browser shows it, unless it has changes of its own to that draft that it
+      hasn't saved yet */
   | { type: "draft"; taskId: string; convId: string; draft: SavedDraft };
 
 /** A draft as the backend stores it: the text, and the selection in it */
@@ -44,6 +45,9 @@ export interface SavedDraft {
   selectionStart: number;
   selectionEnd: number;
   selectionDirection: "forward" | "backward" | "none";
+  /** A draft for a new conversation: its number, shown as "Draft #<number>", and when it was made */
+  number?: number;
+  created?: string;
 }
 
 /** Why a conversation or terminal wants the user's attention. input: a question or permission request (or a program

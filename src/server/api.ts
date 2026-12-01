@@ -23,7 +23,7 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { getDrafts, hasNewConversationDraft, moveDraft, removeDraft, saveDraft, setConversationDraft, type Draft, type Drafts } from "./drafts.ts";
+import { countNewConversationDrafts, getDrafts, moveDraft, removeDraft, saveDraft, setConversationDraft, type Draft, type Drafts } from "./drafts.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
@@ -143,7 +143,7 @@ async function getConversationStatus(taskId: string, conv: Conversation, { conve
 
 /** A task's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
     as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
-/* "draft": the task has a draft for a new conversation. Below what waits for you and what Claude is working on:
+/* "draft": the task has drafts for new conversations. Below what waits for you and what Claude is working on:
    it's yours to finish, but doesn't count as waiting */
 const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unread", "working", "draft", "background", "error", "done", "shell", "new", "ended"];
 const taskStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
@@ -238,7 +238,7 @@ export function createAPI(services: Services) {
         const unread = active.filter(conv => conv.unread).length;
         const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
         const ranks = active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread)));
-        if (await hasNewConversationDraft(task.id))
+        if (await countNewConversationDrafts(task.id))
           ranks.push(taskStatusOrder.indexOf("draft"));
         const best = Math.min(...ranks);
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
@@ -787,12 +787,12 @@ export function createAPI(services: Services) {
         await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
     },
 
-    /** The unsent texts in the task's message box, by conversation id ("": for a new conversation). See drafts.ts */
+    /** The unsent texts in the task's message box, by conversation id, and the drafts for new conversations by their draft id ("new-<hex>"). See drafts.ts */
     async getDrafts({ taskId }: { taskId: string }): Promise<Drafts> {
       return await getDrafts(taskId);
     },
 
-    /** Save (or with an empty text or null: remove) the draft for a conversation, or with convId "" for a new one */
+    /** Save (or with an empty text or null: remove) the draft for a conversation, or with a draft id ("new-<hex>") a draft for a new conversation */
     async saveDraft({ taskId, convId, draft }: { taskId: string; convId: string; draft: Draft | null }) {
       await saveDraft(taskId, convId, draft);
     },

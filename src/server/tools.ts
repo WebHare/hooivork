@@ -1,8 +1,8 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
    - show_image puts an image file in the chat (imagetool.ts)
    - add_todo and list_todos work on the task's todo list, the user's todos and reminders (todos.ts)
-   - list_workspaces lists all workspaces, draft_new_conversation puts a prompt in a workspace's (New) row for the
-     user to send (or not): Claude can't start a conversation itself (drafts.ts)
+   - list_workspaces lists all workspaces, draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
+     for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
    - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
      (ConversationRunner.requestArchive)
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
@@ -11,7 +11,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
-import { hasNewConversationDraft, setNewConversationDraft } from "./drafts.ts";
+import { addNewConversationDraft, countNewConversationDrafts } from "./drafts.ts";
 import { describeWorkFolder, readState } from "./state.ts";
 import { addTodo, listTodos } from "./todos.ts";
 
@@ -19,7 +19,7 @@ export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
-    todo list, put a draft in a (New) row or archive the conversation, which the user sees and can undo right away */
+    todo list, add a draft for a new conversation or archive the conversation, which the user sees and can undo right away */
 export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "draft_new_conversation", "archive_this_conversation"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
@@ -81,7 +81,7 @@ export function todoTools(taskId: string) {
 export function workspaceTools(taskId: string) {
   return {
     listWorkspaces: tool("list_workspaces",
-      "List all workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and whether they already have a draft for a new conversation.",
+      "List all workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and how many drafts for new conversations wait for the user.",
       {},
       async () => {
         try {
@@ -94,7 +94,7 @@ export function workspaceTools(taskId: string) {
               `  id: ${task.id}`,
               `  folders: ${folders || "none"}`,
               `  conversations: ${conversations}`,
-              ...await hasNewConversationDraft(task.id) ? ["  has a draft for a new conversation"] : []
+              ...await countNewConversationDrafts(task.id).then(count => count ? [`  drafts for new conversations: ${count}`] : [])
             ].join("\n");
           }));
           return { content: [{ type: "text", text: lines.length ? lines.join("\n") : "There are no workspaces." }] };
@@ -104,7 +104,7 @@ export function workspaceTools(taskId: string) {
       },
       { annotations: { readOnlyHint: true }, alwaysLoad: true }),
     draftNewConversation: tool("draft_new_conversation",
-      "Prepare a new conversation in a Hooivork workspace: puts the prompt in the workspace's draft for a new conversation, shown to the user as a (New) row with the status Draft. It does NOT start the conversation or send the prompt: the user reviews it, may change it, and sends it (or discards it). Fails if the workspace already has such a draft, which is never replaced. The new conversation starts in the workspace's primary folder and doesn't see this conversation, so make the prompt complete on its own.",
+      "Prepare a new conversation in a Hooivork workspace: adds a draft with the prompt to the workspace, shown to the user as a row named 'Draft #<number>' with the status Draft. It does NOT start the conversation or send the prompt: the user reviews it, may change it, and sends it (or discards it). The drafts that are there already are left as they are. The new conversation starts in the workspace's primary folder and doesn't see this conversation, so make the prompt complete on its own.",
       {
         workspace_id: z.string().describe("The workspace's id, from list_workspaces. Defaults to this conversation's workspace").optional(),
         prompt: z.string().describe("The first message of the new conversation")
@@ -115,8 +115,8 @@ export function workspaceTools(taskId: string) {
           const task = (await readState()).tasks.find(t => t.id === target);
           if (!task)
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
-          await setNewConversationDraft(task.id, prompt);
-          return { content: [{ type: "text", text: `The prompt is in a draft for a new conversation in workspace '${task.title}'. The user decides whether to send it.` }] };
+          const { number } = await addNewConversationDraft(task.id, prompt);
+          return { content: [{ type: "text", text: `The prompt is in Draft #${number}, a draft for a new conversation in workspace '${task.title}'. The user decides whether to send it.` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }

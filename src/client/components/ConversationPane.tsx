@@ -1,11 +1,11 @@
-/* The selected conversation: a terminal, or a chat with the message box below it. Without a selected conversation, the
-   message box starts a new one. It keeps the drafts of the message box (drafts.ts) and the permission mode and model
+/* The selected conversation: a terminal, or a chat with the message box below it. With a draft for a new conversation
+   selected (or nothing), the message box starts a new one. It keeps the drafts of the message box (drafts.ts) and the permission mode and model
    for new conversations */
 
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { useDraft } from "../drafts.ts";
+import { useDraft, writeDraft } from "../drafts.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ChatPane } from "./ChatPane.tsx";
@@ -20,14 +20,15 @@ export interface ConversationPaneProps {
   taskId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
-  /** The selected conversation, if any (a (New) row isn't one) */
+  /** The selected conversation, if any (a draft for a new conversation isn't one) */
   conversation: ConversationItem | undefined;
-  /** The workspace's (New) row is selected */
-  newRowSelected: boolean;
+  /** The id of the selected draft for a new conversation, "" if none is selected */
+  draftId: string;
   /** Increase to put the focus in the message box */
   focusRequest: number;
-  /** You started typing without a selected conversation: add and select the workspace's (New) row */
-  onNewConversation: () => void;
+  /** You started typing without a selected conversation or draft: add a draft for a new conversation and select
+      it. Returns its id */
+  onNewConversation: () => string;
   /** A new conversation was started from the message box */
   onStarted: (convId: string) => void;
   /** The conversation was forked: select the fork (its message box has the message to send again) */
@@ -36,7 +37,7 @@ export interface ConversationPaneProps {
   run: Run;
 }
 
-export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSelected, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, run }: ConversationPaneProps) {
+export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, run }: ConversationPaneProps) {
   const settings = useSettings();
   const [suggestion, setSuggestion] = useState("");
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
@@ -49,8 +50,8 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSel
     setStoredModel(model);
   };
   /** What you typed in the message box, with the images pasted or dropped into it: each conversation has its own,
-      and so has the workspace for a new conversation (see drafts.ts) */
-  const draft = useDraft(taskId, conversation?.id ?? "");
+      and so has each draft for a new conversation (see drafts.ts) */
+  const draft = useDraft(taskId, conversation?.id ?? draftId);
   const { text: message, attachments } = draft;
 
   useEffect(() => {
@@ -68,7 +69,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSel
     if ((!message.trim() && !attachments.length) || !taskId)
       return;
     const images = toPromptImages(attachments);
-    const sent = { taskId, convId: conversation?.id ?? "" };
+    const sent = { taskId, convId: conversation?.id ?? draftId };
     if (conversation) {
       await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
       draft.clear(sent);
@@ -101,7 +102,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSel
       {conversation
         ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion}
           onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))} />
-        : <div className="empty">{!taskId ? "Select a workspace" : newRowSelected ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
+        : <div className="empty">{!taskId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">
           <span>This conversation is archived, and read-only.</span>
@@ -111,15 +112,17 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, newRowSel
           <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
             placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`}
             textareaRef={draft.textareaRef} onChange={text => {
-              //Typing with no conversation selected starts a new one: it gets a (New) row, which holds the draft
-              if (!conversation && !newRowSelected && text)
-                onNewConversation();
-              draft.onChange(text);
+              //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
+              if (!conversation && !draftId && text)
+                writeDraft({ taskId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+              else
+                draft.onChange(text);
             }} onSelect={draft.onSelect}
             attachments={attachments} onAttachmentsChange={update => {
-              if (!conversation && !newRowSelected)
-                onNewConversation();
-              draft.setAttachments(update);
+              if (!conversation && !draftId)
+                writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
+              else
+                draft.setAttachments(update);
             }}
             onKeyDown={e => {
               if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {

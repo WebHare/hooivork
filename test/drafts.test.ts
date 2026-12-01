@@ -1,7 +1,7 @@
 /* Tests for the drafts in the message box, through the API. They run against a temporary data folder */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -28,23 +28,35 @@ async function addConversation(taskId: string) {
   return id;
 }
 
+const newId = (n: number) => `new-${n.toString(16).padStart(12, "0")}`;
 const draft = (text: string, selectionStart = text.length, selectionEnd = selectionStart) => ({ text, selectionStart, selectionEnd, selectionDirection: "none" as const });
 
-test("drafts are kept per conversation and for a new conversation", async () => {
+test("drafts are kept per conversation and for new conversations", async () => {
   const taskId = await api.addTask({ title: "Drafts", folders: [{ type: "folder", value: home }] });
   const convId = await addConversation(taskId);
   assert.deepEqual(await api.getDrafts({ taskId }), {});
 
-  await api.saveDraft({ taskId, convId: "", draft: draft("A new one", 2, 5) });
+  const created = "2026-12-01T10:00:00.000Z";
+  await api.saveDraft({ taskId, convId: newId(1), draft: { ...draft("A new one", 2, 5), number: 1, created } });
   await api.saveDraft({ taskId, convId, draft: { ...draft("For the conversation", 4, 0), selectionDirection: "backward" } });
   assert.deepEqual(await api.getDrafts({ taskId }), {
-    "": draft("A new one", 2, 5),
+    [newId(1)]: { ...draft("A new one", 2, 5), number: 1, created },
     [convId]: { text: "For the conversation", selectionStart: 4, selectionEnd: 4, selectionDirection: "backward" } //end before start: clamped
   });
   assert.ok(existsSync(getDraftsPath(taskId)));
 
+  //A second draft for a new conversation: one that asks for a number that is taken gets the lowest free one
+  await api.saveDraft({ taskId, convId: newId(2), draft: { ...draft("Another"), number: 1 } });
+  const second = (await api.getDrafts({ taskId }))[newId(2)];
+  assert.equal(second.number, 2);
+  assert.ok(second.created);
+  //Its number and creation time stay what they are
+  await api.saveDraft({ taskId, convId: newId(2), draft: { ...draft("Another one"), number: 7, created } });
+  assert.deepEqual((await api.getDrafts({ taskId }))[newId(2)], { ...draft("Another one"), number: 2, created: second.created });
+
   //An empty text removes it, the file goes when the last one does
-  await api.saveDraft({ taskId, convId: "", draft: draft("") });
+  await api.saveDraft({ taskId, convId: newId(1), draft: draft("") });
+  await api.saveDraft({ taskId, convId: newId(2), draft: null });
   await api.saveDraft({ taskId, convId, draft: null });
   assert.deepEqual(await api.getDrafts({ taskId }), {});
   assert.ok(!existsSync(getDraftsPath(taskId)));
@@ -52,8 +64,19 @@ test("drafts are kept per conversation and for a new conversation", async () => 
 
 test("saves arriving in quick succession keep the last one", async () => {
   const taskId = await api.addTask({ title: "Quick", folders: [{ type: "folder", value: home }] });
-  await Promise.all(["a", "ab", "abc"].map(text => api.saveDraft({ taskId, convId: "", draft: draft(text) })));
-  assert.equal((await api.getDrafts({ taskId }))[""].text, "abc");
+  await Promise.all(["a", "ab", "abc"].map(text => api.saveDraft({ taskId, convId: newId(1), draft: draft(text) })));
+  assert.equal((await api.getDrafts({ taskId }))[newId(1)].text, "abc");
+});
+
+test("the single draft for a new conversation of older versions becomes a numbered one", async () => {
+  const taskId = await api.addTask({ title: "Legacy", folders: [{ type: "folder", value: home }] });
+  mkdirSync(path.dirname(getDraftsPath(taskId)), { recursive: true });
+  writeFileSync(getDraftsPath(taskId), JSON.stringify({ "": draft("From before") }));
+  const expected = { [newId(0)]: { ...draft("From before"), number: 1, created: new Date(0).toISOString() } };
+  assert.deepEqual(await api.getDrafts({ taskId }), expected);
+  assert.deepEqual(await api.getDrafts({ taskId }), expected, "the same id every time it is read");
+  await api.saveDraft({ taskId, convId: newId(0), draft: draft("Changed") });
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(getDraftsPath(taskId), "utf8"))), [newId(0)]);
 });
 
 test("a draft moves and goes with its conversation, and needs an existing one", async () => {
@@ -73,11 +96,13 @@ test("a draft moves and goes with its conversation, and needs an existing one", 
   assert.deepEqual(await api.getDrafts({ taskId: targetTaskId }), {});
 
   await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: "../x", draft: draft("x") }), /Invalid conversation id/);
+  await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: "", draft: draft("x") }), /Invalid conversation id/);
+  await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: "new-../x", draft: draft("x") }), /Invalid conversation id/);
   await assert.rejects(api.getDrafts({ taskId: "nope" }), /No such workspace/);
-  await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: "", draft: { text: 5 } as never }), /needs a text/);
+  await assert.rejects(api.saveDraft({ taskId: targetTaskId, convId: newId(1), draft: { text: 5 } as never }), /needs a text/);
 });
 
-test("a draft for a new conversation shows in the task's status, below what waits for you", async () => {
+test("drafts for new conversations show in the task's status, below what waits for you", async () => {
   const { draftEvents } = await import("../src/server/drafts.ts");
   const taskId = await api.addTask({ title: "Draft status", folders: [{ type: "folder", value: home }] });
   const statusOf = async () => (await api.listTasks()).find(t => t.id === taskId)!;
@@ -87,9 +112,12 @@ test("a draft for a new conversation shows in the task's status, below what wait
   const listener = (id: string) => changes.push(id);
   draftEvents.on("changed", listener);
   try {
-    await api.saveDraft({ taskId, convId: "", draft: draft("Half a") });
-    await api.saveDraft({ taskId, convId: "", draft: draft("Half a prompt") }); //still there: no change
+    await api.saveDraft({ taskId, convId: newId(1), draft: draft("Half a") });
+    await api.saveDraft({ taskId, convId: newId(1), draft: draft("Half a prompt") }); //still there: no change
     assert.deepEqual(changes, [taskId]);
+    await api.saveDraft({ taskId, convId: newId(2), draft: draft("Another") });
+    await api.saveDraft({ taskId, convId: newId(2), draft: null });
+    assert.deepEqual(changes, [taskId, taskId, taskId]);
     assert.deepEqual([(await statusOf()).status, (await statusOf()).statusLabel, (await statusOf()).waiting], ["draft", "Draft", 0]);
 
     //A conversation that waits for you comes first
@@ -104,16 +132,16 @@ test("a draft for a new conversation shows in the task's status, below what wait
     assert.equal((await statusOf()).status, "draft"); //above "new"
 
     //A draft for an existing conversation doesn't count
-    await api.saveDraft({ taskId, convId: "", draft: null });
+    await api.saveDraft({ taskId, convId: newId(1), draft: null });
     await api.saveDraft({ taskId, convId, draft: draft("For the conversation") });
-    assert.deepEqual(changes, [taskId, taskId]);
+    assert.deepEqual(changes, [taskId, taskId, taskId, taskId]);
     assert.equal((await statusOf()).status, "new");
   } finally {
     draftEvents.off("changed", listener);
   }
 });
 
-test("Claude can list the workspaces and draft a new conversation, but never replaces a draft", async () => {
+test("Claude can list the workspaces and draft new conversations, but never replaces a draft", async () => {
   const { workspaceTools, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
   const { draftEvents } = await import("../src/server/drafts.ts");
   const ownTaskId = await api.addTask({ title: "Claude's own", folders: [{ type: "folder", value: home }] });
@@ -129,23 +157,26 @@ test("Claude can list the workspaces and draft a new conversation, but never rep
   const listener = (...args: unknown[]) => pushed.push(args);
   draftEvents.on("set", listener);
   try {
+    //The user's own draft #1 is there already
+    await api.saveDraft({ taskId: targetTaskId, convId: newId(1), draft: { ...draft("Mine"), number: 1 } });
     const result = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Fix the tests" }, undefined);
     assert.equal(result.isError, undefined);
-    assert.match(text(result), /'Target'.*decides whether to send/);
-    assert.deepEqual((await api.getDrafts({ taskId: targetTaskId }))[""], { text: "Fix the tests", selectionStart: 13, selectionEnd: 13, selectionDirection: "none" });
-    assert.deepEqual(pushed, [[targetTaskId, "", { text: "Fix the tests", selectionStart: 13, selectionEnd: 13, selectionDirection: "none" }]]);
+    assert.match(text(result), /Draft #2.*'Target'.*decides whether to send/);
+    const drafts = await api.getDrafts({ taskId: targetTaskId });
+    const [addedId, added] = Object.entries(drafts).find(([id]) => id !== newId(1))!;
+    assert.match(addedId, /^new-[0-9a-f]{12}$/);
+    assert.deepEqual(added, { text: "Fix the tests", selectionStart: 13, selectionEnd: 13, selectionDirection: "none", number: 2, created: added.created });
+    assert.deepEqual(pushed, [[targetTaskId, addedId, added]]);
+    assert.equal(drafts[newId(1)].text, "Mine", "what the user typed is never replaced");
     assert.equal((await api.listTasks()).find(t => t.id === targetTaskId)!.status, "draft");
-    assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n  has a draft for a new conversation/);
 
-    //What the user typed is never replaced
-    const refused = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Something else" }, undefined);
-    assert.equal(refused.isError, true);
-    assert.match(text(refused), /already has a draft/);
-    assert.equal((await api.getDrafts({ taskId: targetTaskId }))[""].text, "Fix the tests");
+    //Another one: draft #3
+    assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Something else" }, undefined)), /Draft #3/);
+    assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n  drafts for new conversations: 3/);
 
     //Without a workspace: its own. An unknown one or an empty prompt fails
     await draftNewConversation.handler({ workspace_id: undefined, prompt: "For here" }, undefined);
-    assert.equal((await api.getDrafts({ taskId: ownTaskId }))[""].text, "For here");
+    assert.deepEqual(Object.values(await api.getDrafts({ taskId: ownTaskId })).map(d => [d.text, d.number]), [["For here", 1]]);
     assert.match(text(await draftNewConversation.handler({ workspace_id: "nope", prompt: "x" }, undefined)), /no workspace with id 'nope'/);
     assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: " " }, undefined)), /empty/);
   } finally {

@@ -62,7 +62,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | File | Purpose |
 |---|---|
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
-| `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its (New) rows, fetching them, following the backend's changes, reporting what you look at, the error bar |
+| `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its rows for drafts of new conversations, fetching them, following the backend's changes, reporting what you look at, the error bar |
 | `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
 | `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations) |
 | `components/Layout.tsx` | Resizable panels |

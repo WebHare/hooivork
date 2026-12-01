@@ -1,12 +1,13 @@
 /* The drafts in the message box: what you typed but haven't sent yet, with the selection (or cursor position) in it.
-   Each conversation has its own, and so does each workspace for the message box without a selected conversation.
-   Switching to another conversation keeps the draft of the one you leave and shows the draft of the other.
+   Each conversation has its own. A workspace can also have any number of drafts for new conversations, each a row
+   "Draft #<number>" in the conversation list (see newDraftRows). Switching to another conversation keeps the draft of
+   the one you leave and shows the draft of the other.
 
    The backend keeps the text and selection (server/drafts.ts), so they survive a reload or a crash: a moment after
    you stop typing or moving the cursor, right away when you switch, and while the page goes away (closed, reloaded,
    or reloaded by Vite). Images attached to a draft are only kept while the page is open. See "Drafts" in doc/ui.md */
 
-import { useCallback, useLayoutEffect, useReducer, useRef } from "react";
+import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
 import { api, callWhileLeaving } from "./api.ts";
 import { socket } from "./socket.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
@@ -18,13 +19,28 @@ export interface Draft {
   selectionEnd: number;
   selectionDirection: "forward" | "backward" | "none";
   attachments: Attachment[];
+  /** A draft for a new conversation: its number ("Draft #<number>") and when it was made */
+  number?: number;
+  created?: string;
 }
 
 interface DraftKey {
   taskId: string;
-  /** "" for a new conversation */
+  /** A conversation's id, or the id of a draft for a new conversation ("new-<hex>", see isNewDraftId) */
   convId: string;
 }
+
+/** A draft for a new conversation, as a row in the conversation list */
+export interface NewDraftRow {
+  taskId: string;
+  /** Its id, "new-<hex>" */
+  id: string;
+  number: number;
+  created: string;
+}
+
+/** Whether the id is that of a draft for a new conversation (and not a conversation's) */
+export const isNewDraftId = (id: string) => /^new-[0-9a-f]{12}$/.test(id);
 
 const emptyDraft: Draft = { text: "", selectionStart: 0, selectionEnd: 0, selectionDirection: "none", attachments: [] };
 
@@ -45,6 +61,8 @@ const shared = (import.meta.hot?.data ?? {}) as {
   onMessage?: (msg: ServerMessage) => void;
   listening?: boolean;
   rerenders?: Set<() => void>;
+  newRows?: Map<string, NewDraftRow>;
+  rowListeners?: Set<() => void>;
 };
 /** The drafts known in this page, by "<task id>/<conversation id>". The latest version: unsaved changes included */
 const drafts = shared.drafts ??= new Map<string, Draft>();
@@ -54,6 +72,13 @@ const fetched = shared.fetched ??= new Map<string, Promise<void>>();
 const unsaved = shared.unsaved ??= new Map<string, DraftKey>();
 /** The useDraft hooks in the page, to show a draft that Claude wrote */
 const rerenders = shared.rerenders ??= new Set<() => void>();
+/** The drafts for new conversations, by key: those with a text (or images), and those you just added and are still
+    empty. A row goes when its draft is sent or discarded, or when you leave it while it is empty (forgetEmptyDraft) */
+const newRows = shared.newRows ??= new Map<string, NewDraftRow>();
+/** The useNewDraftRows hooks, to show a row that was added or removed */
+const rowListeners = shared.rowListeners ??= new Set<() => void>();
+/** Changes whenever newRows does (useSyncExternalStore compares it) */
+let rowsVersion = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Saves are sent one after the other, so an older version never overwrites a newer one */
 let saving: Promise<void> = Promise.resolve();
@@ -62,10 +87,30 @@ function keyOf({ taskId, convId }: DraftKey) {
   return `${taskId}/${convId}`;
 }
 
+function rowsChanged() {
+  ++rowsVersion;
+  for (const listener of rowListeners)
+    listener();
+}
+
+function setNewRow(row: NewDraftRow) {
+  newRows.set(keyOf({ taskId: row.taskId, convId: row.id }), row);
+  rowsChanged();
+}
+
+function deleteNewRow(key: string) {
+  if (newRows.delete(key))
+    rowsChanged();
+}
+
 /** The draft as the backend stores it: without the images, and null when there's no text */
 function toSaved(key: string) {
   const draft = drafts.get(key);
-  return draft?.text ? { text: draft.text, selectionStart: draft.selectionStart, selectionEnd: draft.selectionEnd, selectionDirection: draft.selectionDirection } : null;
+  const row = newRows.get(key);
+  return draft?.text ? {
+    text: draft.text, selectionStart: draft.selectionStart, selectionEnd: draft.selectionEnd, selectionDirection: draft.selectionDirection,
+    ...row && { number: row.number, created: row.created }
+  } : null;
 }
 
 function scheduleSave(delayMs = saveDelayMs) {
@@ -103,6 +148,8 @@ function flushWhileLeaving() {
 
 function changeDraft(which: DraftKey, change: Partial<Draft>) {
   const key = keyOf(which);
+  if (isNewDraftId(which.convId) && !newRows.has(key)) //eg. one that was sent or discarded in another browser
+    setNewRow({ taskId: which.taskId, id: which.convId, number: freeNumber(which.taskId), created: new Date().toISOString() });
   const draft = { ...drafts.get(key) ?? emptyDraft, ...change };
   if (!draft.text && !draft.attachments.length)
     drafts.delete(key);
@@ -121,8 +168,11 @@ function fetchDrafts(taskId: string) {
     fetching = api.getDrafts({ taskId }).then(saved => {
       for (const [convId, draft] of Object.entries(saved)) {
         const key = keyOf({ taskId, convId });
-        if (!drafts.has(key) && !unsaved.has(key))
+        if (!drafts.has(key) && !unsaved.has(key)) {
           drafts.set(key, { ...draft, attachments: [] });
+          if (isNewDraftId(convId) && !newRows.has(key))
+            addRowOf(taskId, convId, draft);
+        }
       }
     }, () => {
       fetched.delete(taskId); //try again next time
@@ -130,6 +180,18 @@ function fetchDrafts(taskId: string) {
     fetched.set(taskId, fetching);
   }
   return fetching;
+}
+
+/** The row of a draft for a new conversation that the backend has. An empty row you added here that has the same
+    number gets another one */
+function addRowOf(taskId: string, id: string, draft: { number?: number; created?: string }) {
+  const number = draft.number ?? freeNumber(taskId);
+  for (const [key, row] of newRows)
+    if (row.taskId === taskId && row.number === number && !drafts.has(key)) {
+      newRows.delete(key);
+      setNewRow({ ...row, number: freeNumber(taskId, number) });
+    }
+  setNewRow({ taskId, id, number, created: draft.created ?? new Date().toISOString() });
 }
 
 /** Claude wrote a draft (see draft_new_conversation in server/tools.ts). Keep what you typed but haven't saved yet,
@@ -141,8 +203,51 @@ function showPushedDraft(msg: ServerMessage) {
   if (unsaved.has(key))
     return;
   drafts.set(key, { ...msg.draft, attachments: drafts.get(key)?.attachments ?? [] });
+  if (isNewDraftId(msg.convId) && !newRows.has(key))
+    addRowOf(msg.taskId, msg.convId, msg.draft);
   for (const rerender of rerenders)
     rerender();
+}
+
+/** The lowest number that no draft for a new conversation in the workspace has (besides `taken`) */
+function freeNumber(taskId: string, taken?: number) {
+  const used = new Set([...newRows.values()].filter(row => row.taskId === taskId).map(row => row.number));
+  if (taken)
+    used.add(taken);
+  let number = 1;
+  while (used.has(number))
+    ++number;
+  return number;
+}
+
+/** Add an empty draft for a new conversation to the workspace, with the lowest free number. Returns its id. Until
+    you type in it, it only exists in this page */
+export function addNewDraft(taskId: string) {
+  const id = `new-${[...crypto.getRandomValues(new Uint8Array(6))].map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
+  setNewRow({ taskId, id, number: freeNumber(taskId), created: new Date().toISOString() });
+  return id;
+}
+
+/** You left a draft for a new conversation: if it is empty (no text, no images), its row goes away */
+export function forgetEmptyDraft(taskId: string, id: string) {
+  const key = keyOf({ taskId, convId: id });
+  if (isNewDraftId(id) && !drafts.has(key))
+    deleteNewRow(key);
+}
+
+/** The drafts for new conversations in the workspaces whose drafts were fetched (and those you added here), by
+    number. Rerenders when one is added or removed */
+export function useNewDraftRows(): NewDraftRow[] {
+  useSyncExternalStore(listener => {
+    rowListeners.add(listener);
+    return () => void rowListeners.delete(listener);
+  }, () => rowsVersion);
+  return [...newRows.values()].sort((a, b) => a.number - b.number);
+}
+
+/** Make sure the drafts of the workspace are fetched, eg. to show its rows when all workspaces are listed */
+export function loadDrafts(taskId: string) {
+  void fetchDrafts(taskId);
 }
 
 shared.onLeave = flushWhileLeaving;
@@ -170,10 +275,20 @@ export function moveDraft(convId: string, fromTaskId: string, toTaskId: string) 
   scheduleSave();
 }
 
-/** Throw away a draft from outside the message box, eg. when its (New) row is discarded. Saved right away */
+/** Change a draft from outside its message box, eg. the first text typed while no conversation was selected, which
+    goes into a new draft */
+export function writeDraft(which: DraftKey, change: Partial<Draft>) {
+  changeDraft(which, change);
+  for (const rerender of rerenders)
+    rerender();
+}
+
+/** Throw away a draft from outside the message box, eg. when the row of a draft for a new conversation is discarded.
+    Saved right away */
 export function clearDraft(which: DraftKey) {
   const cleared = keyOf(which);
   drafts.delete(cleared);
+  deleteNewRow(cleared);
   unsaved.set(cleared, which);
   flushDrafts();
   for (const rerender of rerenders)
@@ -186,7 +301,7 @@ export function hasDraft(taskId: string, convId: string) {
   return drafts.has(keyOf({ taskId, convId }));
 }
 
-/** The draft in the message box for the conversation (convId "": a new conversation in the workspace). Give
+/** The draft in the message box for the conversation (or a draft id: a new conversation in the workspace). Give
     `textareaRef` to the message box's textarea, and call `onChange` and `onSelect` from it: the draft records the
     selection and restores it when you come back to it */
 export function useDraft(taskId: string, convId: string) {
@@ -287,6 +402,7 @@ export function useDraft(taskId: string, convId: string) {
   const clear = useCallback((which: DraftKey) => {
     const cleared = keyOf(which);
     drafts.delete(cleared);
+    deleteNewRow(cleared);
     unsaved.set(cleared, which);
     flushDrafts();
     if (cleared === key)

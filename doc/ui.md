@@ -8,8 +8,8 @@ dragged; their sizes are remembered in the browser.
 
 Each workspace keeps its own selected conversation: switching to another workspace and back selects the
 conversation (or terminal) that was selected there before, also after reloading the page (it is remembered in the
-browser). A remembered (New) row is only selected again if it still holds a draft; one without a draft went away
-when you left it. If the remembered conversation no longer exists, none is selected.
+browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
+one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
@@ -53,10 +53,11 @@ The images are listed below the text, each with a small thumbnail and its name: 
 
 ### Drafts
 
-What you type in the message box is a draft that belongs to the selected conversation, or to the workspace's
-**(New)** row: the message that will start a new conversation in it (see "Starting a conversation" in
-[conversations.md](conversations.md)). Each has its own. A workspace has at most one (New) row, so one draft for a
-new conversation; the backend stores it under the conversation id `""`.
+What you type in the message box is a draft that belongs to the selected conversation, or to one of the
+workspace's **drafts for new conversations** (the rows Draft #1, Draft #2, …): the message that will start a new
+conversation in it (see "Starting a conversation" in [conversations.md](conversations.md)). Each has its own. A
+workspace can have any number of drafts for new conversations; the backend stores each under an id of its own,
+`new-` and 12 hex digits, with its number and when it was made.
 
 - **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
   the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
@@ -191,7 +192,8 @@ exact local date and time of that message, and when the conversation started. Th
 terminal: when a command ended or the shell exited). A conversation from before Hooivork stored this counts from
 when it started, until its next message.
 
-The (New) row's menu: Discard… (removes the row and the message started in it, after asking if there is one).
+The menu of a draft for a new conversation: Discard… (removes the row and the message started in it, after asking if
+there is one).
 
 The workspace's menu: New conversation, New terminal, the items the enabled plugins add (eg. Open in VS Code, see
 [plugins.md](plugins.md)), Properties…, Delete…
@@ -216,7 +218,7 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
   newest update is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
-  Working, **Draft** (the workspace has a message started for a new conversation, its (New) row), Background task,
+  Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 

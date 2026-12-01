@@ -14,7 +14,7 @@ extension.
 - A **Hooivork** view container in the activity bar with one view, **Workspace**. Like any view it can be dragged
   to the secondary side bar or the panel.
 - The view shows one workspace: the toolbar (the workspace's title, **New conversation**, **Workspace…** to show
-  another one), the conversation list with the (New) row, the todo list, and the selected conversation (a chat, or
+  another one), the conversation list with its drafts for new conversations, the todo list, and the selected conversation (a chat, or
   a terminal that already exists) with the message box and its footer. These behave as in the browser (see
   [ui.md](ui.md)), with the same code.
 - Left out, because they belong to the browser or to VS Code itself: the workspaces column and everything that

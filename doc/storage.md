@@ -38,9 +38,13 @@ The rule: small things that describe a task go into `workspaces.yml`, anything t
 folder `workspaces/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
 conversation" in [ui.md](ui.md)) moves its entry in `workspaces.yml` and its log or terminal folder along.
 
-`drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and
-under `""` the draft for a new conversation, the text with its selection (`selectionStart`, `selectionEnd`, offsets
-in UTF-16 code units as the browser counts them, and `selectionDirection`). A draft with no text is removed, and so
+`drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and for
+each draft for a new conversation under its draft id (`new-` and 12 hex digits), the text with its selection
+(`selectionStart`, `selectionEnd`, offsets in UTF-16 code units as the browser counts them, and
+`selectionDirection`). A draft for a new conversation also has its `number` (shown as "Draft #<number>"; the
+backend keeps the one it was saved with first, and gives the lowest free one if that is missing or taken) and
+`created`. Older versions had one draft for a new conversation, under `""`: it is read as the draft
+`new-000000000000` with the lowest free number. A draft with no text is removed, and so
 is the file when the last one is. Written by `src/server/drafts.ts` only, one write at a time per task and atomically
 (through `drafts.json.tmp`).
 

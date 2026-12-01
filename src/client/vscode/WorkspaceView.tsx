@@ -9,8 +9,8 @@ import { ConversationList } from "../components/ConversationList.tsx";
 import { ConversationPane } from "../components/ConversationPane.tsx";
 import { Layout } from "../components/Layout.tsx";
 import { TodoPane } from "../components/TodoPane.tsx";
-import { makeNewRow, newRowId, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
-import { clearDraft, hasDraft } from "../drafts.ts";
+import { makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
+import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useNewDraftRows } from "../drafts.ts";
 import { useStoredState } from "../storedstate.ts";
 import { chooseWorkspace, onSelectConversation, setup } from "./host.ts";
 
@@ -32,16 +32,16 @@ function Workspace({ taskId }: { taskId: string }) {
   const { connected, refresh } = useBackendChanges();
   const { error, clearError, run } = useErrorBar();
   const [dialog, setDialog] = useState<"" | "conversationSettings">("");
-  /** The workspace's (New) row: added by New conversation or by typing with no conversation selected. It is also
-      there while the workspace has a draft for a new conversation */
-  const [newRow, setNewRow] = useState(false);
+  /** The drafts for new conversations: added by New conversation or by typing with no conversation selected */
+  const newDraftRows = useNewDraftRows().filter(row => row.taskId === taskId);
   const [focusRequest, setFocusRequest] = useState(0);
 
   const { conversations, taskDetails } = useConversations({ taskId, refreshKey: refresh, run });
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
-  const newRowSelected = convId === newRowId(taskId);
+  /** The selected draft for a new conversation, "" if none */
+  const draftId = isNewDraftId(convId) ? convId : "";
 
   const narrow = useNarrow();
 
@@ -53,23 +53,25 @@ function Workspace({ taskId }: { taskId: string }) {
   function selectConversation(id: string) {
     if (id === convId)
       return;
-    if (newRowSelected)
-      setNewRow(false);
+    if (draftId)
+      forgetEmptyDraft(taskId, draftId); //an empty draft goes away when you leave it
     setConvId(id);
   }
 
   function newConversation() {
-    setNewRow(true);
-    setConvId(newRowId(taskId));
+    if (draftId)
+      forgetEmptyDraft(taskId, draftId);
+    const newDraftId = addNewDraft(taskId);
+    setConvId(newDraftId);
     setFocusRequest(n => n + 1);
+    return newDraftId;
   }
 
-  const discardNewRow = () => {
-    if (hasDraft(taskId, "") && !confirm("Discard the message you started for this new conversation?"))
+  const discardNewRow = (row: ConversationItem) => {
+    if (hasDraft(taskId, row.id) && !confirm(`Discard ${row.name}, the message you started for a new conversation?`))
       return;
-    clearDraft({ taskId, convId: "" });
-    setNewRow(false);
-    if (newRowSelected)
+    clearDraft({ taskId, convId: row.id });
+    if (convId === row.id)
       setConvId("");
   };
 
@@ -90,8 +92,8 @@ function Workspace({ taskId }: { taskId: string }) {
   const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ taskId, convId: c.id }));
 
   const startedAt = useMemo(() => new Date().toISOString(), []);
-  const listRows = (newRow || hasDraft(taskId, "")) && taskDetails
-    ? [makeNewRow({ id: taskId, title: taskDetails.title }, startedAt), ...shownConversations]
+  const listRows = taskDetails
+    ? [...newDraftRows.map(row => makeNewRow({ id: taskId, title: taskDetails.title }, row, startedAt)), ...shownConversations]
     : shownConversations;
 
   const list = (
@@ -107,12 +109,9 @@ function Workspace({ taskId }: { taskId: string }) {
   );
   const todos = <TodoPane key="todos" taskId={taskId} refresh={refresh} run={run} />;
   const pane = (
-    <ConversationPane key="conversation" taskId={taskId} hasWorkspace={Boolean(taskDetails)} conversation={conversation} newRowSelected={newRowSelected}
+    <ConversationPane key="conversation" taskId={taskId} hasWorkspace={Boolean(taskDetails)} conversation={conversation} draftId={draftId}
       focusRequest={focusRequest} onNewConversation={newConversation}
-      onStarted={newConvId => {
-        setNewRow(false);
-        setConvId(newConvId);
-      }}
+      onStarted={setConvId}
       onForked={newConvId => {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
@@ -124,7 +123,7 @@ function Workspace({ taskId }: { taskId: string }) {
     <div className="app">
       <header className="toolbar">
         <strong className="toolbar__title" title={taskDetails?.workFolderPath}>{taskDetails?.title ?? "Hooivork"}</strong>
-        <button disabled={!taskDetails} onClick={newConversation}>New conversation</button>
+        <button disabled={!taskDetails} onClick={() => newConversation()}>New conversation</button>
         <span className="toolbar__spacer" />
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={chooseWorkspace} title="Show another Hooivork workspace in this window">Workspace…</button>

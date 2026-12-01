@@ -52,6 +52,13 @@ export function isValidConversationId(id: unknown): id is string {
   return typeof id === "string" && conversationIdPattern.test(id);
 }
 
+/** The id of a draft for a new conversation: "new-" and 12 hex digits. Never a conversation id (those have no "-") */
+const newDraftIdPattern = /^new-[0-9a-f]{12}$/;
+
+export function isValidNewDraftId(id: unknown): id is string {
+  return typeof id === "string" && newDraftIdPattern.test(id);
+}
+
 /** The folder for the big things of a task */
 export function getTaskDir(taskId: string) {
   if (!isValidTaskId(taskId))

@@ -16,8 +16,8 @@ import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
-import { clearDraft, hasDraft, moveDraft } from "./drafts.ts";
-import { conversationDragType, formatDate, makeNewRow, newRowId, newRowTaskId, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
+import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
+import { conversationDragType, formatDate, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
 import { readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 
@@ -40,11 +40,11 @@ function rememberSelectedConversation(taskId: string, convId: string) {
   storeJSON("selectedConversations", selected);
 }
 
-/** The conversation to select when switching to a workspace: the one selected there before. A (New) row only if it
-    still holds a draft, otherwise it went away when you left it */
+/** The conversation to select when switching to a workspace: the one selected there before. A draft for a new
+    conversation only if it still has a text, otherwise it went away when you left it */
 function rememberedConversation(taskId: string): string {
   const id = readSelectedConversations()[taskId] ?? "";
-  return id === newRowId(taskId) && !hasDraft(taskId, "") ? "" : id;
+  return isNewDraftId(id) && !hasDraft(taskId, id) ? "" : id;
 }
 
 export function App() {
@@ -62,9 +62,8 @@ export function App() {
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversationSettings" | "moveConversation" | "settings">("");
   /** The items the enabled plugins add to a workspace's context menu */
   const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
-  /** The workspaces with a (New) row you added (New conversation, or typing with no conversation selected). A
-      workspace with a draft for a new conversation has one too */
-  const [newRows, setNewRows] = useState<string[]>([]);
+  /** The drafts for new conversations (of the workspaces whose drafts were fetched), see drafts.ts */
+  const newDraftRows = useNewDraftRows();
   /** Increased to put the focus in the message box */
   const [focusRequest, setFocusRequest] = useState(0);
 
@@ -79,7 +78,8 @@ export function App() {
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
-  const newRowSelected = convId === newRowId(taskId);
+  /** The selected draft for a new conversation, "" if none */
+  const draftId = isNewDraftId(convId) ? convId : "";
 
   useReportView(convId);
 
@@ -106,10 +106,17 @@ export function App() {
     };
   }, [refresh, run]);
 
-  /** Leaving the selected (New) row: it goes away, unless it holds a draft */
+  //With all workspaces listed, show the drafts for new conversations of each of them
+  useEffect(() => {
+    if (showAll)
+      for (const t of tasks)
+        loadDrafts(t.id);
+  }, [showAll, tasks]);
+
+  /** Leaving the selected draft for a new conversation: it goes away if it is empty */
   function leaveNewRow() {
-    if (newRowSelected)
-      setNewRows(rows => rows.filter(t => t !== taskId));
+    if (draftId)
+      forgetEmptyDraft(taskId, draftId);
   }
 
   function selectTask(id: string) {
@@ -126,27 +133,30 @@ export function App() {
     if (id === convId)
       return;
     leaveNewRow();
-    const rowTaskId = newRowTaskId(id) ?? conversations.find(c => c.id === id)?.taskId;
+    const rowTaskId = newDraftRows.find(row => row.id === id)?.taskId ?? conversations.find(c => c.id === id)?.taskId;
     if (rowTaskId && rowTaskId !== taskId)
       setTaskId(rowTaskId);
     setConvId(id);
   }
 
-  /** Add a (New) row for the workspace (if it hasn't one yet), select it and put the focus in the message box */
+  /** Add a draft for a new conversation to the workspace, select it and put the focus in the message box. Returns
+      its id */
   function newConversation(id: string) {
     if (id !== taskId)
       selectTask(id);
-    setNewRows(rows => rows.includes(id) ? rows : [...rows, id]);
-    setConvId(newRowId(id));
+    else
+      leaveNewRow();
+    const newDraftId = addNewDraft(id);
+    setConvId(newDraftId);
     setFocusRequest(n => n + 1);
+    return newDraftId;
   }
 
-  /** Remove a (New) row, and the message you started in it */
+  /** Remove a draft for a new conversation, and the message you started in it */
   const discardNewRow = (row: ConversationItem) => {
-    if (hasDraft(row.taskId, "") && !confirm("Discard the message you started for this new conversation?"))
+    if (hasDraft(row.taskId, row.id) && !confirm(`Discard ${row.name}, the message you started for a new conversation?`))
       return;
-    clearDraft({ taskId: row.taskId, convId: "" });
-    setNewRows(rows => rows.filter(t => t !== row.taskId));
+    clearDraft({ taskId: row.taskId, convId: row.id });
     if (convId === row.id)
       setConvId("");
   };
@@ -239,11 +249,13 @@ export function App() {
     </div>
   );
 
-  /** The (New) rows, at the top of the list: the selected workspace's, or with all workspaces listed every one's */
+  /** The drafts for new conversations, at the top of the list: the selected workspace's, or with all workspaces
+      listed every one's */
   const startedAt = useMemo(() => new Date().toISOString(), []);
-  const newRowItems = tasks
-    .filter(t => (showAll || t.id === taskId) && (newRows.includes(t.id) || hasDraft(t.id, "")))
-    .map(t => makeNewRow(t, startedAt));
+  const newRowItems = newDraftRows.flatMap(row => {
+    const t = tasks.find(t => t.id === row.taskId);
+    return t && (showAll || t.id === taskId) ? [makeNewRow(t, row, startedAt)] : [];
+  });
   const listRows = newRowItems.length ? [...newRowItems, ...shownConversations] : shownConversations;
 
   const workspaceSelect = collapsed && <div className="pane__bar pane__header">
@@ -277,12 +289,9 @@ export function App() {
   );
 
   const chatPanel = (
-    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} newRowSelected={newRowSelected} focusRequest={focusRequest}
+    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
       onNewConversation={() => newConversation(taskId)}
-      onStarted={newConvId => {
-        setNewRows(rows => rows.filter(t => t !== taskId));
-        setConvId(newConvId);
-      }}
+      onStarted={setConvId}
       onForked={newConvId => {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
