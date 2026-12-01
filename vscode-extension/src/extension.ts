@@ -1,0 +1,208 @@
+/* The Hooivork extension for VS Code: shows the Hooivork workspace that belongs to this window (its conversations,
+   todo list and chat) in a view, talking to the same backend as the browser. The UI is Hooivork's own
+   (src/client/vscode/, built into media/); this relays its API calls and WebSocket to the backend. See doc/vscode-extension.md */
+
+import { randomBytes } from "node:crypto";
+import * as vscode from "vscode";
+import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
+import { callBackend, connectBackend, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
+import { matchTasks, taskIdFromWorkspaceFile, type TaskFolders } from "./workspace.ts";
+
+const viewType = "hooivork.workspace";
+/** The workspace chosen for this window, in its workspaceState */
+const chosenKey = "hooivork.taskId";
+
+export function activate(context: vscode.ExtensionContext) {
+  const provider = new WorkspaceViewProvider(context);
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(viewType, provider, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("hooivork.chooseWorkspace", () => provider.chooseWorkspace()),
+    vscode.commands.registerCommand("hooivork.reload", () => provider.reload()),
+    vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration("hooivork.home") && provider.reload())
+  );
+}
+
+export function deactivate() { }
+
+function homeDir() {
+  return getHomeDir(vscode.workspace.getConfiguration("hooivork").get<string>("home"));
+}
+
+async function listTaskFolders(backend: BackendAddress): Promise<TaskFolders[]> {
+  const tasks = await call<{ id: string; title: string }[]>(backend, "listTasks", null);
+  return await Promise.all(tasks.map(async t => {
+    const details = await call<{ folders: { path: string }[] }>(backend, "getTask", { taskId: t.id }).catch(() => ({ folders: [] }));
+    return { id: t.id, title: t.title, folders: details.folders.map(f => f.path) };
+  }));
+}
+
+async function call<T>(backend: BackendAddress, method: string, params: unknown): Promise<T> {
+  const response = await callBackend(backend, method, JSON.stringify(params));
+  const body = (response.body ?? {}) as { result?: unknown; error?: string };
+  if (response.status !== 200)
+    throw new Error(body.error ?? `Hooivork's ${method} failed (${response.status})`);
+  return body.result as T;
+}
+
+class WorkspaceViewProvider implements vscode.WebviewViewProvider {
+  private context: vscode.ExtensionContext;
+  private view: vscode.WebviewView | undefined;
+  private backend: BackendAddress | undefined;
+  private taskId = "";
+  private sockets = new Map<number, ReturnType<typeof connectBackend>>();
+
+  constructor(context: vscode.ExtensionContext) {
+    this.context = context;
+  }
+
+  resolveWebviewView(view: vscode.WebviewView) {
+    this.view = view;
+    view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "media")] };
+    view.webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(msg));
+    view.onDidDispose(() => {
+      this.closeSockets();
+      this.view = undefined;
+    });
+    void this.reload();
+  }
+
+  /** Find the backend and the workspace again, and load the UI anew */
+  async reload() {
+    if (!this.view)
+      return;
+    this.closeSockets();
+    const setup: WebviewSetup = { taskId: "", problem: "" };
+    try {
+      this.backend = await findBackend(homeDir());
+      this.taskId = setup.taskId = await this.findTask(this.backend);
+      if (!setup.taskId)
+        setup.problem = "This window isn't one of your Hooivork workspaces. Open it with Open in VS Code in Hooivork, or choose the workspace to show here.";
+    } catch (e) {
+      this.backend = undefined;
+      this.taskId = "";
+      setup.problem = (e as Error).message;
+    }
+    this.view.webview.html = this.getHtml(this.view.webview, setup);
+  }
+
+  /** The workspace for this window: the one chosen for it, the one whose .code-workspace file is open, or the one
+      with the window's folders. "" if none fits or several do */
+  private async findTask(backend: BackendAddress): Promise<string> {
+    const tasks = await listTaskFolders(backend);
+    const exists = (id: string | null | undefined) => Boolean(id && tasks.some(t => t.id === id));
+
+    const chosen = this.context.workspaceState.get<string>(chosenKey);
+    if (exists(chosen))
+      return chosen!;
+    const file = vscode.workspace.workspaceFile;
+    const fromFile = file?.scheme === "file" ? taskIdFromWorkspaceFile(file.fsPath, homeDir()) : null;
+    if (exists(fromFile))
+      return fromFile!;
+    const windowFolders = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === "file").map(f => f.uri.fsPath);
+    const matches = matchTasks(tasks, windowFolders);
+    return matches.length === 1 ? matches[0].id : "";
+  }
+
+  async chooseWorkspace() {
+    try {
+      const backend = this.backend ?? await findBackend(homeDir());
+      const tasks = await listTaskFolders(backend);
+      if (!tasks.length) {
+        void vscode.window.showInformationMessage("Hooivork has no workspaces yet.");
+        return;
+      }
+      const windowFolders = (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.fsPath);
+      const matching = new Set(matchTasks(tasks, windowFolders).map(t => t.id));
+      const picked = await vscode.window.showQuickPick(
+        [...tasks].sort((a, b) => Number(matching.has(b.id)) - Number(matching.has(a.id)))
+          .map(t => ({ label: t.title, description: t.folders.filter(Boolean).join(", "), detail: matching.has(t.id) ? "Has this window's folders" : undefined, id: t.id, picked: t.id === this.taskId })),
+        { title: "Hooivork workspace for this window", placeHolder: "The workspace to show in this window" });
+      if (!picked)
+        return;
+      await this.context.workspaceState.update(chosenKey, picked.id);
+      await this.reload();
+      this.view?.show(true);
+    } catch (e) {
+      void vscode.window.showErrorMessage((e as Error).message);
+    }
+  }
+
+  private post(msg: ExtensionMessage) {
+    void this.view?.webview.postMessage(msg);
+  }
+
+  private async onMessage(msg: WebviewMessage) {
+    switch (msg.type) {
+      case "call": {
+        const response = this.backend
+          ? await callBackend(this.backend, msg.method, msg.body)
+          : { status: 0, body: { error: "Hooivork isn't reachable" } };
+        this.post({ type: "result", id: msg.id, ...response });
+        break;
+      }
+      case "callWhileLeaving":
+        if (this.backend)
+          void callBackend(this.backend, msg.method, msg.body);
+        break;
+      case "socket.connect": {
+        if (!this.backend) {
+          this.post({ type: "socket.closed", socketId: msg.socketId });
+          break;
+        }
+        const socketId = msg.socketId;
+        this.sockets.set(socketId, connectBackend(this.backend, {
+          onOpen: () => this.post({ type: "socket.open", socketId }),
+          onMessage: data => this.post({ type: "socket.message", socketId, data }),
+          onClose: () => {
+            this.sockets.delete(socketId);
+            this.post({ type: "socket.closed", socketId });
+          }
+        }));
+        break;
+      }
+      case "socket.send":
+        this.sockets.get(msg.socketId)?.send(msg.data);
+        break;
+      case "socket.close":
+        this.sockets.get(msg.socketId)?.close();
+        this.sockets.delete(msg.socketId);
+        break;
+      case "chooseWorkspace":
+        void this.chooseWorkspace();
+        break;
+    }
+  }
+
+  private closeSockets() {
+    for (const socket of this.sockets.values())
+      socket.close();
+    this.sockets.clear();
+  }
+
+  private getHtml(webview: vscode.Webview, setup: WebviewSetup) {
+    const media = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "media", name));
+    const nonce = randomBytes(18).toString("base64url");
+    const attr = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    //Images in the chat and the message box are data: and blob: URLs. React and the panels set inline styles
+    const csp = [
+      "default-src 'none'",
+      `script-src 'nonce-${nonce}'`,
+      `style-src ${webview.cspSource} 'unsafe-inline'`,
+      `img-src ${webview.cspSource} data: blob:`,
+      `font-src ${webview.cspSource}`
+    ].join("; ");
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="${media("webview.css")}">
+</head>
+<body>
+<div id="root" data-hooivork="${attr(JSON.stringify(setup))}"></div>
+<script type="module" nonce="${nonce}" src="${media("webview.js")}"></script>
+</body>
+</html>`;
+  }
+}

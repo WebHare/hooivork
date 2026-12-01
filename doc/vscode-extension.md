@@ -1,0 +1,79 @@
+# The VS Code extension
+
+`vscode-extension/` is a VS Code extension that shows one Hooivork workspace inside VS Code: its conversations,
+its todo list and the selected conversation with the message box. It is another front end for the same backend
+as the browser, not a second Hooivork: what you do in one shows up in the other right away, and opening a
+conversation in either marks it read.
+
+It is separate from the VS Code *plugin* (`src/plugins/vscode/`, see [plugins.md](plugins.md)), which adds "Open
+in VS Code" to Hooivork's context menu. They work well together: a window opened by the plugin is recognised by the
+extension.
+
+## What it shows
+
+- A **Hooivork** view container in the activity bar with one view, **Workspace**. Like any view it can be dragged
+  to the secondary side bar or the panel.
+- The view shows one workspace: the toolbar (the workspace's title, **New conversation**, **Workspace…** to show
+  another one), the conversation list with the (New) row, the todo list, and the selected conversation (a chat, or
+  a terminal that already exists) with the message box and its footer. These behave as in the browser (see
+  [ui.md](ui.md)), with the same code.
+- Left out, because they belong to the browser or to VS Code itself: the workspaces column and everything that
+  manages workspaces (new, properties, delete, move a conversation to another one), new terminals (VS Code has its
+  own), the settings dialog, notifications and the waiting count in the tab's title.
+- Narrower than 700 pixels (a side bar) the conversations, the todo list and the conversation are stacked, and the
+  buttons below the conversation list are left out: their actions are in its context menu. Wider (the panel, or a
+  wide side bar) they are side by side, as in the browser.
+- The view keeps running while it is hidden (`retainContextWhenHidden`), so a chat streaming in the background is
+  up to date when you come back.
+
+## Which workspace
+
+The view looks for the workspace of the window, in this order:
+
+1. The workspace chosen for this window with **Workspace…** (or the command **Hooivork: Choose Workspace…**),
+   kept in the window's VS Code workspace state, as long as it still exists.
+2. The workspace whose `.code-workspace` file is open: the plugin writes them in
+   `<data folder>/workspaces/<task id>/vscode/`, so a window opened with "Open in VS Code" is recognised.
+3. The workspace whose folders are exactly the window's folders; else the one whose primary folder is one of the
+   window's. Only when exactly one fits.
+
+Otherwise it says so and offers **Choose a workspace…**: a list of all workspaces, those that fit the window's
+folders first. **Hooivork: Reload** (also the ↻ in the view's title bar) finds the backend and the workspace again.
+
+## How it reaches the backend
+
+The webview's page has an origin of its own (`vscode-webview://…`), which the backend's access control rightly
+refuses (see "Access control" in [architecture.md](architecture.md)). So the webview doesn't talk to the backend
+itself: its transport (`src/client/vscode/host.ts`, see "The transport" in architecture.md) sends every API call
+and WebSocket message to the extension with `postMessage`, and the extension, running in Node, relays them
+(`vscode-extension/src/backend.ts`). The messages are defined in `src/shared/webview.ts`.
+
+- The extension finds the backend through Hooivork's data folder: the setting `hooivork.home`, else
+  `$HOOIVORK_HOME`, else `~/.hooivork`. It takes the port from `config.yml` (default 7775) and sends the access
+  token from `token` as the cookie the browser would have. A backend started with `--port` on another port than
+  `config.yml` says can't be found this way.
+- Its requests go to the backend's own address without an `Origin`, so they pass the same checks as the browser's,
+  with no exception in `auth.ts`.
+- The extension declares `extensionKind: ["ui"]`: it always runs on the machine with VS Code's window, where
+  Hooivork runs, also when the window is connected to a remote machine (SSH, a container, WSL).
+- When the backend can't be reached the view says so; after starting Hooivork, use **Hooivork: Reload**. When the
+  backend restarts, the view reconnects by itself.
+
+## Building and trying it
+
+```sh
+npm run build:vscode
+```
+
+builds the webview's UI with `vite.vscode.config.ts` into `vscode-extension/media/` (`webview.js`, `webview.css`)
+and bundles the extension with esbuild into `vscode-extension/dist/extension.cjs`. Neither is committed.
+
+To try it, open `vscode-extension/` as an extension in development: `code --extensionDevelopmentPath=$PWD/vscode-extension`,
+or F5 with a launch configuration of type `extensionHost`. To keep it away from your real Hooivork, start a second
+backend (see [development.md](development.md)), put its port in that data folder's `config.yml`, and set
+`hooivork.home` to that folder.
+
+The parts that don't need VS Code (finding the backend, relaying past the real `auth.ts`, finding the workspace)
+are tested in `test/vscodeextension.test.ts`.
+
+Packaging it as a `.vsix` (with `@vscode/vsce`) and publishing it are still to do.

@@ -35,6 +35,9 @@ Vite dev process for this project") unless it gets that flag.
 Hot-reloading the terminal's or the chat's own code creates that pane again: a terminal replays its log, a chat
 fetches its items. Editing `src/client/socket.ts` reconnects the WebSocket.
 
+The VS Code extension isn't part of this: build it with `npm run build:vscode` and reload its window, see
+[vscode-extension.md](vscode-extension.md).
+
 ## Checks
 
 ```sh

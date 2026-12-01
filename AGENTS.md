@@ -12,8 +12,9 @@ listed in `doc/README.md`. Keep them up to date in the same change as the code t
 |---|---|
 | `npm run dev` | Start the backend with the UI served by a Vite dev server (hot reloading) |
 | `npm run build` | Build the UI into `dist/client` and compile the backend into `dist/server` (for the npm package) |
+| `npm run build:vscode` | Build the VS Code extension into `vscode-extension/` (see `doc/vscode-extension.md`) |
 | `npm start` | Start the backend serving the built UI |
-| `npm run check` | Type-check everything (`tsc --noEmit`) |
+| `npm run check` | Type-check everything (`tsc --noEmit`, also for `vscode-extension/`) |
 | `npm test` | Run the tests in `test/` (`node --test`) |
 | `npm run test:live` | Run the live tests in `test/live/` with the real Claude (costs a little, see `doc/development.md`) |
 
@@ -29,6 +30,8 @@ and also run `npm run test:live`.
 | `src/client/` | The React UI. Entry point `main.tsx`, loaded by `index.html` |
 | `public/` | Static files served as they are: the app manifest and icons |
 | `src/shared/` | Types used by both: the WebSocket protocol, the limits for images |
+| `src/client/vscode/` | The UI in the VS Code extension's webview. Entry point `main.tsx` |
+| `vscode-extension/` | The VS Code extension that hosts it and relays to the backend |
 | `src/plugins/<name>/` | Optional plugins, eg. `webhare` |
 | `test/` | Tests |
 | `doc/` | Documentation |
@@ -56,6 +59,8 @@ and also run `npm run test:live`.
 - The core must not know about WebHare (or any other specific environment). That belongs in a plugin, see
   `doc/plugins.md`. `src/server` never imports from `src/plugins`, except for the list of available plugins in
   `plugins.ts`.
+- The VS Code extension (`vscode-extension/src/`) relays to the backend as the browser would. It must not add a
+  way around `auth.ts` either: it sends the access token like the browser's cookie.
 - The client imports from `src/server` only as `import type` (for the API's types). Server code must never end up
   in the browser bundle.
 - Everything that reaches the backend is a shell as the user. Don't weaken `auth.ts`, don't add a request path

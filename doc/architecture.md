@@ -2,6 +2,7 @@
 
 ```
 browser ──HTTP + WebSocket──▶ backend (node src/server/main.ts)
+VS Code webview ─▶ extension ─┘
                                ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
                                ├─ api.ts            POST /api/<call>
@@ -93,6 +94,12 @@ needs no separate login.
 - There is no service worker: Chrome doesn't require one, and Hooivork is useless without its backend anyway.
 - Chrome only offers the install on a secure origin. `127.0.0.1` and `localhost` count as one; another address
   over plain HTTP doesn't.
+
+## The VS Code extension
+
+`vscode-extension/` shows one workspace in a VS Code view, with the same UI code (`src/client/vscode/`). The
+webview can't reach the backend itself, so the extension relays its API calls and WebSocket. See
+[vscode-extension.md](vscode-extension.md).
 
 ## How the browser and the backend talk
 
