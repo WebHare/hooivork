@@ -1,0 +1,84 @@
+/* The list of conversations and terminals (with the (New) rows), their context menu, and the buttons below it */
+
+import { useMemo, type ReactNode } from "react";
+import { api } from "../api.ts";
+import { conversationDragType, formatAge, formatDate, isNewRow, useNow, type ConversationItem, type Run } from "../conversations.ts";
+import { Grid, type GridColumn } from "./Grid.tsx";
+
+export interface ConversationListProps {
+  rows: ConversationItem[];
+  selected: string;
+  onSelect: (id: string) => void;
+  /** Show a Workspace column: the list has the conversations of several workspaces */
+  showWorkspace: boolean;
+  /** Above the list, eg. a pulldown to choose the workspace */
+  header?: ReactNode;
+  /** The line above the list, eg. the workspace's folder */
+  hint: string;
+  /** The archived conversations in the workspace, and whether to show them */
+  archivedCount: number;
+  showArchived: boolean;
+  onShowArchivedChange: (show: boolean) => void;
+  /** Opening (double-clicking) a (New) row */
+  onOpenNewRow: (row: ConversationItem) => void;
+  onDiscardNewRow: (row: ConversationItem) => void;
+  onSettings: () => void;
+  /** Move to workspace…, absent when there is nowhere to move to */
+  onMove?: () => void;
+  onArchive: (c: ConversationItem) => void;
+  onUnarchive: (c: ConversationItem) => void;
+  onRemove: (c: ConversationItem) => void;
+  run: Run;
+}
+
+export function ConversationList(props: ConversationListProps) {
+  const { rows, selected, showWorkspace, run } = props;
+  const now = useNow();
+  const conversation = rows.find(c => c.id === selected && !isNewRow(c));
+
+  const columns = useMemo((): GridColumn<ConversationItem>[] => [
+    { key: "name", name: "Conversation", width: 200, render: c => `${c.type === "terminal" ? "❯ " : ""}${c.name}`, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
+    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: 140, render: (c: ConversationItem) => c.workspace, sortValue: (c: ConversationItem) => c.workspace }] : [],
+    {
+      key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`, title: c => c.statusDetail || undefined,
+      render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
+    },
+    { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
+  ], [showWorkspace, now]);
+
+  return (
+    <div className="pane">
+      {props.header}
+      <div className="pane__bar hint">{props.hint}</div>
+      <div className="list">
+        <Grid id="conversations" columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect}
+          onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
+          drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
+          menu={c => isNewRow(c) ? [{ label: "Discard…", action: () => props.onDiscardNewRow(c) }] : [
+            { label: "Open in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
+            { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
+            { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
+            { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
+            { label: "Unarchive", disabled: !c.archived, action: () => props.onUnarchive(c) },
+            "separator",
+            { label: "Settings…", action: props.onSettings },
+            { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
+            { label: "Remove from workspace…", action: () => props.onRemove(c) }
+          ]} />
+      </div>
+      <div className="pane__bar pane__bar--bottom">
+        <div className="buttons">
+          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ taskId: conversation.taskId, convId: conversation.id }))}>Open in Terminal</button>
+          <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }))}>Stop</button>
+          <button disabled={!conversation} onClick={props.onSettings}>Settings…</button>
+          <button disabled={!conversation} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>
+        </div>
+        {conversation && <div className="hint">Working in {conversation.cwd}</div>}
+        <label className="checkbox">
+          <input type="checkbox" checked={props.showArchived} onChange={e => props.onShowArchivedChange(e.target.checked)} />
+          Show archived conversations{props.archivedCount > 0 && ` (${props.archivedCount})`}
+        </label>
+      </div>
+    </div>
+  );
+}

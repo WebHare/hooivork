@@ -59,11 +59,15 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 
 | File | Purpose |
 |---|---|
-| `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: lists, toolbar, layout |
+| `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
+| `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its (New) rows, fetching them, following the backend's changes, reporting what you look at, the error bar |
+| `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
+| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations) |
+| `components/Layout.tsx` | Resizable panels |
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |
 | `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
-| `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat |
+| `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
