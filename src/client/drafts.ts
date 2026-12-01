@@ -33,8 +33,8 @@ const saveDelayMs = 750;
 /** How long to wait before trying again when the backend couldn't be reached */
 const retryDelayMs = 5000;
 
-/** The state of this module, kept in Vite's data for it: when Vite replaces the module by a new version (App.tsx
-    accepts the update, so this module isn't disposed), the new version goes on with the same drafts */
+/** The state of this module, kept in Vite's data for it: when Vite replaces the module by a new version (the components
+    using it accept the update, so this module isn't disposed), the new version goes on with the same drafts */
 const shared = (import.meta.hot?.data ?? {}) as {
   drafts?: Map<string, Draft>;
   fetched?: Map<string, Promise<void>>;
@@ -168,6 +168,16 @@ export function moveDraft(convId: string, fromTaskId: string, toTaskId: string) 
   drafts.set(keyOf(to), draft);
   unsaved.set(keyOf(to), to);
   scheduleSave();
+}
+
+/** Throw away a draft from outside the message box, eg. when its (New) row is discarded. Saved right away */
+export function clearDraft(which: DraftKey) {
+  const cleared = keyOf(which);
+  drafts.delete(cleared);
+  unsaved.set(cleared, which);
+  flushDrafts();
+  for (const rerender of rerenders)
+    rerender();
 }
 
 /** Whether there is a draft (text or images) for the conversation, as far as this page knows: a workspace's drafts

@@ -1,6 +1,7 @@
 /* Typed access to the backend's API (server/api.ts): `await api.listTasks()` is a POST to /api/listTasks */
 
 import type { API } from "../server/api.ts";
+import { getTransport } from "./transport.ts";
 
 export type { API };
 export type TaskRow = Awaited<ReturnType<API["listTasks"]>>[number];
@@ -14,15 +15,11 @@ export type PluginInfo = Awaited<ReturnType<API["listPlugins"]>>[number];
 export type ChatItem = Awaited<ReturnType<API["getChat"]>>["items"][number];
 
 async function call(method: string, params: unknown): Promise<unknown> {
-  const response = await fetch(`/api/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(params ?? null)
-  });
+  const response = await getTransport().call(method, JSON.stringify(params ?? null));
   if (response.status === 401)
     throw new Error("Not logged in. Open the URL that Hooivork printed when it started.");
-  const body = await response.json() as { result?: unknown; error?: string };
-  if (!response.ok)
+  const body = (response.body ?? {}) as { result?: unknown; error?: string };
+  if (response.status < 200 || response.status >= 300)
     throw new Error(body.error ?? `API call ${method} failed (${response.status})`);
   return body.result;
 }
@@ -30,12 +27,7 @@ async function call(method: string, params: unknown): Promise<unknown> {
 /** Call the API while the page goes away (closed, reloaded): the browser finishes the request after the page is
     gone. No result. The body may be at most 64 KB */
 export function callWhileLeaving<M extends keyof API>(method: M, params: Parameters<API[M]>[0]) {
-  void fetch(`/api/${method}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(params ?? null),
-    keepalive: true
-  }).catch(() => undefined);
+  getTransport().callWhileLeaving(method, JSON.stringify(params ?? null));
 }
 
 export const api = new Proxy({}, {

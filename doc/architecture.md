@@ -59,10 +59,15 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 
 | File | Purpose |
 |---|---|
-| `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: lists, toolbar, layout |
+| `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
+| `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its (New) rows, fetching them, following the backend's changes, reporting what you look at, the error bar |
+| `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
+| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations) |
+| `components/Layout.tsx` | Resizable panels |
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |
-| `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat |
+| `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
+| `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
@@ -113,6 +118,12 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 | `term.attach` | to backend | Push this terminal's output from an offset in its log |
 | `term.data` | to browser | Output, the new offset, whether a shell is running |
 | `term.open`, `term.input`, `term.resize` | to backend | Start a shell, typed keys, the terminal's size |
+
+**The transport.** The UI makes API calls and opens the WebSocket only through `src/client/transport.ts`. In the
+browser that is `fetch` and a `WebSocket` to the page's own origin, carrying the access token cookie. A host that
+embeds the UI somewhere whose origin isn't the backend's (eg. a VS Code webview, which `auth.ts` would rightly
+refuse) installs its own transport with `setTransport()` before the first call, and relays the requests to the
+backend itself. That way such a host needs no exception in the access control.
 
 What a connection watches is kept per connection in the backend. The UI's socket reconnects by itself, and
 whoever watches something sends that again when it does. The UI never polls.
