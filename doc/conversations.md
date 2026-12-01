@@ -44,8 +44,11 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
-  something on your list, and may add on its own something important you have to do yourself and must not forget
-  (telling you it did). Its own work steps don't go there.
+  something on your list, and adds on its own every step its reply leaves for you to do yourself (eg. storing a
+  secret in 1Password, filling in placeholder config values, running a command on a server), in the same turn and
+  without asking first, telling you it did. Both the instructions and the `add_todo` description tie this to the
+  moment Claude ends its turn, so a step it only mentions in its final reply still lands on the list. Its own work
+  steps don't go there.
 - Permission mode `bypassPermissions` also sets the SDK's `allowDangerouslySkipPermissions`, which it requires.
   It is only set when Claude Code starts in that mode, see "Changing a conversation" below.
 - The prompt is a stream of user messages (`messages`, a `MessageQueue`), not text. With text, the SDK closes
