@@ -65,6 +65,8 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
       this.closeSockets();
       this.view = undefined;
     });
+    //Right away, while reload() looks for the backend: a page with its security policy, never an empty one
+    view.webview.html = this.getHtml(view.webview, null);
     void this.reload();
   }
 
@@ -202,7 +204,8 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
     this.sockets.clear();
   }
 
-  private getHtml(webview: vscode.Webview, setup: WebviewSetup) {
+  /** The webview's page: the UI with `setup`, or with null a page that says it is loading */
+  private getHtml(webview: vscode.Webview, setup: WebviewSetup | null) {
     const media = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "media", name));
     const nonce = randomBytes(18).toString("base64url");
     const attr = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -223,8 +226,10 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
 <link rel="stylesheet" href="${media("webview.css")}">
 </head>
 <body>
-<div id="root" data-hooivork="${attr(JSON.stringify(setup))}"></div>
-<script type="module" nonce="${nonce}" src="${media("webview.js")}"></script>
+${setup
+    ? `<div id="root" data-hooivork="${attr(JSON.stringify(setup))}"></div>
+<script type="module" nonce="${nonce}" src="${media("webview.js")}"></script>`
+    : `<p class="vscode-loading">Looking for Hooivork…</p>`}
 </body>
 </html>`;
   }

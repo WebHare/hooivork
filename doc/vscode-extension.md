@@ -37,7 +37,7 @@ The view looks for the workspace of the window, in this order:
 3. The workspace whose folders are exactly the window's folders; else the one whose primary folder is one of the
    window's. Only when exactly one fits.
 
-Otherwise it says so and offers **Choose a workspace…**: a list of all workspaces, those that fit the window's
+While it looks (and finds the backend), the view says "Looking for Hooivork…". If no workspace fits, it says so and offers **Choose a workspace…**: a list of all workspaces, those that fit the window's
 folders first. **Hooivork: Reload** (also the ↻ in the view's title bar) finds the backend and the workspace again.
 
 ## How it reaches the backend

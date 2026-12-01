@@ -159,3 +159,9 @@ select {
   gap: 12px;
   align-items: flex-start;
 }
+
+/* The extension's page while it looks for the backend, before the UI loads */
+.vscode-loading {
+  padding: 16px;
+  color: var(--vscode-descriptionForeground);
+}
