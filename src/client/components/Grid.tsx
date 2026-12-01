@@ -21,6 +21,8 @@ export interface GridColumn<R> {
   /** The width until you resize it: pixels, or eg. "1fr" to take the space left */
   width: number | `${number}fr`;
   minWidth?: number;
+  /** "end": right-align the column's values and header, eg. for numbers and times */
+  align?: "end";
   render: (row: R) => ReactNode;
   cellClass?: (row: R) => string | undefined;
   /** The tooltip of a cell */
@@ -228,7 +230,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
               <Column key={c.key} id={c.key} isRowHeader={idx === 0} allowsSorting={Boolean(c.sortValue)} textValue={c.name}
                 width={widths.get(c.key) ?? c.width} minWidth={c.minWidth ?? 40}>
                 {({ sortDirection }) => (
-                  <div className="grid__header">
+                  <div className={c.align === "end" ? "grid__header grid__header--end" : "grid__header"}>
                     <span className="grid__headertitle">{c.name}</span>
                     {sortDirection && <span className="grid__sort" aria-hidden>{sortDirection === "ascending" ? "▲" : "▼"}</span>}
                     <ColumnResizer className="grid__resizer" />
@@ -249,7 +251,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
                   openMenu(row, { x: event.clientX, y: event.clientY });
                 }}>
                 {c => (
-                  <Cell className={["grid__cell", c.cellClass?.(row) ?? ""].join(" ").trim()} textValue={c.edit?.value(row)}>
+                  <Cell className={["grid__cell", c.align === "end" ? "grid__cell--end" : "", c.cellClass?.(row) ?? ""].join(" ").trim()} textValue={c.edit?.value(row)}>
                     {editing?.row === key && editing.column === c.key && c.edit
                       ? <TextEditor value={c.edit.value(row)} onDone={(value, giveFocusBack) => {
                         refocus.current = giveFocusBack;

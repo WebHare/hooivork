@@ -404,6 +404,10 @@ textarea {
   white-space: nowrap;
 }
 
+.grid__header--end .grid__headertitle {
+  text-align: end;
+}
+
 .grid__sort {
   padding-inline-start: 4px;
   font-size: 9px;
@@ -467,6 +471,10 @@ textarea {
   &:has(.grid__editor) {
     padding: 0;
   }
+}
+
+.grid__cell--end {
+  text-align: end;
 }
 
 .grid__content {

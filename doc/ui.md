@@ -106,7 +106,8 @@ conversation, see "Moving a conversation" below.
   browser.
 - **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
-  content changes; only you change it. Columns can't be moved.
+  content changes; only you change it. Columns can't be moved. Columns with short numbers or times (Todos in the
+  workspace list, Last in the conversation list) are right-aligned, header included.
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
   Actions that don't apply to the row are greyed out.
