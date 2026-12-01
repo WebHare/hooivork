@@ -48,3 +48,19 @@ Which key sends what you typed in the message box below a Claude conversation:
 - When the message can't be sent (eg. Claude is still working on a turn), the send key does nothing; with `enter` it
   doesn't add a new line either.
 - The Send button always sends.
+
+## Collapsing tool calls (`collapseToolCalls`)
+
+Whether a run of 2 or more consecutive tool calls in a chat is shown as one line with a summary that you can expand,
+eg. "Read 3 files, ran 2 commands" (see "Showing it" in [conversations.md](conversations.md)).
+
+| Value | Effect |
+|---|---|
+| `true` (default) | Runs of tool calls are collapsed into one line |
+| `false` | Every tool call is a line of its own |
+
+- It's the checkbox under **Chat** on the General page.
+- Open chats switch right away. A conversation's log follows the setting the next time it's written (at the end
+  of its next turn).
+- With either value, each tool call's own result can be expanded.
+

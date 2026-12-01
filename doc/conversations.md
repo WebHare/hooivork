@@ -318,6 +318,23 @@ record of it). While its form is open the question itself isn't repeated in the 
 - The chat items come from the transcript through the SDK's `getSessionMessages()` (`chatmodel.ts`, API call
   `getChat`). Assistant text is rendered with `markdown-it` with raw HTML disabled, user text is escaped, and tool
   calls are shown as one line (`Bash: npm test`). The browser inserts this HTML as is.
+- **Tool results.** Once a tool call has its result, its line can be expanded to show the start of that result:
+  at most 20 lines and 3000 characters, escaped, with a note on how many lines were left out. A call whose result
+  is an error is marked **failed** (also while collapsed). A call that is still running, or whose result has no
+  text (eg. `Read` of an image), is a plain line. For `show_image` only the image item is shown, not its result.
+- **Groups of tool calls.** With the setting `collapseToolCalls` (on by default, see
+  [settings.md](settings.md)), every run of 2 or more tool calls with nothing else between them (no text of
+  Claude's, question, image or notice) is shown as one line you can expand, with a summary of what they did, eg.
+  "Read 3 files, searched 2 times, edited App.tsx, chat.css, ran 1 command" (`src/shared/toolgroups.ts`):
+  - The kinds are named in the order they were first used. Edits name the files (their base names, at most 3,
+    then "and N more"). Tools without a description of their own (eg. MCP tools) are "used N other tools".
+  - If calls in the group failed, the summary says so in red ("· 1 failed"), so failures stay visible.
+  - A single tool call stays a line of its own. Expanded, a group shows its calls, each of which can be expanded
+    in turn to show its result.
+  - Groups are formed in the browser, from the items `getChat` returns (each tool item has a `tool` field with
+    the tool's name, the file it edits and whether it failed). A group's key is that of its first call, so a group
+    you opened stays open while Claude adds calls to it. Which groups are open is forgotten when you switch to
+    another conversation; they start closed.
 - Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
   background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
   `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification
@@ -347,7 +364,9 @@ After every turn (finished, failed or stopped) the conversation is written to
 
 - It is one self-contained HTML file: the styles are inline, there are no scripts and nothing is loaded from
   elsewhere. So it can be opened, mailed or archived by itself.
-- It shows the same as the chat: your messages, Claude's text, one line per tool call and the images shown with
+- It shows the same as the chat: your messages, Claude's text, one line per tool call (grouped and expandable as in
+  the chat, with native `<details>` elements, so no scripts are needed; it follows the setting `collapseToolCalls`
+  at the moment the log is written) and the images shown with
   `show_image` (as data URIs, so the file stays self-contained), below a header with the
   task, the working folder, the model, the Claude session id and when the log was written.
 - It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays

@@ -2,10 +2,12 @@
    pushed live state says the transcript changed; the text that is streaming in comes with that live state.
    Item HTML is rendered and escaped by the backend (server/chatmodel.ts). */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
+import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
 import { api, type ChatItem } from "../api.ts";
 import "../chat/chat.css";
+import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
 import { ContextMenu, type MenuPosition } from "./ContextMenu.tsx";
 import { RequestCard } from "./RequestCard.tsx";
@@ -22,6 +24,10 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: str
   const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
   const [error, setError] = useState("");
+  /** The groups of tool calls you opened, by key. Kept here, so a group stays open while calls are added to it */
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
+  const { collapseToolCalls } = useSettings();
+  const entries = useMemo(() => collapseToolCalls ? groupToolCalls(items) : items, [items, collapseToolCalls]);
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
 
@@ -34,6 +40,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: str
     setLive(null);
     setError("");
     setMenu(null);
+    setOpenGroups(new Set);
     stickToBottom.current = true;
 
     async function fetchItems() {
@@ -98,6 +105,35 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: str
     setMenu({ messageId: item.messageId, position: { x: event.clientX, y: event.clientY } });
   }
 
+  function toggleGroup(key: string, open: boolean) {
+    setOpenGroups(groups => {
+      if (groups.has(key) === open)
+        return groups;
+      const next = new Set(groups);
+      if (open)
+        next.add(key);
+      else
+        next.delete(key);
+      return next;
+    });
+  }
+
+  function renderItem(item: ChatItem) {
+    return <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }}
+      onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />;
+  }
+
+  function renderGroup(group: ToolGroup<ChatItem>) {
+    return <details key={`group-${group.key}`} className="chat__item chat__toolgroup" open={openGroups.has(group.key)}
+      onToggle={event => toggleGroup(group.key, event.currentTarget.open)}>
+      <summary>
+        {group.summary}
+        {group.failed > 0 && <span className="tool__failed"> · {group.failed} failed</span>}
+      </summary>
+      <div className="chat__toolgroup-items">{group.items.map(renderItem)}</div>
+    </details>;
+  }
+
   function onScroll() {
     const node = scroller.current!;
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
@@ -106,8 +142,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: str
   return (
     <div className="chat" ref={scroller} onScroll={onScroll}>
       <div className="chat__content">
-        {items.map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }}
-          onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />)}
+        {entries.map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry))}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}

@@ -17,7 +17,8 @@ export const settingsEvents = new EventEmitter;
 /** Keep the known settings with a valid value, use the default for the others */
 function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
   return {
-    sendKey: sendKeys.includes(input.sendKey as Settings["sendKey"]) ? input.sendKey as Settings["sendKey"] : defaultSettings.sendKey
+    sendKey: sendKeys.includes(input.sendKey as Settings["sendKey"]) ? input.sendKey as Settings["sendKey"] : defaultSettings.sendKey,
+    collapseToolCalls: typeof input.collapseToolCalls === "boolean" ? input.collapseToolCalls : defaultSettings.collapseToolCalls
   };
 }
 

@@ -20,15 +20,18 @@ test("settings default when there is no settings file", async () => {
 test("settings are stored, and their change is announced", async () => {
   const announced: unknown[] = [];
   settingsEvents.on("changed", settings => announced.push(settings));
-  assert.deepEqual(await updateSettings({ sendKey: "enter" }), { sendKey: "enter" });
-  assert.deepEqual(await readSettings(), { sendKey: "enter" });
+  assert.deepEqual(await updateSettings({ sendKey: "enter" }), { sendKey: "enter", collapseToolCalls: true });
+  assert.deepEqual(await readSettings(), { sendKey: "enter", collapseToolCalls: true });
   assert.match(readFileSync(path.join(home, "settings.yml"), "utf8"), /sendKey: enter/);
-  assert.deepEqual(announced, [{ sendKey: "enter" }]);
+  assert.deepEqual(announced, [{ sendKey: "enter", collapseToolCalls: true }]);
+  assert.deepEqual(await updateSettings({ collapseToolCalls: false }), { sendKey: "enter", collapseToolCalls: false });
+  assert.deepEqual(await updateSettings({ collapseToolCalls: true }), { sendKey: "enter", collapseToolCalls: true });
 });
 
 test("invalid values are refused, unknown settings ignored", async () => {
   await assert.rejects(updateSettings({ sendKey: "space" as "enter" }), /Invalid value for setting 'sendKey'/);
-  assert.deepEqual(await updateSettings({ bogus: 1 } as object), { sendKey: "enter" });
+  await assert.rejects(updateSettings({ collapseToolCalls: "yes" as unknown as boolean }), /Invalid value for setting 'collapseToolCalls'/);
+  assert.deepEqual(await updateSettings({ bogus: 1 } as object), { sendKey: "enter", collapseToolCalls: true });
   writeFileSync(path.join(home, "settings.yml"), "sendKey: nonsense\nbogus: 1\n");
   assert.deepEqual(await readSettings(), defaultSettings);
 });

@@ -98,6 +98,11 @@ function GeneralSettings() {
     saveSettings({ sendKey }).catch((e: Error) => setError(e.message));
   }
 
+  function changeCollapseToolCalls(collapseToolCalls: boolean) {
+    setError("");
+    saveSettings({ collapseToolCalls }).catch((e: Error) => setError(e.message));
+  }
+
   return <>
     <fieldset className="field">
       <legend className="field__label">Sending a message</legend>
@@ -107,6 +112,13 @@ function GeneralSettings() {
           {o.label}
         </label>
       ))}
+    </fieldset>
+    <fieldset className="field">
+      <legend className="field__label">Chat</legend>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.collapseToolCalls} onChange={e => changeCollapseToolCalls(e.target.checked)} />
+        Collapse consecutive tool calls into one line with a summary, eg. "Read 3 files, ran 2 commands"
+      </label>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">Notifications</legend>

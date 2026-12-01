@@ -2,6 +2,7 @@
 
 import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import MarkdownIt from "markdown-it";
+import type { ToolCallInfo } from "../shared/toolgroups.ts";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
 
@@ -14,6 +15,8 @@ export interface ChatItem {
   /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
       findForkPoint) */
   messageId?: string;
+  /** For a tool call (role "tool"): which tool, and whether it failed. Used to group tool calls (shared/toolgroups.ts) */
+  tool?: ToolCallInfo;
 }
 
 /** Claude's built-in tool for asking the user questions (see toolrequests.ts) */
@@ -36,6 +39,7 @@ export function renderUserText(text: string) {
 type ContentBlock = {
   type: string;
   text?: string;
+  is_error?: boolean;
   id?: string;
   name?: string;
   input?: Record<string, unknown>;
@@ -78,6 +82,34 @@ function describeToolUse(name: string, input: Record<string, unknown> = {}) {
   const text = typeof detail === "string" ? detail : Object.keys(input).length ? JSON.stringify(input) : "";
   const short = text.length > 200 ? text.slice(0, 200) + "…" : text;
   return `<span class="tool__name">${escapeHTML(name)}</span>${short ? ` <code>${escapeHTML(short)}</code>` : ""}`;
+}
+
+/** The tools whose `file_path` is the file they change, named in the summary of a group of tool calls */
+const editTools = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
+
+/** How much of a tool's result is shown when you expand its call */
+export const maxResultLines = 20;
+export const maxResultChars = 3000;
+
+/** The start of a tool's result, escaped, with a note on what was left out */
+export function renderToolResult(text: string) {
+  const lines = text.replace(/\s+$/, "").split("\n");
+  let shown = lines.slice(0, maxResultLines).join("\n");
+  if (shown.length > maxResultChars)
+    shown = shown.slice(0, maxResultChars) + "…";
+  const hiddenLines = lines.length - Math.min(lines.length, maxResultLines);
+  return `<pre class="tool__result">${escapeHTML(shown)}</pre>`
+    + (hiddenLines ? `<div class="tool__more">${hiddenLines === 1 ? "1 more line" : `${hiddenLines} more lines`}</div>` : "");
+}
+
+/** A tool call: its line, and once its result is known, that result below it in a <details> you can expand */
+function renderToolCall(line: string, result?: { text: string; failed: boolean }) {
+  if (!result)
+    return line;
+  const failed = result.failed ? ` <span class="tool__failed">failed</span>` : "";
+  if (!result.text.trim())
+    return line + failed;
+  return `<details class="tool__call"><summary>${line}${failed}</summary>${renderToolResult(result.text)}</details>`;
 }
 
 /** Claude's questions (AskUserQuestion), as they were asked */
@@ -125,6 +157,7 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
+  const toolItems = new Map<string, { item: ChatItem; line: string }>(); //other tool calls by id, to add their results to
   for (const msg of messages) {
     if (msg.parent_tool_use_id) //skip subagent internals
       continue;
@@ -153,7 +186,13 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         if (block.id)
           questionItems.set(block.id, item);
       } else if (block.type === "tool_use" && msg.type === "assistant") {
-        items.push({ key, role: "tool", html: describeToolUse(block.name ?? "tool", block.input) });
+        const name = block.name ?? "tool";
+        const line = describeToolUse(name, block.input);
+        const file = editTools.has(name) && typeof block.input?.file_path === "string" ? block.input.file_path : undefined;
+        const item: ChatItem = { key, role: "tool", html: line, tool: { name, ...file ? { file } : {} } };
+        items.push(item);
+        if (block.id)
+          toolItems.set(block.id, { item, line });
         if (block.name === showImageToolName && block.id)
           imageToolUses.add(block.id);
       } else if (block.type === "tool_result" && msg.type === "user" && questionItems.has(block.tool_use_id ?? "")) {
@@ -161,12 +200,23 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         const text = getResultText(block.content).trim();
         if (text)
           questionItems.get(block.tool_use_id!)!.html += `<p class="chat-question__answer">${renderUserText(text)}</p>`;
-      } else if (block.type === "tool_result" && msg.type === "user" && imageToolUses.has(block.tool_use_id ?? "")) {
-        const html = renderImageResult(block.content);
-        if (html)
-          items.push({ key, role: "image", html });
+      } else if (block.type === "tool_result" && msg.type === "user") {
+        const call = toolItems.get(block.tool_use_id ?? "");
+        const isImage = imageToolUses.has(block.tool_use_id ?? "");
+        if (call) {
+          const failed = block.is_error === true;
+          if (failed)
+            call.item.tool!.failed = true;
+          //show_image's result is shown as an image item. Its text is only the caption, shown there too
+          call.item.html = renderToolCall(call.line, { text: isImage && !failed ? "" : getResultText(block.content), failed });
+        }
+        if (isImage) {
+          const html = renderImageResult(block.content);
+          if (html)
+            items.push({ key, role: "image", html });
+        }
       }
-      //other tool results, thinking and other image blocks aren't shown
+      //thinking and other image blocks aren't shown
     });
   }
   return items;
