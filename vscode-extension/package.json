@@ -46,6 +46,11 @@
           "type": "string",
           "default": "",
           "description": "Hooivork's data folder, where it keeps its configuration and access token. Empty: $HOOIVORK_HOME, or else ~/.hooivork"
+        },
+        "hooivork.notifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when a conversation of this window's workspace wants you, while you aren't looking at the Hooivork view"
         }
       }
     }

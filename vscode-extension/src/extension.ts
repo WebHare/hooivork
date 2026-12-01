@@ -1,10 +1,12 @@
 /* The Hooivork extension for VS Code: shows the Hooivork workspace that belongs to this window (its conversations,
    todo list and chat) in a view, talking to the same backend as the browser. The UI is Hooivork's own
-   (src/client/vscode/, built into media/); this relays its API calls and WebSocket to the backend. See doc/vscode-extension.md */
+   (src/client/vscode/, built into media/); this relays its API calls and WebSocket to the backend, and shows its
+   notifications. See doc/vscode-extension.md */
 
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
+import type { ServerMessage } from "../../src/shared/protocol.ts";
 import { callBackend, connectBackend, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
 import { matchTasks, taskIdFromWorkspaceFile, type TaskFolders } from "./workspace.ts";
 
@@ -152,7 +154,10 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
         const socketId = msg.socketId;
         this.sockets.set(socketId, connectBackend(this.backend, {
           onOpen: () => this.post({ type: "socket.open", socketId }),
-          onMessage: data => this.post({ type: "socket.message", socketId, data }),
+          onMessage: data => {
+            this.notify(data);
+            this.post({ type: "socket.message", socketId, data });
+          },
           onClose: () => {
             this.sockets.delete(socketId);
             this.post({ type: "socket.closed", socketId });
@@ -171,6 +176,24 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
         void this.chooseWorkspace();
         break;
     }
+  }
+
+  /** A conversation of this window's workspace wants you: show it as a VS Code notification, unless you're looking
+      at the view. Show selects the conversation */
+  private notify(data: string) {
+    if (!data.includes('"notify"'))
+      return;
+    const msg = JSON.parse(data) as ServerMessage;
+    if (msg.type !== "notify" || msg.taskId !== this.taskId || !vscode.workspace.getConfiguration("hooivork").get<boolean>("notifications", true))
+      return;
+    if (this.view?.visible && vscode.window.state.focused)
+      return;
+    void vscode.window.showInformationMessage(msg.body, "Show").then(choice => {
+      if (choice !== "Show")
+        return;
+      this.view?.show(false);
+      this.post({ type: "select", convId: msg.convId });
+    });
   }
 
   private closeSockets() {

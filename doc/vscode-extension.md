@@ -19,7 +19,7 @@ extension.
   [ui.md](ui.md)), with the same code.
 - Left out, because they belong to the browser or to VS Code itself: the workspaces column and everything that
   manages workspaces (new, properties, delete, move a conversation to another one), new terminals (VS Code has its
-  own), the settings dialog, notifications and the waiting count in the tab's title.
+  own), the settings dialog, desktop notifications through the browser and the waiting count in the tab's title.
 - Narrower than 700 pixels (a side bar) the conversations, the todo list and the conversation are stacked, and the
   buttons below the conversation list are left out: their actions are in its context menu. Wider (the panel, or a
   wide side bar) they are side by side, as in the browser.
@@ -58,6 +58,21 @@ and WebSocket message to the extension with `postMessage`, and the extension, ru
   Hooivork runs, also when the window is connected to a remote machine (SSH, a container, WSL).
 - When the backend can't be reached the view says so; after starting Hooivork, use **Hooivork: Reload**. When the
   backend restarts, the view reconnects by itself.
+
+## Theme
+
+The view follows VS Code's colour theme, light, dark or high contrast: `src/client/vscode/vscode.css`, loaded after
+`app.css` only in the webview, replaces the colours of `app.css` and `chat.css` by VS Code's theme variables
+(`--vscode-*`), and its font by the editor UI's. Colours it doesn't map (eg. the status colours and the usage
+meter) stay as in the browser. The terminal is dark, as in the browser.
+
+## Notifications
+
+When a conversation or terminal of the view's workspace wants you (the backend's `notify`, see
+[notifications.md](notifications.md)), the extension shows a VS Code notification with the same text, unless you're
+looking at the view: it is visible and the window has the focus. **Show** in the notification brings up the view
+and selects the conversation. The setting `hooivork.notifications` (on by default) turns them off. They don't
+depend on the browser's notification setting.
 
 ## Building and trying it
 

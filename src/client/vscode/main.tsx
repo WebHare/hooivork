@@ -5,5 +5,6 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceView } from "./WorkspaceView.tsx";
 import "../app.css";
+import "./vscode.css";
 
 createRoot(document.getElementById("root")!).render(<StrictMode><WorkspaceView /></StrictMode>);
