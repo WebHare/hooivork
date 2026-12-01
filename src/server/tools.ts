@@ -24,6 +24,8 @@ export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "li
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
+When you refer to a file (or a line in it), write a Markdown link with its path relative to the working folder, and the line as #L<number>, eg. [siterequest.ts:269](whtree/jssdk/router/src/siterequest.ts#L269) or [the config](etc/config.yml). The user can click it to see the file, its changes or open it in their editor. Use an absolute path for files in the workspace's other folders. Don't link files outside the workspace's folders.
+
 The chat can show images. To show the user an image file (a screenshot, a chart, a generated picture), call show_image instead of writing a Markdown image link, which the chat can't display.
 
 The workspace has a todo list, shown next to this conversation: the user's own todos and reminders for the workspace. Use add_todo:

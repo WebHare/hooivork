@@ -317,7 +317,8 @@ record of it). While its form is open the question itself isn't repeated in the 
 
 - The chat items come from the transcript through the SDK's `getSessionMessages()` (`chatmodel.ts`, API call
   `getChat`). Assistant text is rendered with `markdown-it` with raw HTML disabled, user text is escaped, and tool
-  calls are shown as one line (`Bash: npm test`). The browser inserts this HTML as is.
+  calls are shown as one line (`Bash: npm test`). The browser inserts this HTML as is. Links to files in the
+  conversation's work folders are resolved while rendering (see "File references in the chat" in [ui.md](ui.md)).
 - **Tool results.** Once a tool call has its result, its line can be expanded to show the start of that result:
   at most 20 lines and 3000 characters, escaped, with a note on how many lines were left out. A call whose result
   is an error is marked **failed** (also while collapsed). A call that is still running, or whose result has no

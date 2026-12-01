@@ -66,6 +66,15 @@ The view follows VS Code's colour theme, light, dark or high contrast: `src/clie
 (`--vscode-*`), and its font by the editor UI's. Colours it doesn't map (eg. the status colours and the usage
 meter) stay as in the browser. The terminal is dark, as in the browser.
 
+## File references
+
+Clicking a file reference in the chat (see "File references in the chat" in [ui.md](ui.md)) opens the file in
+VS Code at its line, instead of the inline viewer: the webview sends `openFile` (`src/shared/webview.ts`) with the
+absolute path and line, and the extension opens it with `showTextDocument` as a preview. It only accepts an absolute
+file path, which it turns into a `file:` URI itself: never a URI from the webview, which could be a `command:` or
+another scheme that does more than show a file. The link's context menu still offers **View here** for the inline
+viewer, and the other items as in the browser.
+
 ## Notifications
 
 When a conversation or terminal of the view's workspace wants you (the backend's `notify`, see

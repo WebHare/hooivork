@@ -2,6 +2,7 @@
    first by main.tsx, so the transport is installed before anything calls the API or opens the socket */
 
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../shared/webview.ts";
+import { setFileOpener } from "../editor.ts";
 import { setTransport, type TransportResponse, type TransportSocketHandlers } from "../transport.ts";
 
 interface VsCodeApi {
@@ -71,6 +72,9 @@ setTransport({
     };
   }
 });
+
+//A click on a file reference opens it in VS Code, next to the view
+setFileOpener((file, line) => vscode.postMessage({ type: "openFile", path: file, ...line ? { line } : {} }));
 
 /** What the extension put in the page */
 export const setup = JSON.parse(document.getElementById("root")!.dataset.hooivork ?? "{}") as WebviewSetup;

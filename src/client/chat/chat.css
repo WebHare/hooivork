@@ -380,3 +380,206 @@
     color: #555;
   }
 }
+
+/* A link to a file in the workspace's folders (see "File references" in doc/ui.md). Hovering shows the full path */
+.chat a.file-link {
+  color: var(--accent);
+  text-decoration: none;
+  border-bottom: 1px dotted currentColor;
+  cursor: pointer;
+
+  code {
+    color: inherit;
+    background: #eaf2fb;
+  }
+}
+
+.chat a.file-link--open {
+  border-bottom-style: solid;
+
+  code {
+    background: var(--accent);
+    color: #fff;
+  }
+}
+
+/* A link to a file that isn't in the workspace's folders: not a link */
+.chat a.file-link--missing {
+  color: inherit;
+  border-bottom: none;
+  cursor: default;
+}
+
+/* The inline viewer of a file reference (chat/fileviewer.ts): a block inside the paragraph, below the line with the
+   link. Its own font, as it may be inside a heading or bold text */
+.fileview {
+  display: block;
+  position: relative;
+  margin: 8px -8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+  font: normal 400 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #222;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: normal;
+
+  /* The arrow pointing at the link */
+  &::before {
+    content: "";
+    position: absolute;
+    top: -7px;
+    left: var(--arrow-x, 40px);
+    width: 12px;
+    height: 12px;
+    background: var(--bar);
+    border-left: 1px solid var(--border);
+    border-top: 1px solid var(--border);
+    transform: rotate(45deg);
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+  }
+}
+
+.fileview__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--border);
+  border-radius: 8px 8px 0 0;
+}
+
+.fileview__path {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fileview__tabs {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: hidden;
+  flex: none;
+}
+
+.fileview__tab {
+  border: none;
+  border-radius: 0;
+  padding: 1px 9px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.fileview__tab--selected,
+.fileview__tab--selected:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+
+.fileview__button {
+  flex: none;
+  padding: 1px 8px;
+}
+
+.fileview__close,
+.fileview__close:hover:not(:disabled) {
+  flex: none;
+  border: none;
+  background: none;
+  color: var(--muted);
+  padding: 0 4px;
+  font-size: 14px;
+}
+
+.fileview__code {
+  max-height: 320px;
+  overflow: auto;
+  padding: 4px 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  &:focus {
+    outline: none;
+  }
+}
+
+.fileview__line {
+  display: flex;
+  min-width: max-content;
+  white-space: pre;
+}
+
+.fileview__no {
+  flex: none;
+  width: 3.5em;
+  padding-right: 10px;
+  text-align: right;
+  color: #999;
+  user-select: none;
+}
+
+.fileview__sign {
+  flex: none;
+  width: 1.2em;
+  color: #888;
+  user-select: none;
+}
+
+.fileview__text {
+  padding-right: 10px;
+}
+
+.fileview__line--add {
+  background: #e6ffec;
+}
+
+.fileview__line--del {
+  background: #ffebe9;
+}
+
+.fileview__line--hunk {
+  color: var(--muted);
+  background: #f3f6fa;
+}
+
+.fileview__line--ref {
+  background: #fff3c4;
+  box-shadow: inset 3px 0 0 #e0a800;
+}
+
+.fileview__line--add.fileview__line--ref {
+  background: #d4f5dc;
+}
+
+.fileview__message {
+  padding: 6px 10px;
+  color: var(--muted);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.fileview__message--error {
+  color: var(--error);
+}
+
+.fileview__foot {
+  padding: 3px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 8px 8px;
+  background: var(--bar);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

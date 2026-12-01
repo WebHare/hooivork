@@ -4,6 +4,7 @@
    notifications. See doc/vscode-extension.md */
 
 import { randomBytes } from "node:crypto";
+import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
 import type { ServerMessage } from "../../src/shared/protocol.ts";
@@ -177,6 +178,9 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
       case "chooseWorkspace":
         void this.chooseWorkspace();
         break;
+      case "openFile":
+        void openFile(msg.path, msg.line);
+        break;
     }
   }
 
@@ -232,5 +236,22 @@ ${setup
     : `<p class="vscode-loading">Looking for Hooivork…</p>`}
 </body>
 </html>`;
+  }
+}
+
+/** Open a file from the webview (a file reference in the chat) at a line. Only a plain absolute path: never a URI,
+    which could be a command: or another scheme that does more than show a file */
+async function openFile(file: unknown, line: unknown) {
+  if (typeof file !== "string" || !path.isAbsolute(file) || file.includes("\0"))
+    return;
+  const lineNo = typeof line === "number" && Number.isInteger(line) && line > 0 ? line : 0;
+  try {
+    const position = new vscode.Position(Math.max(0, lineNo - 1), 0);
+    await vscode.window.showTextDocument(vscode.Uri.file(file), {
+      preview: true,
+      ...lineNo ? { selection: new vscode.Range(position, position) } : {}
+    });
+  } catch (e) {
+    void vscode.window.showErrorMessage(`Can't open ${file}: ${(e as Error).message}`);
   }
 }

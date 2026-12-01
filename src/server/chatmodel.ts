@@ -3,6 +3,7 @@
 import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
+import { addFileLinkRules, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
 
@@ -23,9 +24,12 @@ export interface ChatItem {
 export const askUserQuestionToolName = "AskUserQuestion";
 
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
+addFileLinkRules(markdown);
 
-export function renderMarkdown(text: string) {
-  return markdown.render(text);
+/** `folders`: the conversation's work folders, to resolve links to files in them (see filelinks.ts). Without them a
+    link without a scheme isn't a link */
+export function renderMarkdown(text: string, folders: readonly string[] = []) {
+  return markdown.render(text, { folders } satisfies FileLinkEnv);
 }
 
 export function escapeHTML(text: string) {
@@ -142,8 +146,9 @@ export function renderNotice(text: string) {
   return renderUserText(short);
 }
 
-/** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form */
-export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set): Promise<ChatItem[]> {
+/** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form.
+    `folders`: the conversation's work folders, for links to files in them (see renderMarkdown) */
+export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd]): Promise<ChatItem[]> {
   if (!sessionId)
     return [];
 
@@ -177,7 +182,7 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         else if (msg.type === "user")
           items.push({ key, role: "user", html: renderUserText(block.text), messageId: msg.uuid });
         else if (msg.type === "assistant")
-          items.push({ key, role: "assistant", html: renderMarkdown(block.text) });
+          items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
         if (pending.has(block.id ?? ""))
           return;

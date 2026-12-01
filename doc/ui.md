@@ -88,6 +88,69 @@ showing all of them. Showing the workspaces column again (») goes back to the c
 workspace. Whether the column is collapsed, and whether the pulldown is on All workspaces, are remembered in the
 browser.
 
+### File references in the chat
+
+Claude refers to files as Markdown links with a path relative to the conversation's working folder (Hooivork's
+tool instructions ask it to, see `toolInstructions` in `tools.ts`), eg.
+`[siterequest.ts:269](whtree/jssdk/router/src/siterequest.ts#L269)`. The chat makes those clickable.
+
+**Resolving** (`src/server/filelinks.ts`, a markdown-it rule used for the chat items, the streaming text and the
+chat log):
+
+- A link without a scheme is a file reference. Its line may be given as `#L269` or `#L269-L280` (GitHub's style) or
+  as `:269` after the path.
+- A relative path is tried against the conversation's work folders in turn: the folder it runs in, then the
+  workspace's folders. An absolute path (or `~/…`) must be in one of them. Symlinks are followed, and the file they
+  lead to must be in a work folder too.
+- Found: the link gets the absolute path and line (`data-file`, `data-line`, `data-end-line`), the full path as its
+  tooltip, and as its href the editor's URL (`vscode://file/<path>:<line>`, for where the UI doesn't handle the
+  click, eg. the chat log).
+- Not found, or outside the work folders: it isn't a link anymore (no href, so it can't navigate the page or the VS
+  Code webview), and its tooltip says why.
+- Inline code that is the path of a file in the work folders (`src/main.ts`, `src/main.ts:12`, `README.md` in the
+  folder's root) becomes a link as well. A bare file name in a subfolder (`siterequest.ts`) isn't found that way:
+  that would need a search.
+
+**Clicking** a file link in the browser opens the **inline viewer** inside the message (`chat/fileviewer.ts`):
+
+- It appears right below the line with the link, at the message's width, with an arrow pointing at the link. The
+  rest of the paragraph continues below it, so the line isn't broken: the text after the link is measured to find
+  where the browser wraps the line, and the viewer is inserted there as a block (splitting the inline elements it
+  is in, so it takes over none of their style). A link in a table cell gets the viewer below the table.
+- Its bar has the path (relative to its work folder, the file name in bold, then the line), **File** / **Changes**,
+  **Open in editor** and ✕. The mode last chosen is used for the next viewer.
+- **File** shows the file with line numbers, the referenced line (or range) highlighted and scrolled to a third of
+  the height. **Changes** shows its uncommitted changes, or if it has none the last commit that changed it, or for a
+  file git doesn't track the whole file as new; the footer says which. The code has a maximum height and scrolls by
+  itself.
+- Esc (with the focus in the chat or the viewer), ✕, or clicking the link again closes it. One viewer is open at a
+  time: clicking another link moves it there. Closing puts the message's HTML back exactly as it was.
+- When the message gets narrower or wider the line wraps elsewhere, so the viewer is placed again (it keeps its
+  scroll position). When the message's HTML is replaced (eg. a fetched transcript changed it), the viewer is put back
+  at the same reference (the n-th file link of the same chat item).
+- Not in the text that is still streaming in (it changes ten times a second): a click there opens the editor.
+- Cmd/Ctrl+click opens the file in the editor instead.
+
+**The context menu** of a file link: **View here** (or **Close the viewer**), **Open in editor**, **Copy path**
+(with `:line`), and **Copy GitHub link** / **Copy GitLab link** when the file's repository has a remote (`origin`,
+else the first one): a permalink to the file at the current commit, with the line(s). Hosts other than github.com
+are assumed to be GitLab.
+
+**Open in editor** in the browser opens the `vscode://file/…` URL, which the operating system hands to VS Code. In
+the VS Code extension the extension opens the file itself (see [vscode-extension.md](vscode-extension.md)).
+
+**Reading files** goes through the API calls `getFileView`, `getFileDiff` and `getFileWebLink` (`api.ts`), which
+only read inside the conversation's work folders: anyone with the access token could otherwise read any file on the
+machine.
+
+- The path must be absolute; its real path (symlinks and `..` resolved) must be inside the real path of one of the
+  work folders, and be a file.
+- Files over 2 MB, and binary files (a NUL byte in the first 8000 bytes, as git decides), aren't shown. Of a file
+  with more than 5000 lines the 5000 around the referenced line are sent.
+- Diffs run `git` in the file's folder (without external diff tools or text conversion), and send at most 5000
+  lines.
+- The work folders are resolved once a minute at most (a plugin may run a command to resolve a folder).
+
 ## Lists
 
 All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`

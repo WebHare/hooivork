@@ -10,6 +10,7 @@ import * as path from "node:path";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../shared/toolgroups.ts";
 import { escapeHTML, getChatItems, type ChatItem } from "./chatmodel.ts";
 import { getConversationLogPath, getTaskDir } from "./config.ts";
+import { getConversationFolders } from "./filelinks.ts";
 import { readSettings } from "./settings.ts";
 import { readState, type Conversation, type Task } from "./state.ts";
 
@@ -112,7 +113,7 @@ export async function writeChatLog(taskId: string, convId: string): Promise<stri
   const conv = task?.conversations.find(c => c.id === convId);
   if (!task || !conv || conv.type === "terminal")
     return null;
-  const items = await getChatItems(conv.sessionId, conv.cwd);
+  const items = await getChatItems(conv.sessionId, conv.cwd, new Set, await getConversationFolders(task, conv));
   if (!items.length)
     return null; //no transcript (yet). Don't replace an earlier log by an empty one
 

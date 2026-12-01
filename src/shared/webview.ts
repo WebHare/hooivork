@@ -14,7 +14,9 @@ export type WebviewMessage =
   | { type: "socket.send"; socketId: number; data: string }
   | { type: "socket.close"; socketId: number }
   /** Let the user choose the workspace to show */
-  | { type: "chooseWorkspace" };
+  | { type: "chooseWorkspace" }
+  /** Open a file in the editor, at a line (from 1), eg. a file reference in the chat. `path` is an absolute path */
+  | { type: "openFile"; path: string; line?: number };
 
 /** From the extension to the webview */
 export type ExtensionMessage =

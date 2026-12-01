@@ -14,6 +14,7 @@ import { getResumeCommand, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
+import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
@@ -216,6 +217,12 @@ async function getAdditionalFolders(taskId: string, cwd: string): Promise<string
     }
   }
   return folders;
+}
+
+/** The work folders of a conversation, the only folders the file viewer may read from */
+async function getChatFolders(taskId: string, convId: string) {
+  const state = await readState();
+  return await getConversationFolders(getTask(state, taskId), getConversation(state, taskId, convId));
 }
 
 export function createAPI(services: Services) {
@@ -480,9 +487,11 @@ export function createAPI(services: Services) {
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
     async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[] }> {
-      const conv = getConversation(await readState(), taskId, convId);
+      const state = await readState();
+      const conv = getConversation(state, taskId, convId);
+      const folders = await getConversationFolders(getTask(state, taskId), conv);
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
-      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)));
+      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)), folders);
       //Show the prompt of a running turn until Claude has written it to the transcript
       const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
       if (pending) {
@@ -491,6 +500,24 @@ export function createAPI(services: Services) {
           items.push({ key: "pending", role: "user", html });
       }
       return { convId, transcriptVersion: live.transcriptVersion, items };
+    },
+
+    /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is
+        long. Only files in the conversation's work folders */
+    async getFileView({ taskId, convId, path: file, line }: { taskId: string; convId: string; path: string; line?: number }): Promise<FileView> {
+      return await readFileView(await getChatFolders(taskId, convId), file, typeof line === "number" ? line : undefined);
+    },
+
+    /** The changes to a file a chat message links to: uncommitted, or else the last commit that changed it */
+    async getFileDiff({ taskId, convId, path: file }: { taskId: string; convId: string; path: string }): Promise<FileDiff> {
+      return await getFileDiff(await getChatFolders(taskId, convId), file);
+    },
+
+    /** A GitHub or GitLab link to a file a chat message links to, at the current commit. null if its repository has no
+        remote */
+    async getFileWebLink({ taskId, convId, path: file, line, endLine }: { taskId: string; convId: string; path: string; line?: number; endLine?: number }) {
+      const num = (value: unknown) => typeof value === "number" && value > 0 ? value : undefined;
+      return await getFileWebLink(await getChatFolders(taskId, convId), file, num(line), num(endLine));
     },
 
     /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any */

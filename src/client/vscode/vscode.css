@@ -175,3 +175,55 @@ select {
   padding: 16px;
   color: var(--vscode-descriptionForeground);
 }
+
+/* File references and their inline viewer */
+.chat a.file-link {
+  color: var(--vscode-textLink-foreground);
+
+  code {
+    background: var(--vscode-textCodeBlock-background);
+  }
+}
+
+.chat a.file-link--open code {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.fileview {
+  background: var(--vscode-editor-background);
+  color: var(--vscode-editor-foreground);
+  border-color: var(--vscode-editorWidget-border, var(--border));
+}
+
+.fileview__tab {
+  background: transparent;
+}
+
+.fileview__tab--selected,
+.fileview__tab--selected:hover:not(:disabled) {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.fileview__no {
+  color: var(--vscode-editorLineNumber-foreground);
+}
+
+.fileview__line--add {
+  background: var(--vscode-diffEditor-insertedLineBackground, #9bb95533);
+}
+
+.fileview__line--del {
+  background: var(--vscode-diffEditor-removedLineBackground, #ff000033);
+}
+
+.fileview__line--hunk {
+  background: var(--vscode-editorWidget-background);
+}
+
+.fileview__line--ref,
+.fileview__line--add.fileview__line--ref {
+  background: var(--vscode-editor-rangeHighlightBackground, #ffff0033);
+  box-shadow: inset 3px 0 0 var(--vscode-editorWarning-foreground, #e0a800);
+}
