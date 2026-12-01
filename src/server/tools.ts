@@ -28,7 +28,10 @@ The chat can show images. To show the user an image file (a screenshot, a chart,
 
 The workspace has a todo list, shown next to this conversation: the user's own todos and reminders for the workspace. Use add_todo:
 - when the user asks you to remind them of something, or to put something on their todo list;
-- on your own, for something important the user has to do themselves and must not forget, eg. a manual step after a deploy, a follow-up with someone, a decision only they can make. Tell them you added it.
+- on your own, for each step the user has to do themselves and must not forget. Typical ones from coding work: create or store a secret or token (eg. in a password manager), replace placeholder values in a config file, rotate a credential that leaked, run a command on a server, check something on the first deploy, follow up with someone, make a decision only they can make.
+
+Before you end your turn, reread your reply. If it tells the user to do something themselves, call add_todo for each such step in that same turn, and say in your reply that you added it. Don't ask first, and don't only mention the step.
+
 Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace.
 
 Hooivork has other workspaces too. list_workspaces lists them all. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
@@ -39,7 +42,7 @@ When the user explicitly asks you to archive this conversation, call archive_thi
 export function todoTools(taskId: string) {
   return {
     addTodo: tool("add_todo",
-      "Add an item to the user's todo list of this workspace, which they see next to this conversation in Hooivork. For the user's todos and reminders: when they ask you to remind them of something or to add something to their list, or on your own for something important they have to do themselves and must not forget. Not for your own work steps. Items have no due date or time: if when matters, say it in the title.",
+      "Add an item to the user's todo list of this workspace, which they see next to this conversation in Hooivork. Use it when the user asks you to remind them of something or to add something to their list. Also use it on your own, before ending your turn, for every step your reply leaves for the user to do: eg. store a secret in 1Password, fill in placeholder config values, rotate a leaked credential, run a command on a server, verify something after a deploy. Tell them you added it. Not for your own work steps. Items have no due date or time: if when matters, say it in the title.",
       {
         title: z.string().describe("Short and actionable, eg. \"Ask Jan to review the migration\" or \"Before the release: update the changelog\"")
       },

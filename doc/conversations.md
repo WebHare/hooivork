@@ -44,8 +44,11 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
-  something on your list, and may add on its own something important you have to do yourself and must not forget
-  (telling you it did). Its own work steps don't go there.
+  something on your list, and adds on its own every step its reply leaves for you to do yourself (eg. storing a
+  secret in 1Password, filling in placeholder config values, running a command on a server), in the same turn and
+  without asking first, telling you it did. Both the instructions and the `add_todo` description tie this to the
+  moment Claude ends its turn, so a step it only mentions in its final reply still lands on the list. Its own work
+  steps don't go there.
 - Permission mode `bypassPermissions` also sets the SDK's `allowDangerouslySkipPermissions`, which it requires.
   It is only set when Claude Code starts in that mode, see "Changing a conversation" below.
 - The prompt is a stream of user messages (`messages`, a `MessageQueue`), not text. With text, the SDK closes
@@ -258,7 +261,9 @@ returns. Hooivork shows these calls to the user (`toolrequests.ts`, `RequestCard
 - **Permission requests.** Any other tool (or an `AskUserQuestion` call whose input we don't understand) is shown
   with Claude Code's `title` and `description` and what the tool would do: the command for `Bash`, the plan
   (markdown) for `ExitPlanMode`, otherwise its input as JSON. Allow returns the input unchanged; Deny can carry a
-  reason that Claude sees. When Claude Code sets `defaultToNo`, Deny is the default button.
+  reason that Claude sees. When Claude Code sets `defaultToNo`, Deny is the default button. A request (permission or question)
+  never takes the keyboard focus when it appears: the focus stays where it was, eg. in the message box, so a Space or
+  Enter you were typing can't answer it by accident. Click its buttons, or Tab to them.
 - **Always allow.** When Claude Code passes `suggestions` to `canUseTool` (permission changes so it won't ask again
   for this kind of call), the request also gets an "Always allow" button. Above the buttons the card lists what it
   would do, one line per suggestion (`alwaysAllow`, made by `describeSuggestions`), eg. "Allow Bash(npm test:*) in
