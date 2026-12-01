@@ -125,17 +125,33 @@ files. See "Workspaces" in [ui.md](ui.md).
 
 ## Starting a conversation
 
-A conversation starts with **New conversation** (in the toolbar, or the workspace's menu), or by sending a message
-while no conversation is selected. Both use the **defaults for new conversations** for the permission mode and model:
+A new conversation is written in the message box, like a message to an existing one, so a prompt you're halfway
+through is never lost in a popup:
 
-- The defaults are the permission mode and model you last started a conversation with in the New conversation
-  dialog, or chose in the footer pulldowns while no conversation was selected. So the pulldowns keep their last value.
+- **New conversation** (in the toolbar, or the workspace's menu) adds a **(New)** row at the top of the workspace's
+  conversation list (status "Draft"), selects it and puts the focus in the message box. If the workspace
+  already has a (New) row, that one is selected.
+- The (New) row has the status **Draft**. While its message isn't empty, the workspace has the status Draft too,
+  unless one of its conversations waits for you or is working (see "The list" under "Workspaces" in [ui.md](ui.md)). An image
+  without text isn't saved by the backend, so it doesn't make the workspace a Draft.
+- **Typing** in the message box (or adding an image) while the workspace has no conversation selected does the same:
+  a (New) row appears, selected, and holds what you type.
+- The (New) row holds the workspace's draft for a new conversation (see "Drafts" in [ui.md](ui.md)). It stays in
+  the list as long as that draft isn't empty, also after a reload, so you can go elsewhere and come back to it.
+  Leaving an empty (New) row removes it. Discard… in its menu removes it with its draft (asking first if there is
+  text or an image). With All workspaces listed, each workspace's (New) row is shown.
+- Sending the message starts the conversation in the workspace with that message as its prompt, the defaults for
+  new conversations, and a name that follows Claude's title. The (New) row is replaced by the conversation, which
+  is selected. A name of your own can be given afterwards in its Settings….
+- Sending with no conversation selected at all (eg. a draft from before, shown while its (New) row isn't
+  selected) starts a conversation in the same way.
+
+The permission mode and model come from the **defaults for new conversations**:
+
+- The defaults are what the footer pulldowns show while the (New) row, or no conversation, is selected. Changing
+  them there changes the defaults, so the pulldowns keep their last value.
 - They are remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
   `hooivork.newConversation.model`), not in the backend. Initially both are Claude Code's own default.
-- The New conversation dialog starts with the defaults. Starting the conversation makes the permission mode and model
-  chosen in it the new defaults; cancelling the dialog doesn't change them.
-- Sending a message with no conversation selected starts a new one for the selected task, with that message as its
-  prompt, the defaults, and a name that follows Claude's title.
 - A remembered value that can no longer be chosen (eg. a model that was dropped from the list) counts as Claude Code's default.
 
 ## Changing a conversation
@@ -169,7 +185,7 @@ Below the message box are two pulldowns, the permission mode and the model, next
 - With a Claude conversation selected, they show its permission mode and model as they are in effect, and choosing
   another one changes the conversation right away (only the setting you changed is sent). If the change is refused,
   the error is shown and the pulldown keeps showing the setting in effect.
-- With no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
+- With the (New) row or no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
   new conversations"). See "Starting a conversation" above.
 - A terminal has no message box, so no pulldowns either.
 

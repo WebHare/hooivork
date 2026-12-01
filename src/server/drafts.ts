@@ -5,6 +5,7 @@
    The browser saves a draft a moment after you stop typing, and right away when you switch to another conversation
    or leave the page. Writes to one task's file run one at a time and replace the file atomically */
 
+import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { getDraftsPath, isValidConversationId } from "./config.ts";
@@ -77,6 +78,15 @@ function checkDraft(draft: Draft): Draft {
   };
 }
 
+/** Emits "changed" (the task id) when a task's draft for a new conversation appears or goes away: it shows in the
+    task's status (see listTasks in api.ts) */
+export const draftEvents = new EventEmitter;
+
+/** Whether the task has a draft for a new conversation (its (New) row in the browser) */
+export async function hasNewConversationDraft(taskId: string) {
+  return Object.hasOwn(await enqueue(taskId, () => readDrafts(taskId)), "");
+}
+
 /** The drafts of the task, after the writes that are still pending (eg. the one a page sent while reloading) */
 export async function getDrafts(taskId: string): Promise<Drafts> {
   getTask(await readState(), taskId);
@@ -97,13 +107,16 @@ export async function saveDraft(taskId: string, convId: string, draft: Draft | n
     else
       getTask(state, taskId);
     const drafts = await readDrafts(taskId);
+    const existed = Object.hasOwn(drafts, convId);
     if (checked)
       drafts[convId] = checked;
-    else if (Object.hasOwn(drafts, convId))
+    else if (existed)
       delete drafts[convId];
     else
       return;
     await writeDrafts(taskId, drafts);
+    if (convId === "" && existed !== Boolean(checked))
+      draftEvents.emit("changed", taskId);
   });
 }
 

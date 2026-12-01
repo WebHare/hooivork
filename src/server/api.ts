@@ -21,10 +21,10 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { getDrafts, moveDraft, removeDraft, saveDraft, type Draft, type Drafts } from "./drafts.ts";
+import { getDrafts, hasNewConversationDraft, moveDraft, removeDraft, saveDraft, type Draft, type Drafts } from "./drafts.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 
-export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived";
+export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
 
 const statusLabels: Record<StatusKey, string> = {
   resume: "Resume",
@@ -39,7 +39,8 @@ const statusLabels: Record<StatusKey, string> = {
   new: "Not started",
   shell: "Ready",
   ended: "Shell ended",
-  archived: "Archived"
+  archived: "Archived",
+  draft: "Draft"
 };
 
 export interface Services {
@@ -140,7 +141,9 @@ async function getConversationStatus(taskId: string, conv: Conversation, { conve
 
 /** A task's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
     as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
-const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unread", "working", "background", "error", "done", "shell", "new", "ended"];
+/* "draft": the task has a draft for a new conversation. Below what waits for you and what Claude is working on:
+   it's yours to finish, but doesn't count as waiting */
+const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unread", "working", "draft", "background", "error", "done", "shell", "new", "ended"];
 const taskStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
 
 /** The statuses with which a conversation waits for you: a turn to resume, a permission request or a question */
@@ -226,7 +229,10 @@ export function createAPI(services: Services) {
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
         const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
-        const best = Math.min(...active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread))));
+        const ranks = active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread)));
+        if (await hasNewConversationDraft(task.id))
+          ranks.push(taskStatusOrder.indexOf("draft"));
+        const best = Math.min(...ranks);
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
         return {
           id: task.id,

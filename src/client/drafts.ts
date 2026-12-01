@@ -149,6 +149,12 @@ export function moveDraft(convId: string, fromTaskId: string, toTaskId: string) 
   scheduleSave();
 }
 
+/** Whether there is a draft (text or images) for the conversation, as far as this page knows: a workspace's drafts
+    are only known once it was selected */
+export function hasDraft(taskId: string, convId: string) {
+  return drafts.has(keyOf({ taskId, convId }));
+}
+
 /** The draft in the message box for the conversation (convId "": a new conversation in the workspace). Give
     `textareaRef` to the message box's textarea, and call `onChange` and `onSelect` from it: the draft records the
     selection and restores it when you come back to it */
