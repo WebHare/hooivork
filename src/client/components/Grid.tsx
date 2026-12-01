@@ -1,6 +1,8 @@
 /* The lists of the UI (tasks, conversations, todo items), on React Aria's Table. It adds what all our lists share:
    - one selected row, which follows the keyboard and the mouse
    - columns you can resize, remembered in this browser per list
+   - one column (the first with an "fr" width, otherwise the first) stretches so the list fills its width; the width
+     you give it is its minimum
    - fixed column widths, so they don't move when the content changes
    - sorting by clicking a column header, remembered per list
    - the selection is dimmed while the list doesn't have the focus (in app.css)
@@ -18,7 +20,8 @@ type ColumnSize = NonNullable<ColumnProps["width"]>;
 export interface GridColumn<R> {
   key: string;
   name: string;
-  /** The width until you resize it: pixels, or eg. "1fr" to take the space left */
+  /** The width until you resize it: pixels, or eg. "1fr" to take the space left. The list's stretching column (see
+      above) always takes the space left, with this as its minimum when it's in pixels */
   width: number | `${number}fr`;
   minWidth?: number;
   /** "end": right-align the column's values and header, eg. for numbers and times */
@@ -85,6 +88,16 @@ function isColumnSize(value: unknown): value is ColumnSize {
   return (typeof value === "number" && value > 0) || (typeof value === "string" && /^\d+(\.\d+)?(fr|%)$/.test(value));
 }
 
+/** The width and minimum width of a column. The stretching column takes the space left, at least the width you gave
+    it (`stored`) or its default width */
+function getColumnSize(column: { width: ColumnSize; minWidth?: number }, stored: ColumnSize | undefined, stretch: boolean): { width: ColumnSize; minWidth: number } {
+  const minWidth = column.minWidth ?? 40;
+  if (!stretch)
+    return { width: stored ?? column.width, minWidth };
+  const given = typeof stored === "number" ? stored : typeof column.width === "number" ? column.width : 0;
+  return { width: "1fr", minWidth: Math.max(minWidth, given) };
+}
+
 function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
@@ -97,6 +110,9 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
   const [contextMenu, setContextMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   /** The cell being edited */
   const [editing, setEditing] = useState<{ row: string; column: string } | null>(null);
+  /** The column whose edge you're dragging (or resizing with the keyboard) */
+  const resizingColumn = useRef<string | null>(null);
+  const stretchKey = (columns.find(c => typeof c.width === "string") ?? columns[0])?.key;
 
   const updateLayout = useCallback((update: StoredLayout) => {
     setLayout(current => {
@@ -127,7 +143,23 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
       updateLayout({ sort: null });
   }
 
-  function saveWidths(newWidths: Map<Key, ColumnSize>) {
+  /** React Aria reports the widths of all columns while you resize one, the stretching column in pixels. Keep its
+      minimum unless you're resizing that column itself, so resizing another one doesn't fix it at its current width */
+  function keepStretchWidth(newWidths: Map<Key, ColumnSize>) {
+    const result = new Map(newWidths);
+    if (stretchKey && resizingColumn.current !== stretchKey) {
+      const current = widths.get(stretchKey);
+      if (current === undefined)
+        result.delete(stretchKey);
+      else
+        result.set(stretchKey, current);
+    }
+    return result;
+  }
+
+  function saveWidths(reported: Map<Key, ColumnSize>) {
+    const newWidths = keepStretchWidth(reported);
+    resizingColumn.current = null;
     setWidths(newWidths);
     updateLayout({ widths: Object.fromEntries([...newWidths].filter(([, width]) => isColumnSize(width)).map(([key, width]) => [String(key), width])) });
   }
@@ -209,7 +241,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
 
   return (
     <div className="grid" onKeyDownCapture={onKeyDownCapture}>
-      <ResizableTableContainer ref={container} className="grid__scroll" onResize={setWidths} onResizeEnd={saveWidths}>
+      <ResizableTableContainer ref={container} className="grid__scroll" onResize={reported => setWidths(keepStretchWidth(reported))} onResizeEnd={saveWidths}>
         <Table aria-label={id} selectionMode="single" selectionBehavior="replace" disallowEmptySelection
           dragAndDropHooks={drag || drop ? dragAndDropHooks : undefined}
           selectedKeys={selectedRow ? [selected] : []}
@@ -228,9 +260,17 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
           <TableHeader>
             {columns.map((c, idx) => (
               <Column key={c.key} id={c.key} isRowHeader={idx === 0} allowsSorting={Boolean(c.sortValue)} textValue={c.name}
-                width={widths.get(c.key) ?? c.width} minWidth={c.minWidth ?? 40}>
+                {...getColumnSize(c, widths.get(c.key), c.key === stretchKey)}>
                 {({ sortDirection }) => (
-                  <div className={c.align === "end" ? "grid__header grid__header--end" : "grid__header"}>
+                  <div className={c.align === "end" ? "grid__header grid__header--end" : "grid__header"}
+                    onPointerDownCapture={event => {
+                      if ((event.target as HTMLElement).closest(".grid__resizer"))
+                        resizingColumn.current = c.key;
+                    }}
+                    onKeyDownCapture={event => {
+                      if ((event.target as HTMLElement).closest(".grid__resizer"))
+                        resizingColumn.current = c.key;
+                    }}>
                     <span className="grid__headertitle">{c.name}</span>
                     {sortDirection && <span className="grid__sort" aria-hidden>{sortDirection === "ascending" ? "▲" : "▼"}</span>}
                     <ColumnResizer className="grid__resizer" />
