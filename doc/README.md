@@ -3,12 +3,12 @@
 | Document | About |
 |---|---|
 | [architecture.md](architecture.md) | The processes, how the browser and the backend talk, access control |
-| [storage.md](storage.md) | `~/.hooivork/`: the configuration, the workspaces file (`tasks.yml`) and the workspace folders |
+| [storage.md](storage.md) | `~/.hooivork/`: the configuration, the workspaces file (`workspaces.yml`) and the workspace folders |
 | [ui.md](ui.md) | The user interface: the layout, how the lists behave, workspaces and their folders and todo lists |
 | [conversations.md](conversations.md) | How Claude conversations are run and shown |
 | [terminals.md](terminals.md) | How terminals are run, logged, resumed and shown |
 | [settings.md](settings.md) | The global settings, changed in the UI, and what each one does |
 | [usage.md](usage.md) | The usage meter: Claude's 5-hour, weekly and model-specific plan limits |
 | [notifications.md](notifications.md) | Desktop notifications when a conversation or terminal wants you |
-| [plugins.md](plugins.md) | The plugin interface and the WebHare plugin |
+| [plugins.md](plugins.md) | Enabling plugins, the plugin interface, and the WebHare and VS Code plugins |
 | [development.md](development.md) | Working on Hooivork: hot reloading, testing, known limitations, ideas |

@@ -26,7 +26,7 @@ turns, stops Vite and exits.
 | `main.ts` | Startup, the HTTP server, routing, shutdown |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths |
 | `auth.ts` | The access token and the Host/Origin checks |
-| `state.ts` | `tasks.yml`: reading it, and updating it one update at a time |
+| `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `api.ts` | The API for the UI |
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
@@ -40,7 +40,7 @@ turns, stops Vite and exits.
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
-| `plugins.ts` | The plugin interface and loading plugins |
+| `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
 
 ## The UI

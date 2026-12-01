@@ -10,6 +10,7 @@ export type TodoRow = Awaited<ReturnType<API["listTodos"]>>[number];
 /** A workspace folder, with what it resolves to or why it can't be resolved */
 export type FolderInfo = TaskDetails["folders"][number];
 export type WorkFolderTypeInfo = Awaited<ReturnType<API["getWorkFolderTypes"]>>[number];
+export type PluginInfo = Awaited<ReturnType<API["listPlugins"]>>[number];
 export type ChatItem = Awaited<ReturnType<API["getChat"]>>["items"][number];
 
 async function call(method: string, params: unknown): Promise<unknown> {

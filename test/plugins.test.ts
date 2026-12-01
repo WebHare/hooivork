@@ -1,0 +1,104 @@
+/* Tests for enabling plugins and their settings (server/plugins.ts), workspace actions and the VS Code plugin. They run
+   against a temporary data folder */
+
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, test } from "node:test";
+import { formatCommand, parseCommand } from "../src/shared/commandline.ts";
+
+const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
+process.env.HOOIVORK_HOME = home; //before config.ts is loaded
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const plugins = await import("../src/server/plugins.ts");
+const { createAPI } = await import("../src/server/api.ts");
+const { slugify, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
+
+const api = createAPI({ conversations: {} as never, terminals: {} as never });
+
+test("commands are edited as one line, with quotes around arguments with spaces", () => {
+  assert.deepEqual(parseCommand(`open -a "Visual Studio Code"`), ["open", "-a", "Visual Studio Code"]);
+  assert.deepEqual(parseCommand(` /bin/runkit  '@my server' wh `), ["/bin/runkit", "@my server", "wh"]);
+  assert.deepEqual(parseCommand(""), []);
+  for (const args of [["open", "-a", "Visual Studio Code"], ["say", "it's quoted"], ["echo", "don't"], ["x", ""]])
+    assert.deepEqual(parseCommand(formatCommand(args)), args);
+});
+
+test("without plugins.yml, the plugins of config.yml are enabled", async () => {
+  await plugins.loadPlugins({ port: 0, host: "", plugins: { vscode: { command: ["code"] } } });
+  const list = await plugins.listPlugins();
+  assert.deepEqual(list.map(p => p.name).sort(), ["vscode", "webhare"]);
+  const vscode = list.find(p => p.name === "vscode")!;
+  assert.equal(vscode.enabled, true);
+  assert.deepEqual(vscode.settings, { command: ["code"] });
+  assert.deepEqual(vscode.workspaceActions, [{ id: "vscode:open", title: "Open in VS Code" }]);
+  assert.equal(list.find(p => p.name === "webhare")!.enabled, false);
+  assert.ok(!plugins.getWorkFolderTypes().some(t => t.type.startsWith("webhare:")));
+});
+
+test("plugins are enabled and get their settings in plugins.yml, and apply right away", async () => {
+  let changes = 0;
+  plugins.pluginEvents.on("changed", () => ++changes);
+  await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/bin/runkit", "@x", "wh"] } });
+  assert.ok(plugins.getWorkFolderTypes().some(t => t.type === "webhare:module"));
+  assert.match(readFileSync(path.join(home, "plugins.yml"), "utf8"), /runkit/);
+
+  await plugins.updatePlugin("webhare", { enabled: false });
+  assert.ok(!plugins.getWorkFolderTypes().some(t => t.type === "webhare:module"));
+  const webhare = (await plugins.listPlugins()).find(p => p.name === "webhare")!;
+  assert.deepEqual(webhare.settings, { command: ["/bin/runkit", "@x", "wh"] }, "settings stay while it's disabled");
+  assert.equal(webhare.settingFields[0].key, "command");
+
+  await assert.rejects(plugins.updatePlugin("nonsense", { enabled: true }), /Unknown plugin/);
+  await assert.rejects(plugins.updatePlugin("vscode", { settings: [] as never }), /Invalid plugin settings/);
+  assert.equal(changes, 2);
+
+  //plugins.yml wins over config.yml from now on
+  await plugins.loadPlugins({ port: 0, host: "", plugins: {} });
+  assert.equal((await plugins.listPlugins()).find(p => p.name === "vscode")!.enabled, true);
+});
+
+test("the VS Code workspace file lists the folders in order, and keeps what else is in it", async () => {
+  assert.equal(slugify("Fix the Frobnicator: café edition!"), "fix-the-frobnicator-cafe-edition");
+  assert.equal(slugify("!!!"), "workspace");
+
+  const dir = path.join(home, "vscode-test");
+  mkdirSync(dir);
+  const file = await writeWorkspaceFile(dir, "My work", ["/a", "/b/c"]);
+  assert.equal(file, path.join(dir, "my-work.code-workspace"));
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { folders: [{ path: "/a" }, { path: "/b/c" }] });
+
+  writeFileSync(file, JSON.stringify({ folders: [], settings: { "editor.tabSize": 2 } }));
+  const renamed = await writeWorkspaceFile(dir, "Renamed", ["/b/c", "/a"]);
+  assert.deepEqual(readdirSync(dir), ["renamed.code-workspace"], "the file of the old title is renamed");
+  assert.deepEqual(JSON.parse(readFileSync(renamed, "utf8")), { folders: [{ path: "/b/c" }, { path: "/a" }], settings: { "editor.tabSize": 2 } });
+
+  writeFileSync(renamed, "{ // a comment\n}");
+  await assert.rejects(writeWorkspaceFile(dir, "Renamed", ["/a"]), /isn't plain JSON/);
+});
+
+test("a workspace action gets the workspace's folders and a folder of its own", async () => {
+  const project = path.join(home, "project"), docs = path.join(home, "docs");
+  mkdirSync(project);
+  mkdirSync(docs);
+  const opened = path.join(home, "opened.txt");
+  //Stands in for VS Code: writes down which file it was asked to open ($0, the argument added after the command)
+  await plugins.updatePlugin("vscode", { enabled: true, settings: { command: ["/bin/sh", "-c", `printf %s "$0" > '${opened}'`] } });
+  //A WebHare module folder that can't be resolved: there is no wh
+  await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/nonexistent/wh"] } });
+  const id = await api.addTask({ title: "Two folders", folders: [{ type: "folder", value: project }, { type: "webhare:module", value: "gone" }, { type: "folder", value: docs }] });
+
+  await api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" });
+  const file = readFileSync(opened, "utf8");
+  assert.equal(file, path.join(home, "workspaces", id, "vscode", "two-folders.code-workspace"));
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).folders, [{ path: project }, { path: docs }], "a folder that can't be resolved is left out");
+
+  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:nope" }), /Unknown workspace action/);
+  await plugins.updatePlugin("vscode", { settings: { command: ["/nonexistent/code"] } });
+  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /Cannot start VS Code/);
+  await plugins.updatePlugin("vscode", { enabled: false });
+  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /is its plugin enabled/);
+  assert.ok(existsSync(file));
+});

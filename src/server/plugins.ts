@@ -1,13 +1,20 @@
 /* Plugins add knowledge about a specific environment to Hooivork, so the core doesn't need it. See doc/plugins.md.
 
-   For now a plugin can only add working folder types: ways to point a task at a folder other than by its path
-   (eg. "the WebHare module named X", which keeps working when that module moves). */
+   A plugin can add working folder types: ways to point a task at a folder other than by its path (eg. "the WebHare
+   module named X", which keeps working when that module moves). And it can add workspace actions: items in the
+   context menu of a workspace (eg. "Open in VS Code").
 
+   Which plugins are enabled, and their settings, is stored in ~/.hooivork/plugins.yml and changed in the Settings
+   dialog. A change applies right away: the enabled plugins are created again with their new settings. */
+
+import { EventEmitter } from "node:events";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { expandHome, type Config } from "./config.ts";
+import * as YAML from "yaml";
+import { expandHome, paths, type Config } from "./config.ts";
 
 export interface WorkFolderType {
-  /** Stored in tasks.yml as workFolder.type. Plugins prefix it with their name, eg. "webhare:module" */
+  /** Stored in workspaces.yml as workFolder.type. Plugins prefix it with their name, eg. "webhare:module" */
   type: string;
   /** Label of this type in the task dialog */
   title: string;
@@ -23,20 +30,70 @@ export interface WorkFolderType {
   describe(value: string): string;
 }
 
+/** What a workspace action gets to work with */
+export interface WorkspaceActionContext {
+  /** The task's id and title */
+  taskId: string;
+  title: string;
+  /** The task's folders as absolute paths, the primary one first. Folders that can't be resolved are left out */
+  folders: string[];
+  /** A folder of the plugin's own in the task's folder (workspaces/<task id>/<plugin name>/), created before the
+      action runs. Deleted with the task */
+  dataDir: string;
+}
+
+export interface WorkspaceAction {
+  /** Unique within the plugin. The UI knows it as "<plugin name>:<id>" */
+  id: string;
+  /** The label of the item in the workspace's context menu, eg. "Open in VS Code" */
+  title: string;
+  /** Do it. A thrown error is shown to the user */
+  run(context: WorkspaceActionContext): Promise<void>;
+}
+
 export interface Plugin {
   name: string;
   workFolderTypes?: WorkFolderType[];
+  workspaceActions?: WorkspaceAction[];
+}
+
+/** A setting on a plugin's page in the Settings dialog. The dialog is built from this, so a plugin needs no code in
+    the browser */
+export interface PluginSettingField {
+  /** The key in the plugin's settings */
+  key: string;
+  title: string;
+  /** "text": a string. "command": a command with its arguments, stored as an array of strings and edited as one
+      line (arguments with spaces in quotes) */
+  type: "text" | "command";
+  /** Shown below the field, eg. what happens when it is empty */
+  hint?: string;
+  placeholder?: string;
 }
 
 /** What a plugin module exports */
 export interface PluginModule {
+  /** Its name in the Plugins list, eg. "WebHare" */
+  title: string;
+  /** One line on what it adds */
+  description: string;
+  /** Its settings, shown on a page of its own in the Settings dialog (titled `title`) while it is enabled */
+  settingFields?: PluginSettingField[];
+  /** Create the plugin with its settings. Throws if the settings are unusable: the error is shown with the plugin */
   createPlugin(settings: Record<string, unknown>): Plugin | Promise<Plugin>;
 }
 
-/** The plugins that exist. They're only loaded when config.yml lists them under `plugins` */
+/** The plugins that exist. They're only created when they're enabled */
 const available: Record<string, () => Promise<PluginModule>> = {
-  webhare: () => import("../plugins/webhare/index.ts")
+  webhare: () => import("../plugins/webhare/index.ts"),
+  vscode: () => import("../plugins/vscode/index.ts")
 };
+
+/** What plugins.yml holds for a plugin */
+interface StoredPlugin {
+  enabled?: boolean;
+  settings?: Record<string, unknown>;
+}
 
 /** A plain folder, the one working folder type the core has itself */
 const folderType: WorkFolderType = {
@@ -52,25 +109,112 @@ const folderType: WorkFolderType = {
   describe: value => value
 };
 
-const workFolderTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
-const loaded: Plugin[] = [];
+let stored: Record<string, StoredPlugin> = {};
+let loaded: Plugin[] = [];
+/** Why an enabled plugin couldn't be created, by name */
+let loadErrors = new Map<string, string>();
+let workFolderTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
+let workspaceActions = new Map<string, { plugin: string; action: WorkspaceAction }>();
 
-export async function loadPlugins(config: Config) {
-  for (const [name, settings] of Object.entries(config.plugins)) {
+/** Emits "changed" after plugins were enabled, disabled or got other settings */
+export const pluginEvents = new EventEmitter;
+
+/** plugins.yml, or when it doesn't exist yet the plugins in config.yml (where they used to be configured): those
+    are enabled, with the settings they have there */
+async function readStored(config?: Config): Promise<Record<string, StoredPlugin>> {
+  try {
+    const parsed = YAML.parse(await readFile(paths.plugins, "utf8")) as unknown;
+    return parsed && typeof parsed === "object" ? parsed as Record<string, StoredPlugin> : {};
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      throw new Error(`Cannot read ${paths.plugins}: ${(e as Error).message}`);
+  }
+  return Object.fromEntries(Object.entries(config?.plugins ?? {}).map(([name, settings]) => [name, { enabled: true, settings: settings ?? {} }]));
+}
+
+/** Create the enabled plugins again from `stored` */
+async function apply() {
+  const newLoaded: Plugin[] = [];
+  const newErrors = new Map<string, string>();
+  const newTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
+  const newActions = new Map<string, { plugin: string; action: WorkspaceAction }>();
+  for (const [name, plugin] of Object.entries(stored)) {
+    if (!plugin?.enabled)
+      continue;
     const load = available[name];
     if (!load) {
-      console.error(`Unknown plugin '${name}' in the configuration, ignoring it`);
+      console.error(`Unknown plugin '${name}' in ${paths.plugins}, ignoring it`);
       continue;
     }
     try {
-      const plugin = await (await load()).createPlugin(settings ?? {});
-      loaded.push(plugin);
-      for (const type of plugin.workFolderTypes ?? [])
-        workFolderTypes.set(type.type, type);
+      const created = await (await load()).createPlugin(plugin.settings ?? {});
+      newLoaded.push(created);
+      for (const type of created.workFolderTypes ?? [])
+        newTypes.set(type.type, type);
+      for (const action of created.workspaceActions ?? [])
+        newActions.set(`${name}:${action.id}`, { plugin: name, action });
     } catch (e) {
       console.error(`Cannot load plugin '${name}': ${(e as Error).message}`);
+      newErrors.set(name, (e as Error).message);
     }
   }
+  //Swapped in at once, so nothing sees half of the plugins
+  loaded = newLoaded;
+  loadErrors = newErrors;
+  workFolderTypes = newTypes;
+  workspaceActions = newActions;
+}
+
+/** Load the enabled plugins at startup */
+export async function loadPlugins(config: Config) {
+  stored = await readStored(config);
+  await apply();
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Enable or disable a plugin, or change its settings (replacing all of them). Applies right away */
+export function updatePlugin(name: string, change: { enabled?: boolean; settings?: Record<string, unknown> }): Promise<void> {
+  if (typeof name !== "string" || !Object.hasOwn(available, name))
+    return Promise.reject(new Error(`Unknown plugin '${name}'`));
+  if (change.settings !== undefined && (typeof change.settings !== "object" || change.settings === null || Array.isArray(change.settings)))
+    return Promise.reject(new Error("Invalid plugin settings"));
+  const run = queue.then(async () => {
+    const next = { ...stored, [name]: { ...stored[name] } };
+    if (change.enabled !== undefined)
+      next[name].enabled = Boolean(change.enabled);
+    if (change.settings !== undefined)
+      next[name].settings = change.settings;
+    await mkdir(path.dirname(paths.plugins), { recursive: true });
+    const tmp = paths.plugins + ".tmp";
+    await writeFile(tmp, YAML.stringify(next));
+    await rename(tmp, paths.plugins); //atomic replace
+    stored = next;
+    await apply();
+    pluginEvents.emit("changed");
+  });
+  queue = run.catch(() => { });
+  return run;
+}
+
+/** Every plugin that exists, for the Settings dialog: whether it's enabled, its settings, and the workspace actions
+    it adds while it is loaded */
+export async function listPlugins() {
+  return await Promise.all(Object.entries(available).map(async ([name, load]) => {
+    const module = await load();
+    const enabled = Boolean(stored[name]?.enabled);
+    return {
+      name,
+      title: module.title,
+      description: module.description,
+      enabled,
+      /** Why it couldn't be created with its settings */
+      error: loadErrors.get(name) ?? "",
+      settings: stored[name]?.settings ?? {},
+      settingFields: module.settingFields ?? [],
+      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title }))
+    };
+  }));
 }
 
 export function getLoadedPlugins(): readonly Plugin[] {
@@ -86,5 +230,13 @@ export function getWorkFolderType(type: string): WorkFolderType {
   const found = workFolderTypes.get(type);
   if (!found)
     throw new Error(`Unknown working folder type '${type}' (is its plugin enabled?)`);
+  return found;
+}
+
+/** A workspace action and the name of its plugin. Throws if it doesn't exist (anymore) */
+export function getWorkspaceAction(id: string): { plugin: string; action: WorkspaceAction } {
+  const found = typeof id === "string" ? workspaceActions.get(id) : undefined;
+  if (!found)
+    throw new Error(`Unknown workspace action '${id}' (is its plugin enabled?)`);
   return found;
 }

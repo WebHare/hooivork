@@ -15,7 +15,7 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
 - `ConversationRunner` keeps per conversation: `running`, the `partial` text of the assistant message that is
   streaming in, the current `activity` (tool name), the last `error`, the `prompt` of the running turn and a
   `transcriptVersion`, and the `suggestion` for the next prompt (see below).
-- From the stream it uses: `system/init` (session id and cwd, written to `tasks.yml`), `stream_event`
+- From the stream it uses: `system/init` (session id and cwd, written to `workspaces.yml`), `stream_event`
   `text_delta`s (partial text) and `content_block_start` of a `tool_use` (activity), complete `assistant`
   messages (clear the partial, as it's in the transcript now), `result` (errors) and `prompt_suggestion`.
 - Stop interrupts the turn through its `AbortController`. If the turn is waiting for the user (see below), Stop
@@ -98,7 +98,7 @@ A message can have images, pasted or dropped into the message box (see "Images i
 - A message with images sent while Claude works is queued with its images, like any other. The live state that
   goes to the browser only has the number of images (`queued` in `chat.live`), shown below the queued text.
 - The images aren't stored anywhere by Hooivork: they are in Claude's transcript, like the text. The prompt that
-  `tasks.yml` keeps for a conversation, and that is shown until Claude has written the turn to its transcript, is
+  `workspaces.yml` keeps for a conversation, and that is shown until Claude has written the turn to its transcript, is
   only the text.
 
 ### Background tasks
@@ -183,7 +183,7 @@ The permission mode and model come from the **defaults for new conversations**:
 
 "Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name. The
 permission mode and model of a Claude conversation are in the footer below the message box (see "Permission mode
-and model" below). They are all stored in `tasks.yml` (API call `updateConversation`). A terminal only has a name.
+and model" below). They are all stored in `workspaces.yml` (API call `updateConversation`). A terminal only has a name.
 
 The name of a Claude conversation follows Claude's title for it, unless you gave it a name:
 
@@ -318,7 +318,7 @@ record of it). While its form is open the question itself isn't repeated in the 
 ## The log in the task's folder
 
 After every turn (finished, failed or stopped) the conversation is written to
-`~/.hooivork/tasks/<task id>/conversations/<conversation id>.html` (`src/server/chatlog.ts`).
+`~/.hooivork/workspaces/<task id>/conversations/<conversation id>.html` (`src/server/chatlog.ts`).
 
 - It is one self-contained HTML file: the styles are inline, there are no scripts and nothing is loaded from
   elsewhere. So it can be opened, mailed or archived by itself.
@@ -363,7 +363,7 @@ each turn Hooivork asks a small model (`turnoutcome.ts`):
   can't continue or finish without you: QUESTION. Claude finished and only offers optional further work ("Want me
   to also ...?"): DONE. An answer we don't understand, a failure or a timeout (60 seconds) counts as Done: a
   wrong "Done" is better than asking for attention for nothing.
-- The question is stored in `tasks.yml` (`question` on the conversation), so it survives a restart. It is cleared
+- The question is stored in `workspaces.yml` (`question` on the conversation), so it survives a restart. It is cleared
   when the next turn starts. The outcome of a turn that is no longer the latest one (you sent another message while
   it was being decided) is thrown away.
 - It is a guess by a model. Questions through `AskUserQuestion` (Needs your input) are exact.
@@ -375,14 +375,14 @@ visible tab (`unread.ts`). It is read again when a browser shows it in a visible
 message. Terminals work the same way, with a command (or the shell exiting by itself) as the turn, see
 [terminals.md](terminals.md). The browser tells the backend which conversation or terminal is selected and whether
 its tab is visible with the `view` message, sent again when you select another one and on every
-`visibilitychange`. The flag is stored in `tasks.yml`, so it survives a restart. Unread is shown next to the
+`visibilitychange`. The flag is stored in `workspaces.yml`, so it survives a restart. Unread is shown next to the
 status ("Done · Unread"), with the name in bold.
 
 ### Resume
 
 A restart of the backend cuts off running turns, and the open questions, permission requests and errors are only
 kept in memory. So that you can still see that something was going on (it isn't really Done), the
-`ConversationRunner` stores what each turn is doing in `tasks.yml` (`turnState` on the conversation) whenever that
+`ConversationRunner` stores what each turn is doing in `workspaces.yml` (`turnState` on the conversation) whenever that
 changes: `working` when a turn starts or a request is answered, `input` while a request waits, `error` when the
 turn failed. A turn that ends normally or that you stopped clears it.
 
@@ -399,14 +399,14 @@ you. It is available for Has a question, Needs your input and the Resume statuse
 terminals).
 
 - It clears the question and the stored turn state, and the status becomes Dismissed (`dismissed` in
-  `tasks.yml`), which is shown separately from Done but counts as Done for the task's status.
+  `workspaces.yml`), which is shown separately from Done but counts as Done for the task's status.
 - Dismissing Needs your input stops the turn, as Stop does: its open requests are denied.
 - The next turn clears it, also one Claude starts by itself.
 
 ### Archiving
 
 Archiving (see "Archiving conversations and terminals" in [ui.md](ui.md)) is stored as `archived` (the date) on
-the conversation in `tasks.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
+the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
 own conversation with the `archive_this_conversation` tool:
 
 - **Only when you ask.** The tool's description and the server's instructions tell Claude to use it only when you

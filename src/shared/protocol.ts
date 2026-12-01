@@ -26,6 +26,8 @@ export type ServerMessage =
   | { type: "changed" }
   /** The global settings were changed (in any browser) */
   | { type: "settings"; settings: Settings }
+  /** Plugins were enabled, disabled or got other settings: fetch them (and the lists, which they describe) again */
+  | { type: "plugins" }
   /** Claude's plan usage limits were fetched again (see server/usage.ts) */
   | { type: "usage"; usage: UsageReport }
   | ChatLiveMessage

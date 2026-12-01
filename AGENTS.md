@@ -64,6 +64,7 @@ and also run `npm run test:live`.
   push go over the WebSocket: add the message to `src/shared/protocol.ts`.
 - The terminal (`src/client/terminal/session.ts`) is deliberately plain DOM code around xterm.js. Don't turn its
   rendering into React state.
-- The UI calls them **workspaces**, the code and storage call them **tasks** (`Task`, `taskId`, `tasks.yml`,
-  `tasks/<task id>/`). Text the user or Claude sees says "workspace".
+- The UI and the names on disk (`workspaces.yml`, `workspaces/<task id>/`) call them **workspaces**, the code
+  calls them **tasks** (`Task`, `taskId`, the contents of `workspaces.yml`). Text the user or Claude sees says
+  "workspace".
 - Write "WebHare" with a capital W and H.

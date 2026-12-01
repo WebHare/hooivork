@@ -1,5 +1,5 @@
 /* Keeps a readable log of every Claude conversation in its task's folder:
-   ~/.hooivork/tasks/<task id>/conversations/<conversation id>.html
+   ~/.hooivork/workspaces/<task id>/conversations/<conversation id>.html
 
    It is one self-contained HTML file (styles inline, no scripts, nothing loaded from elsewhere), so it can be opened,
    mailed or archived by itself. It is written again from Claude's transcript after every turn. The transcript in

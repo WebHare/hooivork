@@ -34,9 +34,26 @@ test("the data of UniCoder (the old name) moves to the new folder, unless that e
   assert.ok(existsSync(from));
 });
 
+test("tasks.yml and tasks/ are renamed after workspaces, unless the new names exist", async () => {
+  const dir = path.join(home, "rename-test");
+  mkdirSync(path.join(dir, "tasks", "x"), { recursive: true });
+  writeFileSync(path.join(dir, "tasks.yml"), "tasks: []\n");
+  writeFileSync(path.join(dir, "tasks.yml.pre-merge"), "old\n");
+  assert.deepEqual(await config.migrateTaskNames(dir), ["tasks.yml", "tasks.yml.pre-merge", "tasks"]);
+  assert.equal(readFileSync(path.join(dir, "workspaces.yml"), "utf8"), "tasks: []\n");
+  assert.equal(readFileSync(path.join(dir, "workspaces.yml.pre-merge"), "utf8"), "old\n");
+  assert.ok(existsSync(path.join(dir, "workspaces", "x")));
+  assert.ok(!existsSync(path.join(dir, "tasks")) && !existsSync(path.join(dir, "tasks.yml")));
+  assert.deepEqual(await config.migrateTaskNames(dir), [], "nothing left to rename");
+
+  writeFileSync(path.join(dir, "tasks.yml"), "newer\n");
+  assert.deepEqual(await config.migrateTaskNames(dir), [], "the new name already exists");
+  assert.equal(readFileSync(path.join(dir, "workspaces.yml"), "utf8"), "tasks: []\n");
+});
+
 test("ids that become folder names are validated", () => {
   const taskId = state.newTaskId();
-  assert.equal(config.getTerminalDir(taskId, "abc123"), path.join(home, "tasks", taskId, "terminals", "abc123"));
+  assert.equal(config.getTerminalDir(taskId, "abc123"), path.join(home, "workspaces", taskId, "terminals", "abc123"));
   assert.throws(() => config.getTaskDir("../etc"), /Invalid task id/);
   assert.throws(() => config.getTerminalDir(taskId, "../x"), /Invalid conversation id/);
 });
@@ -114,7 +131,7 @@ test("tasks from before they had folders of their own get a copy of their worksp
 test("the conversation log is self-contained and escapes what isn't rendered HTML", async () => {
   const { renderChatLog } = await import("../src/server/chatlog.ts");
   const taskId = state.newTaskId();
-  assert.equal(config.getConversationLogPath(taskId, "abc123"), path.join(home, "tasks", taskId, "conversations", "abc123.html"));
+  assert.equal(config.getConversationLogPath(taskId, "abc123"), path.join(home, "workspaces", taskId, "conversations", "abc123.html"));
 
   const conv = { id: "abc123", sessionId: "s-1", name: "Fix <b>it</b>", prompt: "", started: "2026-11-27T10:40:42.958Z", startFolder: "/x", cwd: "/x & y" };
   const html = renderChatLog({ title: "A <task>" }, conv, [

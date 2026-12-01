@@ -3,7 +3,7 @@
 A terminal conversation is a bash shell (Apple's `/bin/bash` 3.2) in the browser. Next to the terminal is a log of
 the commands entered; clicking one scrolls to it and selects its output.
 
-A terminal is its recorded output, not a process. Its folder `~/.hooivork/tasks/<task id>/terminals/<conversation id>/`
+A terminal is its recorded output, not a process. Its folder `~/.hooivork/workspaces/<task id>/terminals/<conversation id>/`
 holds:
 
 - `output.log`: everything the shell wrote, append-only, including the escape codes. Replaying it rebuilds the screen

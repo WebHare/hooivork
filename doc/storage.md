@@ -9,13 +9,19 @@ before starting the new one. The browser moves what it remembered under the old 
 `localStorage`) too. The login cookie got a new name (`hooivork_token_<port>`), so open the URL the backend
 prints (or `/?token=<the token>`) once more; the token itself stays the same.
 
+The workspaces file and folder used to be named after tasks: `tasks.yml` (and its backup `tasks.yml.pre-merge`)
+and `tasks/`. When the backend starts, it renames each of them to `workspaces.yml`, `workspaces.yml.pre-merge`
+and `workspaces/`, unless something with the new name already exists (`migrateTaskNames` in `config.ts`). This
+happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one.
+
 ```
 ~/.hooivork/
   config.yml                         configuration (you edit this)
   settings.yml                       the settings changed in the UI (the backend writes this)
-  tasks.yml                          the workspaces (tasks in the code) and their conversations
+  plugins.yml                        the enabled plugins and their settings (the backend writes this)
+  workspaces.yml                     the workspaces (tasks in the code) and their conversations
   token                              the access token
-  tasks/
+  workspaces/
     <task id>/                       the big things of one task
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
@@ -25,11 +31,12 @@ prints (or `/?token=<the token>`) once more; the token itself stays the same.
           history                    its bash history
           meta.json                  { running, cwd }
       drafts.json                    the unsent texts in the message box, see below
+      <plugin name>/                 what a plugin keeps for the workspace, eg. vscode/ (see plugins.md)
 ```
 
-The rule: small things that describe a task go into `tasks.yml`, anything that grows goes into the task's own
-folder `tasks/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
-conversation" in [ui.md](ui.md)) moves its entry in `tasks.yml` and its log or terminal folder along.
+The rule: small things that describe a task go into `workspaces.yml`, anything that grows goes into the task's own
+folder `workspaces/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
+conversation" in [ui.md](ui.md)) moves its entry in `workspaces.yml` and its log or terminal folder along.
 
 `drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and
 under `""` the draft for a new conversation, the text with its selection (`selectionStart`, `selectionEnd`, offsets
@@ -49,7 +56,7 @@ Read once at startup. All settings are optional.
 ```yaml
 port: 7775            # also: --port, or the environment variable HOOIVORK_PORT
 host: 127.0.0.1       # see "Access control" in architecture.md before changing this
-plugins:              # the plugins to load, with their settings. See plugins.md
+plugins:              # only until plugins.yml exists: the plugins to enable, with their settings. See plugins.md
   webhare:
     command: [/path/to/runkit, "@myserver", wh]
 ```
@@ -64,7 +71,23 @@ The global settings, changed with the Settings button in the UI. The backend wri
 sendKey: mod-enter    # or enter
 ```
 
-## tasks.yml
+## plugins.yml
+
+Which plugins are enabled and their settings, changed on the Plugins page of the Settings dialog and the plugins'
+own pages (see [plugins.md](plugins.md)). The backend writes this file (atomically, through `updatePlugin` in
+`src/server/plugins.ts`) and every change applies right away. A plugin's settings stay when it is disabled.
+
+```yaml
+webhare:
+  enabled: true
+  settings:
+    command: [/path/to/runkit, "@myserver", wh]
+vscode:
+  enabled: false
+  settings: {}
+```
+
+## workspaces.yml
 
 The workspaces of the UI are stored as `tasks`.
 
@@ -114,7 +137,7 @@ Older versions of the file are converted when they are read:
   folders of its workspace; a task whose workspace is gone gets no folders (and shows that it has none until you
   add one). The workspaces' titles and the workspaces no task used are dropped.
 - Before that, tasks had a single working folder (`workFolder`). It becomes the task's only folder.
-- Before the backend first writes such a file, it copies it to `tasks.yml.pre-merge` (unless that file already
+- Before the backend first writes such a file, it copies it to `workspaces.yml.pre-merge` (unless that file already
   exists), so nothing is lost if you want to go back.
 - Tasks used to have the URL of a pull request (`pr`). It is dropped (without a backup) the next time the file is written.
 
@@ -123,6 +146,6 @@ Older versions of the file are converted when they are read:
 - `updated` changes when you edit the task (its title or folders), start or remove a conversation, or send a message. Claude's own
   activity inside a turn doesn't change it.
 - The file is written by `updateState` in `src/server/state.ts` only: updates run one at a time, and the file is
-  replaced atomically (written to `tasks.yml.tmp`, then renamed). The backend is the only writer; don't edit the
+  replaced atomically (written to `workspaces.yml.tmp`, then renamed). The backend is the only writer; don't edit the
   file while it runs, your change can be overwritten by its next update.
 - Ids end up in paths and arrive from the browser, so `config.ts` checks their format wherever a path is made.

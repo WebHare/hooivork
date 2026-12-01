@@ -18,7 +18,8 @@ each with its own folders, Claude Code conversations, terminals and todo list, a
 - **Notifications.** Optional desktop notifications when a conversation or terminal needs you while you're looking
   elsewhere.
 - **An app of its own.** Chrome and other Chromium browsers can install Hooivork as an app, in a window of its own.
-- **Plugins** for specific environments, such as [WebHare](#working-with-webhare).
+- **Plugins** for specific environments and tools, such as [WebHare](#working-with-webhare) and
+  [VS Code](#opening-a-workspace-in-vs-code). Enable them in Settings.
 
 ## Getting started
 
@@ -53,30 +54,25 @@ your shells, keep running. See [doc/development.md](doc/development.md).
 
 Without plugins a workspace's folders are plain folders. The WebHare plugin also lets a workspace work in a WebHare
 installation's platform checkout or in one of its modules, chosen by name (which keeps working when the module
-moves). To enable it, add it to `~/.hooivork/config.yml` (create the file if it doesn't exist):
-
-```yaml
-plugins:
-  webhare: {}
-```
+moves). To enable it, open **Settings**, go to **Plugins** and tick **WebHare**.
 
 The plugin runs the `wh` command to find the platform folder and the modules, so `wh` must work for the user
-running Hooivork. If `wh` isn't on your `PATH`, or you use WebHare runkit, set `command` to how `wh` should be run:
+running Hooivork. If `wh` isn't on your `PATH`, or you use WebHare runkit, set how `wh` should be run on the
+**WebHare** page of the Settings dialog, eg. `/path/to/webhare-runkit/bin/runkit @myserver wh`.
 
-```yaml
-plugins:
-  webhare:
-    command: [/path/to/webhare-runkit/bin/runkit, "@myserver", wh]
-```
-
-The configuration is read only when Hooivork starts, so restart it afterwards. The workspace dialog then offers two
-more types of folder:
+This applies right away. The workspace dialog then offers two more types of folder:
 
 - **WebHare platform**: the platform checkout (from `wh getrootdir`)
 - **WebHare module**: a module, chosen from `wh getmodulelist` and found with `wh getmoduledir`
 
 WebHare doesn't need to be running. The plugin serves one WebHare installation. For details see
 [doc/plugins.md](doc/plugins.md).
+
+## Opening a workspace in VS Code
+
+Enable the **VS Code** plugin in **Settings** → **Plugins**. Every workspace's context menu then has **Open in VS
+Code**, which opens all of the workspace's folders, in their order, as one VS Code workspace. Its settings page sets
+another command to open it with (eg. `code`). See [doc/plugins.md](doc/plugins.md).
 
 ## Security
 
