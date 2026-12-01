@@ -19,10 +19,33 @@ import { showWaitingCount } from "./attentionbadge.ts";
 import { clearDraft, hasDraft, moveDraft } from "./drafts.ts";
 import { conversationDragType, formatDate, makeNewRow, newRowId, newRowTaskId, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
-import { useStoredState } from "./storedstate.ts";
+import { readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
+
+/** The conversation last selected in each workspace (task id → conversation id), remembered in the browser so
+    switching back to a workspace selects it again */
+function readSelectedConversations(): Record<string, string> {
+  const stored = readStoredJSON("selectedConversations");
+  return stored && typeof stored === "object" ? stored as Record<string, string> : {};
+}
+
+function rememberSelectedConversation(taskId: string, convId: string) {
+  const selected = readSelectedConversations();
+  if (convId)
+    selected[taskId] = convId;
+  else
+    delete selected[taskId];
+  storeJSON("selectedConversations", selected);
+}
+
+/** The conversation to select when switching to a workspace: the one selected there before. A (New) row only if it
+    still holds a draft, otherwise it went away when you left it */
+function rememberedConversation(taskId: string): string {
+  const id = readSelectedConversations()[taskId] ?? "";
+  return id === newRowId(taskId) && !hasDraft(taskId, "") ? "" : id;
+}
 
 export function App() {
   /** "1": the workspaces column is collapsed, a pulldown above the conversations selects the workspace instead */
@@ -31,7 +54,7 @@ export function App() {
   const [conversationScope, setConversationScope] = useStoredState("conversationScope", "");
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [taskId, setTaskId] = useStoredState("task", "");
-  const [convId, setConvId] = useState("");
+  const [convId, setConvId] = useState(() => taskId ? rememberedConversation(taskId) : "");
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const { connected, refresh } = useBackendChanges();
@@ -60,6 +83,12 @@ export function App() {
 
   useReportView(convId);
 
+  //Remember the selection per workspace. taskId and convId change together (React batches the updates)
+  useEffect(() => {
+    if (taskId)
+      rememberSelectedConversation(taskId, convId);
+  }, [taskId, convId]);
+
   //The browser tab's title and favicon show how many conversations wait for you (see attentionbadge.ts)
   useEffect(() => {
     void showWaitingCount(tasks.reduce((sum, t) => sum + t.waiting, 0));
@@ -87,7 +116,7 @@ export function App() {
     if (id !== taskId) {
       leaveNewRow();
       resetConversations();
-      setConvId("");
+      setConvId(id ? rememberedConversation(id) : "");
       setTaskId(id);
     }
   }
@@ -134,6 +163,7 @@ export function App() {
     if (task && confirm(`Delete workspace '${task.title}'?\n\nRunning Claude turns and shells are stopped, and the logs of its terminals and conversations are deleted. Claude's own transcripts are kept. Its folders themselves are not touched.`)) {
       await api.deleteTask({ taskId: task.id });
       selectTask("");
+      rememberSelectedConversation(task.id, "");
     }
   });
 

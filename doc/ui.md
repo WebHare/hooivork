@@ -6,6 +6,11 @@ The window has three columns: the workspaces, the conversations of the selected 
 list below them, and the selected conversation (a chat log or a terminal). The borders between the parts can be
 dragged; their sizes are remembered in the browser.
 
+Each workspace keeps its own selected conversation: switching to another workspace and back selects the
+conversation (or terminal) that was selected there before, also after reloading the page (it is remembered in the
+browser). A remembered (New) row is only selected again if it still holds a draft; one without a draft went away
+when you left it. If the remembered conversation no longer exists, none is selected.
+
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
