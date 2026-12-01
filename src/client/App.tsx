@@ -80,6 +80,13 @@ export function App() {
   const [suggestion, setSuggestion] = useState("");
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversationSettings" | "moveConversation" | "settings">("");
   const settings = useSettings();
+  /** The items the plugins add to a workspace's context menu. Plugins are loaded when the backend starts, so
+      they're fetched again when the connection comes back */
+  const [workspaceActions, setWorkspaceActions] = useState<Array<{ id: string; title: string }>>([]);
+  useEffect(() => {
+    if (connected)
+      api.getWorkspaceActions().then(setWorkspaceActions, () => { });
+  }, [connected]);
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
       the footer below the message box while no conversation was selected */
   const [storedPermissionMode, setStoredPermissionMode] = useStoredState("newConversation.permissionMode", "");
@@ -375,6 +382,8 @@ export function App() {
           menu={t => [
             { label: "New conversation", action: () => newConversation(t.id) },
             { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
+            ...workspaceActions.length ? ["separator" as const] : [],
+            ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ taskId: t.id, actionId: a.id })) })),
             "separator",
             { label: "Properties…", action: () => setDialog("task") },
             "separator",

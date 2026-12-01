@@ -30,6 +30,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
           history                    its bash history
           meta.json                  { running, cwd }
       drafts.json                    the unsent texts in the message box, see below
+      <plugin name>/                 what a plugin keeps for the workspace, eg. vscode/ (see plugins.md)
 ```
 
 The rule: small things that describe a task go into `workspaces.yml`, anything that grows goes into the task's own

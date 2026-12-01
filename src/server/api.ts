@@ -14,7 +14,7 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
-import { getWorkFolderType, getWorkFolderTypes } from "./plugins.ts";
+import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, getWorkspaceActions } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { describeWorkFolder, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
@@ -269,6 +269,30 @@ export function createAPI(services: Services) {
         }
         return { type: type.type, title: type.title, input: type.input, valueTitle: type.valueTitle ?? "", options, error };
       }));
+    },
+
+    /** The items plugins add to the context menu of a workspace */
+    async getWorkspaceActions() {
+      return getWorkspaceActions();
+    },
+
+    /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */
+    async runWorkspaceAction({ taskId, actionId }: { taskId: string; actionId: string }) {
+      const { plugin, action } = getWorkspaceAction(actionId);
+      const task = getTask(await readState(), taskId);
+      const folders: string[] = [];
+      for (const folder of task.folders) {
+        try {
+          const resolved = await resolveWorkFolder(folder);
+          if (!folders.includes(resolved))
+            folders.push(resolved);
+        } catch {
+          //left out: the workspace's dialog shows the error
+        }
+      }
+      const dataDir = path.join(getTaskDir(task.id), plugin);
+      await mkdir(dataDir, { recursive: true });
+      await action.run({ taskId: task.id, title: task.title, folders, dataDir });
     },
 
     async getTask({ taskId }: { taskId: string }) {

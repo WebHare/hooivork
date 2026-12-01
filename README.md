@@ -18,7 +18,8 @@ each with its own folders, Claude Code conversations, terminals and todo list, a
 - **Notifications.** Optional desktop notifications when a conversation or terminal needs you while you're looking
   elsewhere.
 - **An app of its own.** Chrome and other Chromium browsers can install Hooivork as an app, in a window of its own.
-- **Plugins** for specific environments, such as [WebHare](#working-with-webhare).
+- **Plugins** for specific environments and tools, such as [WebHare](#working-with-webhare) and
+  [VS Code](#opening-a-workspace-in-vs-code).
 
 ## Getting started
 
@@ -77,6 +78,18 @@ more types of folder:
 
 WebHare doesn't need to be running. The plugin serves one WebHare installation. For details see
 [doc/plugins.md](doc/plugins.md).
+
+## Opening a workspace in VS Code
+
+Add the VS Code plugin to `~/.hooivork/config.yml` and restart Hooivork:
+
+```yaml
+plugins:
+  vscode: {}
+```
+
+Every workspace's context menu then has **Open in VS Code**, which opens all of the workspace's folders, in their
+order, as one VS Code workspace. See [doc/plugins.md](doc/plugins.md).
 
 ## Security
 
