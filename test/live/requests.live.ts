@@ -281,7 +281,7 @@ test("Claude drafts a new conversation in another workspace without starting it,
   const done = await wait("the end of the turn", l => !l.running);
   assert.equal(done.error, "");
   assert.deepEqual(done.requests, []);
-  const draft = (await api.getDrafts({ taskId: frontendId }))[""];
+  const draft = Object.entries(await api.getDrafts({ taskId: frontendId })).find(([id]) => id.startsWith("new-"))?.[1];
   assert.ok(draft, "expected a draft for a new conversation in the Frontend redesign workspace");
   assert.match(draft.text, /sticky/i);
   assert.deepEqual(await api.listConversations({ taskId: frontendId }), [], "the conversation isn't started");
