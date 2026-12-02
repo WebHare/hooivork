@@ -9,7 +9,7 @@
    turned off on its settings page. See doc/plugins.md and doc/vscode-extension.md */
 
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,24 +71,32 @@ const hooivorkVersion = String((JSON.parse(readFileSync(path.join(packageRoot, "
 /** The versions of the extension known to be installed, by the CLI that was asked, so it is only checked once */
 const installed = new Map<string, string>();
 
+/** Run VS Code's CLI. Returns its output */
+async function runCli(cli: string[], args: string[], timeout: number) {
+  try {
+    return (await execFileAsync(cli[0], [...cli.slice(1), ...args], { timeout })).stdout;
+  } catch (e) {
+    throw new Error(`'${[...cli, ...args].join(" ")}' failed: ${(e as Error & { stderr?: string }).stderr?.trim() || (e as Error).message}`);
+  }
+}
+
+/** Install the extension from `vsix` with VS Code's CLI, also when this version is installed already */
+export async function installExtension(cli: string[], vsix: string, version: string) {
+  await runCli(cli, ["--install-extension", vsix, "--force"], 120_000);
+  installed.set(cli.join("\0"), version);
+}
+
 /** Install the extension from `vsix` with VS Code's CLI, unless `version` of it is installed already. Returns
     whether it installed it */
 export async function ensureExtension(cli: string[], vsix: string, version: string): Promise<boolean> {
-  const key = cli.join("\0");
-  if (installed.get(key) === version)
+  if (installed.get(cli.join("\0")) === version)
     return false;
-  const run = async (args: string[], timeout: number) => {
-    try {
-      return (await execFileAsync(cli[0], [...cli.slice(1), ...args], { timeout })).stdout;
-    } catch (e) {
-      throw new Error(`'${[...cli, ...args].join(" ")}' failed: ${(e as Error & { stderr?: string }).stderr?.trim() || (e as Error).message}`);
-    }
-  };
-  const list = await run(["--list-extensions", "--show-versions"], 30_000);
+  const list = await runCli(cli, ["--list-extensions", "--show-versions"], 30_000);
   const current = list.split("\n").some(line => line.trim().toLowerCase() === `${extensionId}@${version}`);
-  if (!current)
-    await run(["--install-extension", vsix, "--force"], 120_000);
-  installed.set(key, version);
+  if (current)
+    installed.set(cli.join("\0"), version);
+  else
+    await installExtension(cli, vsix, version);
   return !current;
 }
 
@@ -122,10 +130,24 @@ export const settingFields: PluginSettingField[] = [
 export function createPlugin(settings: Record<string, unknown>): Plugin {
   const command = Array.isArray(settings.command) && settings.command.length ? settings.command.map(String) : defaultCommand;
   const cli = Array.isArray(settings.cli) && settings.cli.length ? settings.cli.map(String) : defaultCli;
-  const installExtension = settings.installExtension !== false;
+  const autoInstall = settings.installExtension !== false;
 
   return {
     name: "vscode",
+    settingsActions: [
+      {
+        id: "reinstall",
+        title: "Reinstall the extension in VS Code",
+        hint: "Installs Hooivork's extension again, also when VS Code has this version already, eg. after you rebuilt it with npm run build:vsix",
+        run: async () => {
+          if (!existsSync(vsixPath))
+            throw new Error(`There is no packaged extension at ${vsixPath}. Build it first with npm run build:vsix`);
+          await installExtension(cli, vsixPath, hooivorkVersion);
+          const built = statSync(vsixPath).mtime.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+          return `Installed version ${hooivorkVersion} (built ${built}). Run Developer: Reload Window in the VS Code windows that show Hooivork to load it.`;
+        }
+      }
+    ],
     workspaceActions: [
       {
         id: "open",
@@ -136,7 +158,7 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
           const file = await writeWorkspaceFile(dataDir, title, folders);
           //A checkout that wasn't built has no extension to install: open it without
           let installError = "";
-          if (installExtension && existsSync(vsixPath))
+          if (autoInstall && existsSync(vsixPath))
             await ensureExtension(cli, vsixPath, hooivorkVersion).catch((e: Error) => installError = e.message);
           try {
             await execFileAsync(command[0], [...command.slice(1), file], { timeout: 15_000 });

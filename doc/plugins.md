@@ -10,8 +10,8 @@ checkbox to enable it and a line on what it adds.
 
 - Enabling or disabling a plugin applies right away, without a restart, and in every open browser: the folder
   types, the workspace menu and the Settings dialog follow.
-- An enabled plugin that has settings gets a page of its own in the Settings dialog, titled after the plugin (eg.
-  **WebHare**), below Plugins. Disabling the plugin hides the page; its settings are kept for when you enable it
+- An enabled plugin that has settings or settings actions gets a page of its own in the Settings dialog, titled
+  after the plugin (eg. **WebHare**), below Plugins. Disabling the plugin hides the page; its settings are kept for when you enable it
   again. A field is saved when it loses the focus or on Enter, and applies right away. An empty field removes the
   setting, so the plugin uses its default (shown as the field's placeholder).
 - A plugin that can't be created with its settings (eg. an invalid command) shows the error on the Plugins page and
@@ -26,6 +26,7 @@ checkbox to enable it and a line on what it adds.
 - Add **working folder types**, see below.
 - Add **workspace actions**: items in the context menu of every workspace, eg. "Open in VS Code", see below.
 - Describe its **settings**, from which its page in the Settings dialog is built.
+- Add **settings actions**: buttons on its page in the Settings dialog, eg. "Reinstall the extension in VS Code".
 
 A plugin needs no code in the browser: the UI is built from these descriptions.
 
@@ -76,6 +77,18 @@ A plugin module exports `settingFields`, the fields of its settings page (`Plugi
 
 The settings arrive in `createPlugin(settings)`. A plugin must handle missing or wrongly typed settings itself
 (using its default), and throw if they're unusable.
+
+### Settings actions
+
+A settings action (`SettingsAction`) is a button below the fields of the plugin's settings page. It has an `id`
+(unique within the plugin, the UI knows it as `<plugin>:<id>`), a `title` (the button's label), an optional `hint`
+(shown below the button) and `run()`, which returns a message. Like workspace actions they are part of the created
+`Plugin`, so they exist only while the plugin is enabled and use its current settings.
+
+- Clicking the button runs the action in the backend (the API call `runSettingsAction`). While it runs, the button
+  is disabled and its label ends in "…".
+- When it's done, the message it returned is shown below the button; when it fails, its error (in red). The result
+  stays until the button is clicked again or the page is left.
 
 ## Writing a plugin
 
@@ -141,3 +154,14 @@ Before it opens the file, it makes sure Hooivork's VS Code extension is installe
 - The `.vsix` is made by `npm run build` (`dist/vscode/hooivork-vscode.vsix`). A checkout that wasn't built has
   none: then it opens the window without installing anything.
 - If installing fails, the window is still opened, and the error says the extension couldn't be installed.
+
+Its settings page has a button **Reinstall the extension in VS Code** (a settings action), for when VS Code should
+get the extension again although it has this version, eg. after you rebuilt it with `npm run build:vsix` while
+developing (the version only changes with a new Hooivork, so Open in VS Code doesn't install it then):
+
+- It always installs the `.vsix` with the command line tool from the settings (`--install-extension <vsix>
+  --force`), without asking which version VS Code has. It doesn't build the `.vsix`.
+- When it's done, it says which version it installed and when that `.vsix` was built, and that you need to run
+  **Developer: Reload Window** in the VS Code windows that show Hooivork, as a running extension isn't replaced.
+- Without a `.vsix` (a checkout that wasn't built), it fails with an error saying to run `npm run build:vsix`
+  first; if the tool fails, its error is shown.

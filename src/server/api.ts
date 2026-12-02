@@ -16,7 +16,7 @@ import type { PromptImage } from "../shared/images.ts";
 import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
-import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
+import { getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Blocker, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
@@ -343,6 +343,12 @@ export function createAPI(services: Services) {
     /** Enable or disable a plugin, or replace its settings. Every browser is told to fetch the plugins again */
     async updatePlugin({ name, enabled, settings }: { name: string; enabled?: boolean; settings?: Record<string, unknown> }) {
       await updatePlugin(name, { enabled, settings });
+    },
+
+    /** Run a settings action of a plugin: a button on its page in the Settings dialog. Returns the message to show */
+    async runSettingsAction({ actionId }: { actionId: string }): Promise<{ message: string }> {
+      const { action } = getSettingsAction(actionId);
+      return { message: await action.run() };
     },
 
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */

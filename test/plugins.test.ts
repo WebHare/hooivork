@@ -14,7 +14,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
-const { ensureExtension, extensionId, slugify, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
+const { ensureExtension, extensionId, installExtension, slugify, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
 
 const api = createAPI({ conversations: {} as never, terminals: {} as never });
 
@@ -126,4 +126,34 @@ test("the VS Code plugin installs its extension only when VS Code doesn't have t
   assert.deepEqual(calls().slice(2), ["--list-extensions --show-versions"]);
 
   await assert.rejects(ensureExtension([path.join(dir, "missing")], "/x/hooivork.vsix", "1.0.0"), /failed/);
+});
+
+test("the VS Code plugin's settings page has a button that installs its extension again, also when VS Code has it", async () => {
+  const dir = mkdtempSync(path.join(home, "fakecode-"));
+  const cli = path.join(dir, "code");
+  writeFileSync(cli, `#!/bin/sh\necho "$@" >> "${dir}/calls"\nif [ "$1" = "--list-extensions" ]; then echo "${extensionId}@2.0.0"; fi\n`, { mode: 0o755 });
+  const calls = () => existsSync(path.join(dir, "calls")) ? readFileSync(path.join(dir, "calls"), "utf8").trim().split("\n") : [];
+
+  await installExtension([cli], "/x/hooivork.vsix", "2.0.0");
+  assert.deepEqual(calls(), ["--install-extension /x/hooivork.vsix --force"], "installed without asking what VS Code has");
+  assert.equal(await ensureExtension([cli], "/x/hooivork.vsix", "2.0.0"), false);
+  assert.equal(calls().length, 1, "known to be installed now");
+
+  await plugins.updatePlugin("vscode", { enabled: true, settings: { cli: [cli] } });
+  const vscode = (await plugins.listPlugins()).find(p => p.name === "vscode")!;
+  assert.deepEqual(vscode.settingsActions.map(a => ({ id: a.id, title: a.title })), [{ id: "vscode:reinstall", title: "Reinstall the extension in VS Code" }]);
+  assert.ok(vscode.settingsActions[0].hint);
+
+  if (existsSync(vsixPath)) { //a built checkout
+    const { message } = await api.runSettingsAction({ actionId: "vscode:reinstall" });
+    assert.match(message, /^Installed version .* Reload Window/);
+    assert.equal(calls().at(-1), `--install-extension ${vsixPath} --force`);
+  } else {
+    await assert.rejects(api.runSettingsAction({ actionId: "vscode:reinstall" }), /npm run build:vsix/);
+  }
+
+  await assert.rejects(api.runSettingsAction({ actionId: "vscode:nope" }), /Unknown settings action/);
+  await plugins.updatePlugin("vscode", { enabled: false });
+  await assert.rejects(api.runSettingsAction({ actionId: "vscode:reinstall" }), /is its plugin enabled/);
+  assert.deepEqual((await plugins.listPlugins()).find(p => p.name === "vscode")!.settingsActions, []);
 });

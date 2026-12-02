@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, type Settings } from "../../shared/settings.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
-import type { PluginInfo } from "../api.ts";
+import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
@@ -35,7 +35,7 @@ function getPages(plugins: PluginInfo[]): Page[] {
     { key: "general", title: "General", render: () => <GeneralSettings /> },
     { key: "blockers", title: "Blockers", render: () => <BlockerSettings /> },
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
-    ...plugins.filter(p => p.enabled && p.settingFields.length).map(p => ({
+    ...plugins.filter(p => p.enabled && (p.settingFields.length || p.settingsActions.length)).map(p => ({
       key: `plugin:${p.name}`, title: p.title, render: () => <PluginSettings key={p.name} name={p.name} />
     }))
   ];
@@ -265,9 +265,36 @@ function PluginSettings({ name }: { name: string }) {
         </div>
       );
     })}
+    {plugin.settingsActions.map(action => <SettingsActionButton key={action.id} action={action} />)}
     {plugin.error && <div className="error">Cannot load {plugin.title} with these settings: {plugin.error}</div>}
     {error && <div className="error">{error}</div>}
   </>;
+}
+
+/** A button a plugin puts on its settings page (a settings action), with what came of the last click */
+function SettingsActionButton({ action }: { action: PluginInfo["settingsActions"][number] }) {
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<{ message: string; failed: boolean } | null>(null);
+
+  async function run() {
+    setRunning(true);
+    setResult(null);
+    try {
+      setResult({ message: (await api.runSettingsAction({ actionId: action.id })).message, failed: false });
+    } catch (e) {
+      setResult({ message: (e as Error).message, failed: true });
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="field">
+      <div><button type="button" disabled={running} onClick={() => void run()}>{running ? `${action.title}…` : action.title}</button></div>
+      {action.hint && <div className="hint">{action.hint}</div>}
+      {result && <div className={result.failed ? "error" : "hint"}>{result.message}</div>}
+    </div>
+  );
 }
 
 /** How to send a message, for the message box's placeholder */
