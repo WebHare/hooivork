@@ -33,7 +33,7 @@ test("without plugins.yml, the plugins of config.yml are enabled", async () => {
   const vscode = list.find(p => p.name === "vscode")!;
   assert.equal(vscode.enabled, true);
   assert.deepEqual(vscode.settings, { command: ["code"] });
-  assert.deepEqual(vscode.workspaceActions, [{ id: "vscode:open", title: "Open in VS Code" }]);
+  assert.deepEqual(vscode.workspaceActions, [{ id: "vscode:open", title: "Open in VS Code", toolbar: true }]);
   assert.equal(list.find(p => p.name === "webhare")!.enabled, false);
   assert.ok(!plugins.getWorkFolderTypes().some(t => t.type.startsWith("webhare:")));
 });
@@ -156,4 +156,11 @@ test("the VS Code plugin's settings page has a button that installs its extensio
   await plugins.updatePlugin("vscode", { enabled: false });
   await assert.rejects(api.runSettingsAction({ actionId: "vscode:reinstall" }), /is its plugin enabled/);
   assert.deepEqual((await plugins.listPlugins()).find(p => p.name === "vscode")!.settingsActions, []);
+});
+
+test("Open in Terminal needs a primary folder that resolves (the folder itself is not opened in a test)", async () => {
+  await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/nonexistent/wh"] } });
+  const gone = await api.addTask({ title: "Gone", folders: [{ type: "webhare:module", value: "gone" }] });
+  await assert.rejects(api.openTaskInTerminal({ taskId: gone }), /'wh getmoduledir gone' failed/);
+  await plugins.updatePlugin("webhare", { enabled: false });
 });

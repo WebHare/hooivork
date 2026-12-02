@@ -252,8 +252,13 @@ when it started, until its next message.
 The menu of a draft for a new conversation: Discard… (removes the row and the message started in it, after asking if
 there is one).
 
-The workspace's menu: New conversation, New terminal, the items the enabled plugins add (eg. Open in VS Code, see
-[plugins.md](plugins.md)), Properties…, Delete…
+The workspace's menu: New conversation, New terminal, Open in Terminal, the items the enabled plugins add (eg. Open in
+VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
+
+**Open in Terminal** (the menu, or the toolbar) opens a new macOS Terminal window in the workspace's primary folder (the
+first one), with `open -a Terminal <folder>`. If that folder can't be resolved (eg. its plugin is disabled), the error bar says why.
+The toolbar also has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
+is selected.
 
 The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),

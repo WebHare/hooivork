@@ -335,6 +335,7 @@ export function App() {
           menu={t => [
             { label: "New conversation", action: () => newConversation(t.id) },
             { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
+            { label: "Open in Terminal", action: () => void run(() => api.openTaskInTerminal({ taskId: t.id })) },
             ...workspaceActions.length ? ["separator" as const] : [],
             ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ taskId: t.id, actionId: a.id })) })),
             "separator",
@@ -403,6 +404,8 @@ export function App() {
         <button onClick={() => setDialog("newTask")}>New workspace</button>
         <button disabled={!task} onClick={() => newConversation(taskId)}>New conversation</button>
         <button disabled={!task} onClick={() => void newTerminal()}>New terminal</button>
+        <button disabled={!task} onClick={() => void run(() => api.openTaskInTerminal({ taskId }))}>Open in Terminal</button>
+        {workspaceActions.filter(a => a.toolbar).map(a => <button key={a.id} disabled={!task} onClick={() => void run(() => api.runWorkspaceAction({ taskId, actionId: a.id }))}>{a.title}</button>)}
         <button disabled={!task} onClick={() => setDialog("task")}>Properties</button>
         <button disabled={!task} onClick={() => void deleteTask(task)}>Delete</button>
         <span className="toolbar__spacer" />

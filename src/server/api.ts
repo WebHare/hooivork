@@ -10,7 +10,7 @@ import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
 import { findForkPoint, getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
-import { getResumeCommand, openInTerminal } from "./claude.ts";
+import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
@@ -349,6 +349,14 @@ export function createAPI(services: Services) {
     async runSettingsAction({ actionId }: { actionId: string }): Promise<{ message: string }> {
       const { action } = getSettingsAction(actionId);
       return { message: await action.run() };
+    },
+
+    /** Open macOS Terminal in the primary folder of a workspace. Fails if it has none, or it can't be resolved */
+    async openTaskInTerminal({ taskId }: { taskId: string }) {
+      const task = getTask(await readState(), taskId);
+      if (!task.folders.length)
+        throw new Error(`Workspace '${task.title}' has no folders`);
+      await openFolderInTerminal(await resolveWorkFolder(task.folders[0]));
     },
 
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */
