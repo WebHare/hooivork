@@ -284,7 +284,8 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 
-The dialog has the title and the folders. A title is required.
+The dialog has the title, the folders and the work locations (see below). A title is required. Nothing is stored
+until OK, except the work locations, which apply at once.
 
 ### Folders
 
@@ -307,6 +308,23 @@ The dialog has the title and the folders. A title is required.
 Changes to the folders apply to the next turn of every conversation of the workspace: the other folders are
 determined again each time a turn starts. A secondary folder that can't be resolved (eg. its plugin is disabled) is
 left out; only a primary folder that can't be resolved stops a conversation or terminal from starting.
+
+### Work locations
+
+Claude often makes git checkouts of its own for a workspace's work, eg. with `git worktree add`, so it can work on
+something without touching the primary folder. The **Work locations** section of the dialog lists them, in the order
+Claude listed them:
+
+- Claude lists a checkout with its `add_work_location` tool right after it creates it (see
+  [conversations.md](conversations.md)). Each row shows its branch (**Detached HEAD** when there is none) and its
+  path. Listing a checkout again only updates its branch; a folder inside a checkout lists the checkout itself.
+- A checkout whose folder is gone (eg. the worktree was removed) stays listed, marked **The folder is gone**.
+- **Remove** forgets a checkout. Its folder is kept, and nothing on disk is changed. Removing applies at once, like
+  the todo list, not at OK.
+- Changing the work locations doesn't count as updating the workspace.
+- Claude lists only git checkouts; anything else is refused with the reason. A checkout that was never listed isn't
+  shown: the list is what Claude reported, not a scan of the folders.
+- The list is stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)).
 
 Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
 such a file gives every task a copy of its workspace's folders, see [storage.md](storage.md).

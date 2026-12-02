@@ -34,7 +34,8 @@ turns, stops Vite and exits.
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location` |
+| `worklocations.ts` | A workspace's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |

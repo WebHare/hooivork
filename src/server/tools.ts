@@ -4,6 +4,7 @@
    - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
+   - add_work_location lists a git checkout Claude made for the workspace's work (worklocations.ts)
    - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
      (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
@@ -20,14 +21,16 @@ import { describeWorkFolder, readState, type Conversation, type Task } from "./s
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
+import * as path from "node:path";
+import { addWorkLocation } from "./worklocations.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
-    todo list, the lists of workspaces and conversations, add a draft for a new conversation, archive the conversation or
+    todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker"].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -48,6 +51,8 @@ Hooivork has other workspaces too. list_workspaces lists them all.
 To find a conversation (eg. "my earlier conversation about X"), call list_conversations with a query: it searches the names and first prompts of the conversations, in all workspaces or one. A Claude session id (eg. the name of a transcript file in ~/.claude/projects that you found with grep) also finds its conversation. Each conversation and workspace comes with a link that opens it in Hooivork, and draft_new_conversation gives the link of the draft it adds (which becomes the conversation's when the user sends it), so you can link it right away. When you refer to a conversation or workspace, write a Markdown link with exactly that link, eg. [the conversation about the login page](http://127.0.0.1:7775/#!/workspace/<id>/conversation/<id>): never build such a link yourself. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
 
 To hand files to that conversation (eg. a mockup, a screenshot or notes that aren't part of the workspace's folders), pass their absolute paths in draft_new_conversation's attachments: Hooivork copies them into the draft, shows them to the user, and gives the new conversation their paths when the draft is sent. Never put files of your own anywhere in Hooivork's data folder (~/.hooivork, or $HOOIVORK_HOME): it belongs to Hooivork. Make files you hand over in the workspace's folders or a temporary folder, and attach them.
+
+When you create a git checkout for your own temporary work (eg. with git worktree add, or a clone in a temporary folder), call add_work_location with its folder right after creating it, so the user sees it in the workspace's properties. Do it without asking. Only for checkouts you create: not for the workspace's own folders.
 
 When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.
 
@@ -272,6 +277,28 @@ export function instructionsFor(taskId: string, convId: string) {
   return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
 }
 
+/** The add_work_location tool. `cwd` is the folder the conversation runs in: a relative folder is relative to it */
+export function workLocationTools(taskId: string, cwd: string) {
+  return {
+    addWorkLocation: tool("add_work_location",
+      "List a git checkout that you created for this work, eg. a git worktree or a clone in a temporary folder, in the workspace's properties in Hooivork, so the user sees it. Call it right after you create the checkout. The folder must be a git checkout. Listing a checkout that is listed already does nothing. It doesn't change anything on disk.",
+      {
+        folder: z.string().describe("The checkout's folder: absolute, or relative to the folder this conversation runs in")
+      },
+      async ({ folder }) => {
+        try {
+          if (!folder.trim())
+            throw new Error("No folder given");
+          const top = await addWorkLocation(taskId, path.resolve(cwd, folder.trim()));
+          return { content: [{ type: "text", text: `Listed the checkout ${top} in the workspace's properties.` }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { alwaysLoad: true })
+  };
+}
+
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
     see archiveTool, `approveBlocker`: see blockerTool */
 export function createToolServer({ cwd, taskId, convId, archive, approveBlocker }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean }) {
@@ -279,6 +306,6 @@ export function createToolServer({ cwd, taskId, convId, archive, approveBlocker 
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker)]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, cwd))]
   });
 }

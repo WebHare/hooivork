@@ -26,6 +26,7 @@ import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
+import { listWorkLocations, removeWorkLocation } from "./worklocations.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { acceptBlocker, expandBlockedCommand, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, parseBlockedCommand, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
@@ -497,6 +498,19 @@ export function createAPI(services: Services) {
         getTodo(task, todoId);
         task.todos = task.todos!.filter(t => t.id !== todoId);
       });
+    },
+
+    /* The work locations: the git checkouts Claude listed for the task (see worklocations.ts). Changing them doesn't
+       count as updating the task either */
+
+    /** The task's work locations, in the order they were listed, and whether each folder is gone */
+    async listWorkLocations({ taskId }: { taskId: string }) {
+      return await listWorkLocations(taskId);
+    },
+
+    /** Forget a work location. Its folder is kept */
+    async removeWorkLocation({ taskId, location }: { taskId: string; location: string }) {
+      await removeWorkLocation(taskId, location);
     },
 
     /** Delete a task. Running Claude turns are interrupted, shells are stopped and the task's folder (the logs of

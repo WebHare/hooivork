@@ -236,6 +236,17 @@ test("The todo tools are allowed without asking", async () => {
   assert.deepEqual(live.requests, []);
 });
 
+test("The work location tool is allowed without asking", async () => {
+  let answer: PermissionResult | undefined;
+  const { runner, convId } = await setup(async function* (turn) {
+    answer = await turn.ask("mcp__hooivork__add_work_location", { folder: "missing" });
+    yield resultMessage();
+  });
+  const live = await until(runner, convId, ended);
+  assert.equal(answer?.behavior, "allow");
+  assert.deepEqual(live.requests, []);
+});
+
 test("The workspace tools are allowed without asking", async () => {
   const answers: PermissionResult[] = [];
   const { runner, convId } = await setup(async function* (turn) {
