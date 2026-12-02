@@ -120,6 +120,11 @@ builds the webview's UI with `vite.vscode.config.ts` into `vscode-extension/medi
 and bundles the extension with esbuild into `vscode-extension/dist/extension.cjs`. Neither is committed. `npm run
 build:vsix` does that and packages the result into `dist/vscode/hooivork-vscode.vsix`.
 
+The webview's UI doesn't hot-reload like the browser's: VS Code runs the installed copy. After a change to the UI
+(also in shared components like the chat), run `npm run build:vsix` and then **Reinstall the extension in VS Code**
+on the plugin's settings page (see "The VS Code plugin" in [plugins.md](plugins.md)), and **Developer: Reload
+Window** in VS Code. Open in VS Code doesn't do this by itself, as the version stays the same.
+
 To try it, open `vscode-extension/` as an extension in development: `code --extensionDevelopmentPath=$PWD/vscode-extension`,
 or F5 with a launch configuration of type `extensionHost`. To keep it away from your real Hooivork, start a second
 backend (see [development.md](development.md)), put its port in that data folder's `config.yml`, and set

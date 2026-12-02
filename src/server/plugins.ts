@@ -2,7 +2,8 @@
 
    A plugin can add working folder types: ways to point a task at a folder other than by its path (eg. "the WebHare
    module named X", which keeps working when that module moves). And it can add workspace actions: items in the
-   context menu of a workspace (eg. "Open in VS Code").
+   context menu of a workspace (eg. "Open in VS Code"), and settings actions: buttons on its page in the Settings
+   dialog (eg. "Reinstall the extension in VS Code").
 
    Which plugins are enabled, and their settings, is stored in ~/.hooivork/plugins.yml and changed in the Settings
    dialog. A change applies right away: the enabled plugins are created again with their new settings. */
@@ -51,10 +52,23 @@ export interface WorkspaceAction {
   run(context: WorkspaceActionContext): Promise<void>;
 }
 
+/** A button on the plugin's page in the Settings dialog */
+export interface SettingsAction {
+  /** Unique within the plugin. The UI knows it as "<plugin name>:<id>" */
+  id: string;
+  /** The button's label, eg. "Reinstall the extension in VS Code" */
+  title: string;
+  /** Shown below the button, eg. when you'd need it */
+  hint?: string;
+  /** Do it. Returns a message shown below the button when it succeeded; a thrown error is shown instead */
+  run(): Promise<string>;
+}
+
 export interface Plugin {
   name: string;
   workFolderTypes?: WorkFolderType[];
   workspaceActions?: WorkspaceAction[];
+  settingsActions?: SettingsAction[];
 }
 
 /** A setting on a plugin's page in the Settings dialog. The dialog is built from this, so a plugin needs no code in
@@ -117,6 +131,7 @@ let loaded: Plugin[] = [];
 let loadErrors = new Map<string, string>();
 let workFolderTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
 let workspaceActions = new Map<string, { plugin: string; action: WorkspaceAction }>();
+let settingsActions = new Map<string, { plugin: string; action: SettingsAction }>();
 
 /** Emits "changed" after plugins were enabled, disabled or got other settings */
 export const pluginEvents = new EventEmitter;
@@ -140,6 +155,7 @@ async function apply() {
   const newErrors = new Map<string, string>();
   const newTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
   const newActions = new Map<string, { plugin: string; action: WorkspaceAction }>();
+  const newSettingsActions = new Map<string, { plugin: string; action: SettingsAction }>();
   for (const [name, plugin] of Object.entries(stored)) {
     if (!plugin?.enabled)
       continue;
@@ -155,6 +171,8 @@ async function apply() {
         newTypes.set(type.type, type);
       for (const action of created.workspaceActions ?? [])
         newActions.set(`${name}:${action.id}`, { plugin: name, action });
+      for (const action of created.settingsActions ?? [])
+        newSettingsActions.set(`${name}:${action.id}`, { plugin: name, action });
     } catch (e) {
       console.error(`Cannot load plugin '${name}': ${(e as Error).message}`);
       newErrors.set(name, (e as Error).message);
@@ -165,6 +183,7 @@ async function apply() {
   loadErrors = newErrors;
   workFolderTypes = newTypes;
   workspaceActions = newActions;
+  settingsActions = newSettingsActions;
 }
 
 /** Load the enabled plugins at startup */
@@ -199,8 +218,8 @@ export function updatePlugin(name: string, change: { enabled?: boolean; settings
   return run;
 }
 
-/** Every plugin that exists, for the Settings dialog: whether it's enabled, its settings, and the workspace actions
-    it adds while it is loaded */
+/** Every plugin that exists, for the Settings dialog: whether it's enabled, its settings, and the workspace and
+    settings actions it adds while it is loaded */
 export async function listPlugins() {
   return await Promise.all(Object.entries(available).map(async ([name, load]) => {
     const module = await load();
@@ -214,7 +233,8 @@ export async function listPlugins() {
       error: loadErrors.get(name) ?? "",
       settings: stored[name]?.settings ?? {},
       settingFields: module.settingFields ?? [],
-      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title }))
+      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title })),
+      settingsActions: [...settingsActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, hint: action.hint ?? "" }))
     };
   }));
 }
@@ -240,5 +260,13 @@ export function getWorkspaceAction(id: string): { plugin: string; action: Worksp
   const found = typeof id === "string" ? workspaceActions.get(id) : undefined;
   if (!found)
     throw new Error(`Unknown workspace action '${id}' (is its plugin enabled?)`);
+  return found;
+}
+
+/** A settings action and the name of its plugin. Throws if it doesn't exist (anymore) */
+export function getSettingsAction(id: string): { plugin: string; action: SettingsAction } {
+  const found = typeof id === "string" ? settingsActions.get(id) : undefined;
+  if (!found)
+    throw new Error(`Unknown settings action '${id}' (is its plugin enabled?)`);
   return found;
 }
