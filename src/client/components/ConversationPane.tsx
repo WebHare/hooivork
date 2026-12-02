@@ -140,6 +140,12 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
                 draft.setText(shownSuggestion);
                 return;
               }
+              //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
+              if (e.key === "Escape" && conversation?.canStop) {
+                e.preventDefault();
+                void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }));
+                return;
+              }
               if (isSendKey(settings.sendKey, e)) {
                 e.preventDefault();
                 if (canSend)

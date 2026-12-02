@@ -16,6 +16,10 @@ right and the usage meter left of it (Claude's plan limits, see [usage.md](usage
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
+**Escape** in the message box stops the conversation's running turn, the same as Stop in the conversation list (see
+"Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog, a menu
+or the terminal is unchanged: the terminal gets it, for the shell.
+
 ### The waiting count
 
 The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
