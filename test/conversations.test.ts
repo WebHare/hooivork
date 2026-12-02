@@ -476,9 +476,12 @@ test("A message sent while a background task runs goes to the same Claude Code",
 });
 
 test("A message sent while Claude works is taken into the running turn", async () => {
+  let checked = () => { };
+  const statusChecked = new Promise<void>(resolve => checked = resolve);
   const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-steer1", home);
     await turn.messageArrived(); //Claude runs a tool meanwhile
+    await statusChecked; //(the test looks at the status while the turn runs)
     yield* turn.takeQueued(); //and gets its result
     yield assistantText("Done, with the follow-up");
     yield resultMessage(false, "Done, with the follow-up");
@@ -487,6 +490,7 @@ test("A message sent while Claude works is taken into the running turn", async (
   await api.sendMessage({ taskId, convId, text: "Also do this" });
   assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Also do this"]);
   assert.equal((await status()).status, "working");
+  checked();
 
   const live = await until(runner, convId, ended, "the end of the turn");
   assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"], "one turn");
