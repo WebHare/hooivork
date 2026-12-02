@@ -23,6 +23,16 @@ export function toPromptImages(attachments: Attachment[]): PromptImage[] {
   return attachments.map(attachment => ({ mimeType: attachment.mimeType, data: attachment.url.slice(attachment.url.indexOf(",") + 1) }));
 }
 
+/** Images sent along with a message as attachments again, eg. a cancelled message going back into the message box */
+export function fromPromptImages(images: PromptImage[]): Attachment[] {
+  return images.map(image => ({
+    id: `attachment${++nextId}`,
+    name: `Image ${++nextScreenshot}.${image.mimeType.slice(image.mimeType.indexOf("/") + 1)}`,
+    mimeType: image.mimeType,
+    url: `data:${image.mimeType};base64,${image.data}`
+  }));
+}
+
 function readAsDataURL(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

@@ -80,6 +80,20 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
   run: one notification, one update of the log, one decision about what Claude wants.
 - A message sent while Claude waits for an answer to a question or permission request also waits: Claude only
   reads it after the request has been answered. It doesn't answer the request.
+- **Cancelling.** Until Claude Code takes it in, a queued message can be cancelled with the ✕ on its bubble. It
+  then never reaches Claude, and its text and images go back into the message box (see "Drafts" in
+  [ui.md](ui.md)): below what you typed there meanwhile, with its images added to the ones attached there.
+  - The backend asks Claude Code to drop it from its queue (`cancelQueued`, API `cancelQueuedMessage`): the SDK's
+    `cancelAsyncMessage(uuid)`, Claude Code's `cancel_async_message`. It isn't in the SDK's types, so
+    `QueryControls` declares it. Claude Code answers whether it dropped it: no once it has taken the message in
+    (into the running turn, or as the next turn), and then cancelling fails with "Claude has already read this
+    message" and the message runs as usual.
+  - The backend keeps the images of a queued message (not in the live state, which only has their number) to give
+    them back, until Claude Code takes it in or the turn ends.
+  - A cancelled message no longer keeps the conversation Working. When a result came in that left only cancelled
+    messages unanswered, no other result comes: the turn ends then (or at Claude Code's idle that follows).
+  - A `command_lifecycle` with state `cancelled` (Claude Code dropped the message itself) also removes it.
+  - The live state gives each queued message its `id` (the uuid), which is what the API call takes.
 - Stop also drops the messages Claude hasn't taken in yet: when Claude Code ends the stopped turn by itself with
   messages still unanswered, Hooivork aborts it, so it doesn't go on with them. A turn that fails drops them too.
   Text you sent is then not in the chat anymore: send it again.
@@ -548,5 +562,5 @@ see [settings.md](settings.md).
   tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
-- Messages sent while Claude works can't be taken back or edited before Claude reads them, and Stop drops them
-  instead of putting them back in the message box.
+- Stop drops the messages sent while Claude works that it hasn't read yet, instead of putting them back in the
+  message box (cancelling one first does put it back).

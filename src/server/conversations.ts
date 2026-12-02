@@ -70,8 +70,13 @@ export interface ConversationSettings {
   model: string;
 }
 
-/** What Hooivork uses of the SDK's Query to change a running Claude Code. A fake query may leave them out */
-export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel">>;
+/** What Hooivork uses of the SDK's Query to change a running Claude Code. A fake query may leave them out.
+    `cancelAsyncMessage` sends Claude Code's cancel_async_message: it drops a message from Claude Code's queue by its
+    uuid, and resolves with whether it did (false once Claude Code has taken it in). The SDK's Query has it, but its
+    types don't list it */
+export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel">> & {
+  cancelAsyncMessage?: (messageUuid: string) => Promise<boolean>;
+};
 
 /** Runs Claude Code: the SDK's query(), or a fake one in the tests. Hooivork passes the prompt as a stream of
     messages (see ClaudeProcess); the classifier (turnoutcome.ts) passes text */
@@ -168,6 +173,8 @@ interface ClaudeProcess {
   state: "idle" | "running" | "requires_action" | undefined;
   /** The current turn got its result. The turn ends with it, or with the idle that follows it */
   resultReceived: boolean;
+  /** The last result left messages unanswered: no other result comes if they are all cancelled */
+  resultLeftUnanswered: boolean;
   /** The uuids of the messages sent to Claude Code that no result answered yet. While there are any, a result
       doesn't end the turn: Claude Code goes on with the next message */
   unanswered: Set<string>;
@@ -199,6 +206,8 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   stopped: boolean;
   /** Claude's final message of the turn, from a successful result */
   finalText: string;
+  /** The images sent along with the queued messages, by their id, to give them back when one is cancelled */
+  queuedImages: Map<string, PromptImage[]>;
   /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
   titleTimer?: ReturnType<typeof setTimeout>;
   /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
@@ -389,7 +398,8 @@ export class ConversationRunner extends EventEmitter {
       abort: null,
       waiting: new Map,
       stopped: false,
-      finalText: ""
+      finalText: "",
+      queuedImages: new Map
     };
 
     //Claude Code still runs (background tasks): the message goes to it. Otherwise start it
@@ -397,6 +407,7 @@ export class ConversationRunner extends EventEmitter {
     if (proc && !proc.input.closed) {
       this.clearCloseTimer(proc);
       proc.resultReceived = false;
+      proc.resultLeftUnanswered = false;
     } else {
       proc = this.startProcess(options, proc?.exited);
     }
@@ -419,7 +430,42 @@ export class ConversationRunner extends EventEmitter {
     const id = randomUUID();
     proc.unanswered.add(id);
     proc.input.push(text, images, id);
+    if (images.length)
+      live.queuedImages.set(id, images);
     this.changed(live, { queued: [...live.queued, { id, text, images: images.length }] });
+  }
+
+  /** Cancel a message sent while the turn runs, that Claude Code hasn't taken in yet. Returns its text and images, to
+      put them back in the message box. Throws if it's too late */
+  async cancelQueued(convId: string, messageId: string): Promise<{ text: string; images: PromptImage[] }> {
+    const live = this.conversations.get(convId);
+    const message = live?.running ? live.queued.find(queued => queued.id === messageId) : undefined;
+    const proc = this.processes.get(convId);
+    if (!live || !message || !proc)
+      throw new Error("Claude has already read this message");
+    if (!proc.controls?.cancelAsyncMessage)
+      throw new Error("This version of Claude Code can't cancel a message");
+    const images = live.queuedImages.get(messageId) ?? [];
+    if (!await proc.controls.cancelAsyncMessage(messageId))
+      throw new Error("Claude has already read this message");
+    this.dropQueued(proc, messageId);
+    return { text: message.text, images };
+  }
+
+  /** A queued message was cancelled: Claude Code won't run it */
+  private dropQueued(proc: ClaudeProcess, messageId: string) {
+    const live = this.current(proc);
+    if (!proc.unanswered.delete(messageId) || !live.running)
+      return;
+    live.queuedImages.delete(messageId);
+    this.changed(live, { queued: live.queued.filter(queued => queued.id !== messageId) });
+    //The last result only waited for the messages that are now cancelled: no other result comes
+    if (!proc.unanswered.size && proc.resultLeftUnanswered) {
+      proc.resultLeftUnanswered = false;
+      proc.resultReceived = true;
+      if (proc.state === undefined || proc.state === "idle")
+        this.endTurn(live, proc);
+    }
   }
 
   /** Stop the running turn. Without one, a Claude Code process that is only kept for its background tasks is
@@ -543,6 +589,7 @@ export class ConversationRunner extends EventEmitter {
       backgroundTasks: [],
       state: undefined,
       resultReceived: false,
+      resultLeftUnanswered: false,
       unanswered: new Set,
       closeTimer: null,
       exited: new Promise<void>(resolve => exited = resolve),
@@ -643,6 +690,8 @@ export class ConversationRunner extends EventEmitter {
     if (isCommandLifecycle(msg)) {
       if (msg.state === "started")
         this.takenIn(live, msg.command_uuid);
+      else if (msg.state === "cancelled")
+        this.dropQueued(proc, msg.command_uuid);
       return;
     }
     //Claude Code continues by itself (a background task ended), without telling its state
@@ -665,9 +714,12 @@ export class ConversationRunner extends EventEmitter {
         this.endTurn(live, proc);
         proc.abort.abort();
       } else if (!proc.unanswered.size) {
+        proc.resultLeftUnanswered = false;
         proc.resultReceived = true;
         if (proc.state === undefined || proc.state === "idle")
           this.endTurn(live, proc);
+      } else {
+        proc.resultLeftUnanswered = true;
       }
     }
   }
@@ -678,6 +730,7 @@ export class ConversationRunner extends EventEmitter {
     const message = live.queued.find(queued => queued.id === uuid);
     if (!message || !live.running)
       return;
+    live.queuedImages.delete(uuid);
     //An error or suggestion of the turn before it no longer applies
     this.changed(live, { queued: live.queued.filter(queued => queued !== message), prompt: message.text, error: "", suggestion: "" }, true);
   }
@@ -687,6 +740,7 @@ export class ConversationRunner extends EventEmitter {
     const previous = this.current(proc);
     this.clearCloseTimer(proc);
     proc.resultReceived = false;
+    proc.resultLeftUnanswered = false;
     const live: LiveConversation = {
       convId: proc.convId,
       taskId: previous.taskId,
@@ -702,7 +756,8 @@ export class ConversationRunner extends EventEmitter {
       abort: proc.abort,
       waiting: new Map,
       stopped: false,
-      finalText: ""
+      finalText: "",
+      queuedImages: new Map
     };
     this.conversations.set(proc.convId, live);
     this.emit("live", live.convId);
@@ -720,9 +775,11 @@ export class ConversationRunner extends EventEmitter {
       waiting.resolve({ behavior: "deny", message: "The turn ended." });
     live.waiting.clear();
     proc.resultReceived = false;
+    proc.resultLeftUnanswered = false;
     proc.unanswered.clear();
     const aborted = proc.abort.signal.aborted;
     //Messages sent while the turn ran that Claude Code didn't take in (it was stopped or failed) are dropped
+    live.queuedImages.clear();
     this.changed(live, { running: false, partial: "", activity: "", queued: [], requests: [], abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);

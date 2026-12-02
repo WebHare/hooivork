@@ -725,6 +725,13 @@ export function createAPI(services: Services) {
       conversations.answerRequest(convId, String(requestId), { allow: answer.allow === true, answers: answer.answers, message: answer.message, always: answer.always === true });
     },
 
+    /** Cancel a message sent while Claude works, that Claude hasn't read yet (one of `queued` in the live state).
+        Returns its text and images, to put them back in the message box. Fails once Claude has read it */
+    async cancelQueuedMessage({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
+      checkNotArchived(getConversation(await readState(), taskId, convId)); //also checks that it exists in this task
+      return await conversations.cancelQueued(convId, String(messageId));
+    },
+
     /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */
     async stopConversation({ taskId, convId }: { taskId: string; convId: string }) {
       const conv = getConversation(await readState(), taskId, convId);

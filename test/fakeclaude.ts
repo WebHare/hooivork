@@ -23,6 +23,9 @@
    results). Messages with a uuid get command_lifecycle "started" messages, and the script's result gets the
    `user_message_uuids` of the messages the turn answered, as Claude Code sends them.
 
+   cancelAsyncMessage() drops a message that no turn took in yet, like Claude Code's cancel_async_message, and resolves
+   with whether it did.
+
    The query has setPermissionMode() and setModel(), like the real one: they record what they were asked in
    `controls`. `controls.answerMode` decides the mode the fake says is in effect (the default: the one asked for),
    and throwing from it refuses the change. A script can read `turn.query` to see the current settings. */
@@ -114,6 +117,12 @@ export function fakeClaude(script: Script) {
       setModel: async (model?: string) => {
         controls.calls.push({ setModel: model });
         current.model = model ?? "";
+      },
+      cancelAsyncMessage: async (uuid: string) => {
+        const index = waiting.findIndex(msg => msg.uuid === uuid);
+        if (index >= 0)
+          waiting.splice(index, 1);
+        return index >= 0;
       }
     };
     if (typeof prompt === "string")

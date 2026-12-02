@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import * as zlib from "node:zlib";
 import { after, test } from "node:test";
-import type { QueryFunction } from "../../src/server/conversations.ts";
+import type { QueryControls, QueryFunction } from "../../src/server/conversations.ts";
 import type { PromptImage } from "../../src/shared/images.ts";
 import { until } from "../helpers.ts";
 
@@ -40,7 +40,9 @@ async function start(prompt: string, persist = false, extraFiles?: Record<string
         yield msg;
       }
     })();
-    return Object.assign(messages, { setPermissionMode: sdk.setPermissionMode.bind(sdk), setModel: sdk.setModel.bind(sdk) });
+    //cancelAsyncMessage isn't in the SDK's types (see QueryControls)
+    const { cancelAsyncMessage } = sdk as unknown as Required<QueryControls>;
+    return Object.assign(messages, { setPermissionMode: sdk.setPermissionMode.bind(sdk), setModel: sdk.setModel.bind(sdk), cancelAsyncMessage: cancelAsyncMessage.bind(sdk) });
   };
   const runner = new ConversationRunner({ query, sessionTitle: persist ? getSessionTitle : null });
   const api = createAPI({ conversations: runner, terminals: {} as never });
@@ -157,6 +159,22 @@ test("A message sent while Claude works reaches the running turn", { timeout: 2 
   assert.deepEqual(done.queued, []);
   assert.match(results.at(-1) ?? "", /banana/i);
   assert.equal(turnsEnded, 1);
+});
+
+test("A message Claude hasn't read yet can be cancelled", { timeout: 2 * turnTimeout }, async () => {
+  const { runner, api, taskId, convId, results, wait } = await start("Run exactly this shell command with the Bash tool: touch cancel.txt. Then reply with only the word done.");
+  const live = await wait("the permission request", l => l.requests.length > 0 || !l.running);
+  assert.equal(live.requests[0]?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+  await api.sendMessage({ taskId, convId, text: "Also end your reply with the word KIWI." });
+  await api.sendMessage({ taskId, convId, text: "Also end your reply with the word BANANA." });
+  const [kiwi] = runner.getLive(convId).queued;
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: kiwi.id }), { text: "Also end your reply with the word KIWI.", images: [] });
+  assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Also end your reply with the word BANANA."]);
+  await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
+  const done = await wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  assert.match(results.join("\n"), /banana/i);
+  assert.doesNotMatch(results.join("\n"), /kiwi/i);
 });
 
 /** A PNG of `size` by `size` pixels in one colour */

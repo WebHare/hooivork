@@ -76,7 +76,7 @@ const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50 });
 A message sent while a turn runs waits in the fake until the script takes it into the turn with
 `yield* turn.takeQueued()` (as Claude Code does when it gets tool results; `await turn.messageArrived()` waits for
 one), or else starts the next run. The fake sends the `command_lifecycle` and `user_message_uuids` Claude Code sends
-for it.
+for it. Its `cancelAsyncMessage()` drops a message no run took yet, like Claude Code's `cancel_async_message`.
 
 `until(runner, convId, live => ...)` in `test/helpers.ts` waits for a live state.
 

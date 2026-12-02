@@ -5,12 +5,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
+import { removeDraftFile, restoreToDraft, useDraft, writeDraft } from "../drafts.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ChatPane } from "./ChatPane.tsx";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
-import { PromptInput, toPromptImages } from "./PromptInput.tsx";
+import { fromPromptImages, PromptInput, toPromptImages } from "./PromptInput.tsx";
 import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
 import { TerminalPane } from "./TerminalPane.tsx";
 import { UsageMeter } from "./UsageMeter.tsx";
@@ -103,7 +103,12 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
     <div className="pane">
       {conversation
         ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion}
-          onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))} />
+          onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))}
+          onCancelQueued={messageId => void run(async () => {
+            //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
+            const { text, images } = await api.cancelQueuedMessage({ taskId, convId: conversation.id, messageId });
+            restoreToDraft({ taskId, convId: conversation.id }, text, fromPromptImages(images));
+          })} />
         : <div className="empty">{!taskId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">

@@ -70,6 +70,10 @@ conversations" below).
   reloading it, also when Vite reloads it during development (browsers send at most 64 KB at that moment; a larger
   draft was saved at the previous pause). When Vite hot-replaces the code, the page keeps its
   drafts. If the backend can't be reached, the browser tries again every few seconds.
+- **Cancelling** a message you sent while Claude works (the ✕ on its queued bubble, see "Sending a message while
+  Claude works" in [conversations.md](conversations.md)) puts it back in that conversation's draft: its text below
+  what is there already (separated by an empty line), its images added to the attached ones, the cursor at the end.
+  If Claude has already read it, an error says so and the draft stays as it is.
 - **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
 - **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload

@@ -285,6 +285,20 @@ export function writeDraft(which: DraftKey, change: Partial<Draft>) {
     rerender();
 }
 
+/** Put a message back in a conversation's message box, eg. a queued message you cancelled: below what you typed
+    there meanwhile, with its images added to the ones attached there */
+export function restoreToDraft(which: DraftKey, text: string, attachments: Attachment[]) {
+  const current = drafts.get(keyOf(which));
+  const combined = current?.text.trim() ? `${current.text.replace(/\s+$/, "")}\n\n${text}` : text;
+  writeDraft(which, {
+    text: combined,
+    selectionStart: combined.length,
+    selectionEnd: combined.length,
+    selectionDirection: "none",
+    attachments: [...current?.attachments ?? [], ...attachments]
+  });
+}
+
 /** Throw away a draft from outside the message box, eg. when the row of a draft for a new conversation is discarded
     (with its files). Saved right away */
 export function clearDraft(which: DraftKey) {

@@ -87,8 +87,8 @@ export interface ChatLiveMessage {
   activity: string;
   error: string;
   /** Messages sent while the turn runs that Claude hasn't taken in yet, as typed, with the number of images sent
-      along with each */
-  queued: Array<{ text: string; images: number }>;
+      along with each. `id` cancels one (the API's cancelQueuedMessage) */
+  queued: Array<{ id: string; text: string; images: number }>;
   /** What Claude is waiting for: answer them with the API's answerRequest */
   requests: PendingRequest[];
   /** Fetch the chat items again (API getChat) when this differs from the version they were fetched with */

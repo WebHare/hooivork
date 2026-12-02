@@ -22,8 +22,9 @@ function describeActivity(activity: string) {
 }
 
 /** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none). `onFork`
-    forks the conversation at one of your messages (its transcript id): "Fork from here" in the message's context menu */
-export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void }) {
+    forks the conversation at one of your messages (its transcript id): "Fork from here" in the message's context menu.
+    `onCancelQueued` cancels a message sent while Claude works that it hasn't read yet (its id in the live state) */
+export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -298,7 +299,8 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: str
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
-        {live?.queued.map((message, idx) => <div key={`queued-${idx}`} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
+        {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
+          {onCancelQueued && <button className="chat__queued-cancel" title="Cancel this message and put it back in the message box" aria-label="Cancel this message" onClick={() => onCancelQueued(message.id)}>✕</button>}
           {message.text}
           {message.images > 0 && <div className="chat__images-note">📎 {message.images === 1 ? "1 image" : `${message.images} images`}</div>}
         </div>)}
