@@ -31,7 +31,8 @@
     },
     "commands": [
       { "command": "hooivork.chooseWorkspace", "title": "Choose Workspace…", "category": "Hooivork" },
-      { "command": "hooivork.reload", "title": "Reload", "category": "Hooivork", "icon": "$(refresh)" }
+      { "command": "hooivork.reload", "title": "Reload", "category": "Hooivork", "icon": "$(refresh)" },
+      { "command": "hooivork.showNotified", "title": "Show the Latest Notification", "category": "Hooivork" }
     ],
     "menus": {
       "view/title": [
@@ -51,6 +52,16 @@
           "type": "boolean",
           "default": true,
           "description": "Show a notification when a conversation of this window's workspace wants you, while you aren't looking at the Hooivork view"
+        },
+        "hooivork.notificationStyle": {
+          "type": "string",
+          "enum": ["statusBar", "popup"],
+          "enumDescriptions": [
+            "In the status bar, for 15 seconds, replacing the one before. Click it to show the conversation",
+            "As a VS Code notification popup with Show. These stay in the notification center until you clear them"
+          ],
+          "default": "statusBar",
+          "description": "How to show a notification. Either way the Hooivork icon gets a badge with the number of conversations that want you"
         }
       }
     }

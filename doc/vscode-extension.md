@@ -96,10 +96,20 @@ webview, as `origin` in its setup) is handled by the view, after the backend has
 ## Notifications
 
 When a conversation or terminal of the view's workspace wants you (the backend's `notify`, see
-[notifications.md](notifications.md)), the extension shows a VS Code notification with the same text, unless you're
-looking at the view: it is visible and the window has the focus. **Show** in the notification brings up the view
-and selects the conversation. The setting `hooivork.notifications` (on by default) turns them off. They don't
-depend on the browser's notification setting.
+[notifications.md](notifications.md)), the extension lets you know, unless you're looking at the view: it is
+visible and the window has the focus. They must not pile up, as VS Code's notification popups do (the extension
+can't close those, and VS Code only hides them by itself while the window has the focus):
+
+- The view gets a badge (on the Hooivork icon in the activity bar) with the number of conversations that wanted
+  you since you last looked at the view. It goes away when you look at it.
+- The notification's text shows in the status bar, with a bell. A new one replaces it, and it hides after 15
+  seconds, or when you look at the view. Clicking it (or **Hooivork: Show the Latest Notification**) brings up the
+  view and selects the conversation.
+- With the setting `hooivork.notificationStyle` set to `popup` it is a VS Code notification popup instead, with
+  **Show**, which brings up the view and selects the conversation.
+
+The setting `hooivork.notifications` (on by default) turns them all off. They don't depend on the browser's
+notification setting.
 
 ## Installing it
 
