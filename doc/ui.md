@@ -260,7 +260,7 @@ first one), with `open -a Terminal <folder>`. If that folder can't be resolved (
 The toolbar also has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
 is selected.
 
-The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
+The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
 Settings…, Move to workspace…, Remove from workspace…
 
@@ -292,7 +292,7 @@ The dialog has the title and the folders. A title is required.
   in it.
 - **The other folders** are given to Claude as additional directories (`--add-dir`, the SDK's
   `additionalDirectories`), and Claude also reads the `CLAUDE.md` files in them (Hooivork sets
-  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Open in Terminal" passes them along too.
+  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Claude in Terminal" passes them along too.
 - A folder is a plain folder (a path, `~` is the home folder) or a folder type a plugin adds, eg. "WebHare module"
   (see [plugins.md](plugins.md)). Each shows the path it resolves to, or why it can't be resolved.
 - **Add folder…** opens the folder picker; its Add folder button (or Enter) adds the folder after the others. A
@@ -352,7 +352,7 @@ but its chat or terminal log stays, and you can get it back.
   the All workspaces list too. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** An archived conversation shows its chat, but instead of the message box there is a line saying
   it is archived, with an Unarchive button. Nothing can be sent to it, its name, permission mode and model can't
-  change (the settings dialog shows them read-only), and Stop, Dismiss and Open in Terminal are greyed out. An
+  change (the settings dialog shows them read-only), and Stop, Dismiss and Claude in Terminal are greyed out. An
   archived terminal shows its log, but its shell can't be resumed: no Resume button, and Enter does nothing. The
   backend refuses all of these too, with "unarchive it first". It can still be moved to another workspace or removed.
 - **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done, Dismissed or Shell ended,

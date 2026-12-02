@@ -663,8 +663,8 @@ Has a question aren't Done.
   conversation").
 - Changing the permission mode doesn't decide again on requests that are already waiting.
 - While a turn runs, or Claude Code is kept for background tasks, don't continue the same session elsewhere
-  (`claude --resume`, "Open in Terminal"): two processes would write to one transcript.
-- "Open in Terminal" uses AppleScript and macOS Terminal.
+  (`claude --resume`, "Claude in Terminal"): two processes would write to one transcript.
+- "Claude in Terminal" uses AppleScript and macOS Terminal.
 - Removing a conversation from a task, or deleting the task, keeps Claude's transcript (but deletes the log in
   the task's folder).
 - A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background
