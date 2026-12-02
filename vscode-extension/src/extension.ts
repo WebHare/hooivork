@@ -8,7 +8,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
 import type { ServerMessage } from "../../src/shared/protocol.ts";
-import { callBackend, connectBackend, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
+import { browserUrl, callBackend, connectBackend, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
 import { matchTasks, taskIdFromWorkspaceFile, type TaskFolders } from "./workspace.ts";
 
 const viewType = "hooivork.workspace";
@@ -79,6 +79,7 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
     const setup: WebviewSetup = { taskId: "", problem: "" };
     try {
       this.backend = await findBackend(homeDir());
+      setup.origin = this.backend.origin;
       this.taskId = setup.taskId = await this.findTask(this.backend);
       if (!setup.taskId)
         setup.problem = "This window isn't one of your Hooivork workspaces. Open it with Open in VS Code in Hooivork, or choose the workspace to show here.";
@@ -181,6 +182,12 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
       case "openFile":
         void openFile(msg.path, msg.line);
         break;
+      case "openInBrowser": {
+        const url = this.backend && typeof msg.taskId === "string" && typeof msg.convId === "string" ? browserUrl(this.backend, msg) : null;
+        if (url)
+          void vscode.env.openExternal(vscode.Uri.parse(url, true));
+        break;
+      }
     }
   }
 

@@ -576,7 +576,7 @@ export class ConversationRunner extends EventEmitter {
           canUseTool: this.canUseTool(proc),
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, archive: () => this.requestArchive(proc.convId) }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId) }) },
           ...(model ? { model } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})

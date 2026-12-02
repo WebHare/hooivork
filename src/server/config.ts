@@ -30,6 +30,19 @@ export interface Config {
 
 export const defaultPort = 7775;
 
+let baseUrl = `http://127.0.0.1:${defaultPort}/`;
+
+/** The URL the backend is reached at, as printed at startup without the token, eg. "http://127.0.0.1:7775/". Links
+    to conversations for Claude are made with it (see shared/links.ts) */
+export function getBaseUrl() {
+  return baseUrl;
+}
+
+/** Set by main.ts once the host and port are known */
+export function setBaseUrl(host: string, port: number) {
+  baseUrl = `http://${host.includes(":") ? `[${host}]` : host}:${port}/`;
+}
+
 export const homeDir = path.resolve(process.env.HOOIVORK_HOME || path.join(os.homedir(), ".hooivork"));
 
 export const paths = {

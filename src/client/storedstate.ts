@@ -2,13 +2,19 @@
 
 import { useCallback, useState } from "react";
 
-export function useStoredState(key: string, initial: string) {
-  const [value, setValue] = useState(() => localStorage.getItem(`hooivork.${key}`) ?? initial);
+/** `override`: the value to start with instead of the stored one (it is only stored once it is set) */
+export function useStoredState(key: string, initial: string, override?: string) {
+  const [value, setValue] = useState(() => override ?? readStored(key) ?? initial);
   const store = useCallback((newValue: string) => {
     localStorage.setItem(`hooivork.${key}`, newValue);
     setValue(newValue);
   }, [key]);
   return [value, store] as const;
+}
+
+/** The stored value, null if there is none */
+export function readStored(key: string): string | null {
+  return localStorage.getItem(`hooivork.${key}`);
 }
 
 /** Read a JSON value stored with storeJSON, or undefined if there is none (or it can't be parsed) */

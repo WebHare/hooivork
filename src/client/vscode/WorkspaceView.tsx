@@ -2,7 +2,7 @@
    Built from the same parts as App.tsx (conversations.ts, ConversationList, ConversationPane, TodoPane). See
    doc/vscode-extension.md */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ConversationDialog } from "../components/ConversationDialog.tsx";
 import { ConversationList } from "../components/ConversationList.tsx";
@@ -12,7 +12,8 @@ import { TodoPane } from "../components/TodoPane.tsx";
 import { makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useNewDraftRows } from "../drafts.ts";
 import { useStoredState } from "../storedstate.ts";
-import { chooseWorkspace, onSelectConversation, setup } from "./host.ts";
+import { setConversationLinkOpener } from "../links.ts";
+import { chooseWorkspace, onSelectConversation, openInBrowser, setup } from "./host.ts";
 
 export function WorkspaceView() {
   if (!setup.taskId)
@@ -37,7 +38,8 @@ function Workspace({ taskId }: { taskId: string }) {
   const [focusRequest, setFocusRequest] = useState(0);
 
   const { conversations, taskDetails } = useConversations({ taskId, refreshKey: refresh, run });
-  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
+  /** Archived ones only when you asked for them, or when one is selected (opened through a link) */
+  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
   /** The selected draft for a new conversation, "" if none */
@@ -49,6 +51,23 @@ function Workspace({ taskId }: { taskId: string }) {
 
   //Show on a notification of the extension selects its conversation
   useEffect(() => onSelectConversation(setConvId), []);
+
+  /* A link in the chat to a conversation of this workspace selects it here. One to another workspace (or a
+     conversation that moved there) opens in the browser: the view shows only its own workspace */
+  const latest = useRef({ selectConversation, run });
+  latest.current = { selectConversation, run };
+  useEffect(() => {
+    setConversationLinkOpener(setup.origin ?? "", link => void latest.current.run(async () => {
+      const found = await api.resolveConversationLink(link);
+      if (found.taskId === taskId)
+        latest.current.selectConversation(found.convId);
+      else if (found.taskId)
+        openInBrowser(found);
+      if (found.problem)
+        throw new Error(found.problem);
+    }));
+    return () => setConversationLinkOpener("", null);
+  }, [taskId]);
 
   function selectConversation(id: string) {
     if (id === convId)

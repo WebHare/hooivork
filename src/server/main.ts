@@ -20,7 +20,7 @@ import { WebSocketServer } from "ws";
 import { createAPI, type Services } from "./api.ts";
 import { Auth, loadToken } from "./auth.ts";
 import { writeChatLog } from "./chatlog.ts";
-import { ensureHomeDir, homeDir, loadConfig } from "./config.ts";
+import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl } from "./config.ts";
 import { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
@@ -71,6 +71,7 @@ async function main() {
   await ensureHomeDir();
   const config = await loadConfig();
   const port = Number(args.port) || Number(process.env.HOOIVORK_PORT) || config.port;
+  setBaseUrl(config.host, port);
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
@@ -178,7 +179,7 @@ async function main() {
     process.exit(1);
   });
   server.listen(port, config.host, () => {
-    const url = `http://${config.host.includes(":") ? `[${config.host}]` : config.host}:${port}/`;
+    const url = getBaseUrl();
     const plugins = getLoadedPlugins().map(p => p.name).join(", ") || "none";
     console.log(`Hooivork is running${args.dev ? " (development: the UI is served by Vite)" : ""}`);
     console.log(`  Open:    ${url}?token=${encodeURIComponent(auth.getToken())}`);

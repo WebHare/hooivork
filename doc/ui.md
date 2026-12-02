@@ -57,7 +57,9 @@ What you type in the message box is a draft that belongs to the selected convers
 workspace's **drafts for new conversations** (the rows Draft #1, Draft #2, …): the message that will start a new
 conversation in it (see "Starting a conversation" in [conversations.md](conversations.md)). Each has its own. A
 workspace can have any number of drafts for new conversations; the backend stores each under an id of its own,
-`new-` and 12 hex digits, with its number and when it was made.
+`new-` and 12 hex digits, with its number and when it was made. Those 12 hex digits are the id of the
+conversation it becomes when it is sent, so a link to the draft leads to the conversation afterwards (see "Links to
+conversations" below).
 
 - **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
   the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
@@ -156,6 +158,51 @@ machine.
 - Diffs run `git` in the file's folder (without external diff tools or text conversion), and send at most 5000
   lines.
 - The work folders are resolved once a minute at most (a plugin may run a command to resolve a folder).
+
+### Links to conversations
+
+Every workspace and conversation has a link of its own, which opens Hooivork with it selected. The address bar
+always shows the link of the selection, so you can copy it, bookmark it or paste it into a chat.
+
+- **The format** is a hash after Hooivork's own address (`src/shared/links.ts`):
+  `http://127.0.0.1:7775/#!/workspace/<workspace id>/conversation/<conversation id>`, or
+  `#!/workspace/<workspace id>` for a workspace without a selected conversation. The ids are Hooivork's own: the
+  workspace's UUID and the conversation's 12 hex digits in `workspaces.yml` (see [storage.md](storage.md)), not
+  Claude's session id. Terminals have links too.
+- **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
+  its draft id (see "Drafts" above). Before it's sent the link selects the draft; sending it starts the
+  conversation under that id, so the hash stays the same and the link now opens the conversation. Claude gets the
+  link of a draft it makes with `draft_new_conversation`, so it can link it right away. If another conversation
+  already has that id (the drafts of older versions all had the same one), the conversation gets a new id and the
+  draft's link leads only to its workspace.
+- **Opening a link**, or changing the hash while Hooivork is open (typing it, Back and Forward, a link in the
+  chat), selects that workspace and conversation, instead of the ones remembered in the browser. The backend
+  checks the link first (`resolveConversationLink`):
+  - An **archived** conversation opens read-only (see "Archiving conversations and terminals" below). It is listed,
+    greyed out, while it is selected, also when archived ones are hidden.
+  - A conversation that **moved** to another workspace opens there, and the hash is corrected.
+  - A conversation that **no longer exists** (nor a draft that becomes it) leaves its workspace selected, without a conversation; a workspace
+    that no longer exists leaves the selection as it was (on opening the page: the one remembered in the browser).
+    The error bar says what wasn't found, and the hash is corrected. Something after `#` that isn't such a link
+    is ignored.
+- **History.** Selecting another conversation, or another workspace, adds an entry to the browser's history
+  (`history.pushState`), so Back goes back to what you looked at before, like in a mail program. Only filling in
+  the hash replaces the current entry (`history.replaceState`): when the page is opened without one, when a
+  conversation gets selected in a workspace where none was, when no
+  workspace is selected anymore (it was deleted), and when a link is corrected. Following a link adds no entry of
+  its own beyond the one the browser made for the new hash.
+- **Logging in.** The URL Hooivork prints at startup (`/?token=…`) may get a hash too: the backend stores the
+  token in the cookie and redirects to `/`, and browsers keep the hash across that redirect, so
+  `/?token=…#!/workspace/…` logs in and opens the conversation.
+- **Links in the chat.** Clicking a link in a chat message (or the text streaming in) to this Hooivork with such a
+  hash selects the conversation in the same tab, instead of following the link. Hooivork's own address counts in
+  any of its loopback forms (`127.0.0.1`, `localhost`, `[::1]`) with the same port, and a bare `#!/…` link too.
+  With Cmd, Ctrl or Shift the browser opens it in a new tab or window as usual. A link to another Hooivork (another
+  port) is an ordinary link. Claude finds conversations and gets their links with its `list_conversations` tool
+  (see [conversations.md](conversations.md)), and is told to write them as Markdown links.
+- **The VS Code extension** shows one workspace and has no address bar: the hash isn't used there. A link in its
+  chat to a conversation of its own workspace selects it in the view; one to another workspace opens in the
+  browser (see [vscode-extension.md](vscode-extension.md)).
 
 ## Lists
 
@@ -301,6 +348,8 @@ but its chat or terminal log stays, and you can get it back.
 - **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done, Dismissed or Shell ended,
   as it was.
 - It no longer counts for the workspace's status, and archiving marks it read.
+- **A link** to an archived conversation (see "Links to conversations" above) opens it read-only, listed while it
+  is selected even when archived ones are hidden.
 
 ## Workspace todo lists
 

@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import WebSocket from "ws";
 import * as YAML from "yaml";
+import { conversationHash, parseConversationHash, type ConversationLink } from "../../src/shared/links.ts";
 
 /** The default port of the backend, as in src/server/config.ts */
 const defaultPort = 7775;
@@ -22,6 +23,18 @@ export interface BackendAddress {
   /** eg. http://127.0.0.1:7775 */
   origin: string;
   cookie: string;
+}
+
+/** The URL that opens a workspace or conversation of the backend in the browser, logged in: like the URL Hooivork
+    prints at startup it carries the access token, which the backend puts in a cookie, and the hash survives its
+    redirect. Made from the ids alone, never from a URL from the webview. null if they aren't valid ids */
+export function browserUrl(backend: BackendAddress, link: ConversationLink): string | null {
+  const hash = conversationHash(link);
+  const parsed = parseConversationHash(hash);
+  if (!parsed || parsed.taskId !== link.taskId || parsed.convId !== link.convId)
+    return null;
+  const token = backend.cookie.slice(backend.cookie.indexOf("=") + 1);
+  return `${backend.origin}/?token=${encodeURIComponent(token)}${hash}`;
 }
 
 /** Where the backend listens and how to log in, from the data folder. Throws if Hooivork never ran there */

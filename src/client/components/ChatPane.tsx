@@ -1,7 +1,8 @@
 /* Shows a Claude conversation as a chat. The items come from the API (getChat) and are fetched again whenever the
    pushed live state says the transcript changed; the text that is streaming in comes with that live state.
    Item HTML is rendered and escaped by the backend (server/chatmodel.ts). Links to files in it open the inline
-   viewer (chat/fileviewer.ts) or the editor, see "File references" in doc/ui.md */
+   viewer (chat/fileviewer.ts) or the editor, see "File references" in doc/ui.md. Links to conversations go there in
+   the app (links.ts) */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
@@ -10,6 +11,7 @@ import { api, type ChatItem } from "../api.ts";
 import "../chat/chat.css";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
 import { hostOpensFiles, openInEditor } from "../editor.ts";
+import { getConversationLink, hostOpensLinks, openConversationLink } from "../links.ts";
 import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
@@ -187,6 +189,17 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork }: { taskId: str
     const target = event.target as HTMLElement;
     if (target.closest(".fileview"))
       return;
+    //A link to a conversation or workspace of this Hooivork goes there in the app. With Cmd/Ctrl/Shift the browser
+    //opens it in a new tab or window as usual
+    const anchor = target.closest<HTMLAnchorElement>("a[href]:not(.file-link)");
+    const conversationLink = anchor && getConversationLink(anchor.getAttribute("href")!);
+    if (conversationLink) {
+      if (hostOpensLinks() || !(event.metaKey || event.ctrlKey || event.shiftKey)) {
+        event.preventDefault();
+        openConversationLink(conversationLink);
+      }
+      return;
+    }
     const link = target.closest<HTMLAnchorElement>("a.file-link");
     if (!link)
       return;

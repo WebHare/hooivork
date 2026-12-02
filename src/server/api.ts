@@ -13,12 +13,13 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
-import { getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
+import { getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
-import { describeWorkFolder, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
+import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
+import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
@@ -341,6 +342,29 @@ export function createAPI(services: Services) {
       };
     },
 
+    /** Where a link to a workspace or conversation (see shared/links.ts) leads: the workspace and conversation to
+        select, and `problem` when that isn't exactly what the link says. A conversation that moved to another
+        workspace is found there. A draft for a new conversation that will become it (see shared/links.ts) is found
+        too: convId is then the draft's id. A conversation that doesn't exist leaves only its workspace (convId ""),
+        an unknown workspace leaves nothing (taskId ""). `archived`: the conversation is archived (it opens read-only) */
+    async resolveConversationLink({ taskId, convId }: { taskId: string; convId?: string }) {
+      const state = await readState();
+      const task = state.tasks.find(t => t.id === taskId);
+      if (convId) {
+        const owner = task?.conversations.some(c => c.id === convId) ? task : findConversationTask(state, convId);
+        const conv = owner?.conversations.find(c => c.id === convId);
+        if (owner && conv)
+          return { taskId: owner.id, convId, archived: Boolean(conv.archived), problem: "" };
+        const draftId = draftIdOfConversation(convId);
+        if (task && isValidNewDraftId(draftId) && Object.hasOwn(await getDrafts(task.id), draftId))
+          return { taskId, convId: draftId, archived: false, problem: "" };
+        if (task)
+          return { taskId, convId: "", archived: false, problem: `The conversation of this link (${convId}) no longer exists in workspace '${task.title}', nor a draft for it` };
+      } else if (task)
+        return { taskId, convId: "", archived: false, problem: "" };
+      return { taskId: "", convId: "", archived: false, problem: `The workspace of this link (${taskId}) no longer exists` };
+    },
+
     /** What folders resolve to, or why they can't be resolved. For folders that aren't stored yet (the workspace dialog) */
     async resolveFolders({ folders }: { folders: WorkFolder[] }) {
       return await describeFolders(folders.map(checkWorkFolder));
@@ -538,8 +562,11 @@ export function createAPI(services: Services) {
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
       checkModel(data.model);
-      const convId = newConversationId();
       const startState = await readState();
+      //A draft for a new conversation has its conversation id already (see shared/links.ts), so links to it lead here.
+      //Unless another conversation has it: eg. every task's draft from older versions had the same id
+      const draftConvId = data.draftId ? conversationIdOfDraft(data.draftId) : "";
+      const convId = draftConvId && !findConversation(startState, draftConvId) ? draftConvId : newConversationId();
       const { primary: startFolder, additional: folders } = await resolveTaskFolders(getTask(startState, data.taskId));
       if (data.draftId) {
         const files = await takeDraftFiles(data.taskId, data.draftId, convId);

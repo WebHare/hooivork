@@ -25,7 +25,7 @@ turns, stops Vite and exits.
 | File | Purpose |
 |---|---|
 | `main.ts` | Startup, the HTTP server, routing, shutdown |
-| `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths |
+| `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
 | `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
@@ -33,7 +33,7 @@ turns, stops Vite and exits.
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `draft_new_conversation`, `archive_this_conversation` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation` |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
@@ -75,11 +75,13 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
 | `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
+| `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
 The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the conversation last selected in each task, the column
 widths and order of each list and the width of the terminal's command log are remembered in the browser's
-`localStorage`.
+`localStorage`. The selection is also in the URL's hash, which wins over what is remembered (see "Links to
+conversations" in [ui.md](ui.md)).
 
 ### Installing as an app
 
@@ -110,8 +112,8 @@ webview can't reach the backend itself, so the extension relays its API calls an
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
-both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and the usage report
-(`usage.ts`).
+both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`), the usage report
+(`usage.ts`) and the format of links to conversations (`links.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 

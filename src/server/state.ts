@@ -221,6 +221,11 @@ export function findConversation(state: HooivorkState, convId: string): Conversa
   return undefined;
 }
 
+/** The task a conversation belongs to, in any task */
+export function findConversationTask(state: HooivorkState, convId: string): Task | undefined {
+  return state.tasks.find(task => task.conversations.some(c => c.id === convId));
+}
+
 /** Record that a message was exchanged in a conversation just now (see Conversation.lastMessage) */
 export async function setLastMessage(convId: string): Promise<void> {
   await updateState(state => {

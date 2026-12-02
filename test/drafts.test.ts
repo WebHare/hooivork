@@ -156,7 +156,7 @@ test("Claude can list the workspaces and draft new conversations, but never repl
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
   const listed = text(await listWorkspaces.handler({}, undefined));
-  assert.match(listed, new RegExp(`- Claude's own \\(this conversation's workspace\\)\\n  id: ${ownTaskId}\\n  folders: `));
+  assert.match(listed, new RegExp(`- Claude's own \\(this conversation's workspace\\)\\n  id: ${ownTaskId}\\n  link: http://.*#!/workspace/${ownTaskId}\\n  folders: `));
   assert.match(listed, new RegExp(`- Target\\n  id: ${targetTaskId}\\n`));
 
   const pushed: unknown[] = [];
@@ -167,7 +167,7 @@ test("Claude can list the workspaces and draft new conversations, but never repl
     await api.saveDraft({ taskId: targetTaskId, convId: newId(1), draft: { ...draft("Mine"), number: 1 } });
     const result = await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Fix the tests", attachments: undefined }, undefined);
     assert.equal(result.isError, undefined);
-    assert.match(text(result), /Draft #2.*'Target'.*decides whether to send/);
+    assert.match(text(result), new RegExp(`Draft #2.*'Target' \\(http://.*#!/workspace/${targetTaskId}\\).*decides whether to send`));
     const drafts = await api.getDrafts({ taskId: targetTaskId });
     const [addedId, added] = Object.entries(drafts).find(([id]) => id !== newId(1))!;
     assert.match(addedId, /^new-[0-9a-f]{12}$/);
@@ -178,7 +178,7 @@ test("Claude can list the workspaces and draft new conversations, but never repl
 
     //Another one: draft #3
     assert.match(text(await draftNewConversation.handler({ workspace_id: targetTaskId, prompt: "Something else", attachments: undefined }, undefined)), /Draft #3/);
-    assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n  drafts for new conversations: 3/);
+    assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n.*\n  drafts for new conversations: 3/);
 
     //Without a workspace: its own. An unknown one or an empty prompt fails
     await draftNewConversation.handler({ workspace_id: undefined, prompt: "For here", attachments: undefined }, undefined);
@@ -305,4 +305,40 @@ test("sending a draft hands its files to the new conversation, which keeps them 
   const { id: keptId } = await addNewConversationDraft(taskId, "Kept", [path.join(sources, "mockup.png")]);
   await api.deleteTask({ taskId });
   assert.ok(!existsSync(getDraftFilesDir(taskId, keptId)));
+});
+
+test("a draft for a new conversation has the id of the conversation it becomes, so its link leads there", async () => {
+  const { workspaceTools } = await import("../src/server/tools.ts");
+  const { parseConversationUrl } = await import("../src/shared/links.ts");
+  const taskId = await api.addTask({ title: "Linked draft", folders: [{ type: "folder", value: home }] });
+  const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
+
+  //Claude's draft comes with its link
+  const answer = text(await workspaceTools(taskId).draftNewConversation.handler({ workspace_id: undefined, prompt: "Linked", attachments: undefined }, undefined));
+  const url = /Its link, which opens the draft now and the conversation once the user sends it: (\S+)$/.exec(answer)?.[1];
+  assert.ok(url, answer);
+  const link = parseConversationUrl(url, new URL(url).origin)!;
+  assert.equal(link.taskId, taskId);
+  const draftId = Object.keys(await api.getDrafts({ taskId })).find(id => id.startsWith("new-"))!;
+  assert.equal(draftId, `new-${link.convId}`);
+
+  //Before it's sent the link leads to the draft, after that to the conversation, with the same id
+  assert.deepEqual(await api.resolveConversationLink(link), { taskId, convId: draftId, archived: false, problem: "" });
+  const convId = await api.startConversation({ taskId, prompt: "Linked", draftId });
+  assert.equal(convId, link.convId);
+  assert.deepEqual(await api.resolveConversationLink(link), { taskId, convId, archived: false, problem: "" });
+
+  //A draft whose id another conversation has (eg. the drafts of older versions, all new-000000000000) gets a new one
+  const otherId = await api.startConversation({ taskId, prompt: "Again", draftId });
+  assert.notEqual(otherId, convId);
+  assert.match(otherId, /^[0-9a-f]{12}$/);
+
+  //A discarded draft leads only to its workspace
+  const discarded = `new-${"ab".repeat(6)}`;
+  await api.saveDraft({ taskId, convId: discarded, draft: draft("Gone") });
+  assert.equal((await api.resolveConversationLink({ taskId, convId: "ab".repeat(6) })).convId, discarded);
+  await api.discardDraft({ taskId, draftId: discarded });
+  const gone = await api.resolveConversationLink({ taskId, convId: "ab".repeat(6) });
+  assert.equal(gone.convId, "");
+  assert.match(gone.problem, /no longer exists in workspace 'Linked draft', nor a draft for it/);
 });

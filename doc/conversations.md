@@ -31,15 +31,17 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too).
-  - `list_workspaces` lists all workspaces: id, title, folders, number of (unarchived) conversations, and how many
-    drafts for new conversations it has. The conversation's own workspace is marked.
+  - `list_workspaces` lists all workspaces: id, link, title, folders, number of (unarchived) conversations, and how
+    many drafts for new conversations it has. The conversation's own workspace is marked.
+  - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
     conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
     drafted by Claude" below.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
-  change the task's todo list, which you see and can change right away, `list_workspaces` only reads,
+  change the task's todo list, which you see and can change right away, `list_workspaces` and
+  `list_conversations` only read,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, and archiving can be
   undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
@@ -156,9 +158,38 @@ through is never lost in a popup:
   (selecting something else, or clearing its text and then selecting something else) removes its row. Discard… in
   its menu removes it with its message (asking first if there is text or an image). With All workspaces listed,
   each workspace's drafts are shown.
+- **Sending** a draft starts the conversation with the id the draft already has: the hex digits of the draft's id
+  (`new-<hex>`), unless a conversation has that id already, then with a new one. So links to the draft lead to the
+  conversation (see "Links to conversations" in [ui.md](ui.md)).
 - Sending the message starts the conversation in the workspace with that message as its prompt, the defaults for
   new conversations, and a name that follows Claude's title. The draft's row is replaced by the conversation, which
   is selected. A name of your own can be given afterwards in its Settings….
+
+### Finding conversations
+
+Claude can look up conversations, eg. for "find my earlier conversation about X", and link to them, with the tool
+`list_conversations`. Before it had to grep Claude's transcripts in `~/.claude/projects` for a session id and then
+read `workspaces.yml` to find its workspace and conversation.
+
+- **Parameters**, all optional: `workspace_id` (only that workspace's conversations; default all workspaces, an
+  unknown id fails), `query`, `include_archived` (default no) and `limit` (default 30).
+- **The query** matches when every word of it occurs, in any case, in the conversation's name or first prompt, or
+  in its id or Claude session id. So a session id found by grepping the transcripts (the name of the `.jsonl`
+  file) leads to its conversation. A query that is exactly a conversation or session id also finds an archived
+  conversation.
+- **The result** lists Claude conversations (no terminals), the one with the latest message first, each with: its
+  name, `link`, id, workspace (title and id, its own marked), first prompt (on one line, cut off after 300
+  characters), when it started and had its last message, its folder (`cwd`), when it was archived (if it is) and
+  its session id. The conversation that calls the tool is marked "(this conversation)". When more match than the
+  limit, it says how many more.
+- **The link** is the full URL of the conversation (see "Links to conversations" in [ui.md](ui.md)), made with
+  the address the backend listens on (`host` in `config.yml` and the port, also when it was given with `--port`),
+  so Claude never builds one itself. `list_workspaces` gives each workspace's link, and `draft_new_conversation`
+  the link of the workspace it put the draft in and of the draft itself (which becomes the conversation's).
+- **The instructions** of Hooivork's MCP server tell Claude to use `list_conversations` to find conversations, that
+  a session id finds one too, and to write a conversation or workspace it refers to as a Markdown link with exactly
+  the link it got. They also give the conversation's own link and its workspace's (they're made for each Claude
+  Code process, so a conversation that moved since has its old workspace there: the link still leads to it).
 
 ### Conversations drafted by Claude
 
@@ -172,7 +203,9 @@ Claude can prepare a new conversation, in its own workspace or another one, with
 - Nothing is sent: you read the prompt, change it if you like, and send it, or discard it.
 - It never touches a draft that is there already, which may be a prompt you're writing: each call adds a draft of
   its own. (An empty draft you just added in a browser, that hasn't been saved yet, gets another number if Claude's
-  takes its number.)
+  takes its number.) The tool's answer also gives the workspace's link, and the draft's own link: it selects the
+  draft, and once you send it the conversation, which gets the draft's conversation id (see "Links to
+  conversations" in [ui.md](ui.md)). So Claude can link the draft in its reply right away.
 - The new conversation starts like one you start yourself: in the workspace's primary folder, with the defaults for
   new conversations. It doesn't see the conversation that drafted it, so Claude is told to make the prompt complete
   on its own.

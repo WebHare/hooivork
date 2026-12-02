@@ -16,7 +16,10 @@ export type WebviewMessage =
   /** Let the user choose the workspace to show */
   | { type: "chooseWorkspace" }
   /** Open a file in the editor, at a line (from 1), eg. a file reference in the chat. `path` is an absolute path */
-  | { type: "openFile"; path: string; line?: number };
+  | { type: "openFile"; path: string; line?: number }
+  /** Open a workspace or conversation (convId "" for none) in the browser: a link in the chat to another workspace
+      than the view's. The extension makes the URL itself, from the ids (see shared/links.ts) */
+  | { type: "openInBrowser"; taskId: string; convId: string };
 
 /** From the extension to the webview */
 export type ExtensionMessage =
@@ -35,4 +38,7 @@ export interface WebviewSetup {
   taskId: string;
   /** Why no workspace was found or the backend can't be reached, shown instead of the workspace */
   problem: string;
+  /** The backend's origin, eg. "http://127.0.0.1:7775": links in the chat to it are links to conversations. Not
+      set when it can't be reached */
+  origin?: string;
 }

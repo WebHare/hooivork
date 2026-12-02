@@ -2,6 +2,7 @@
    first by main.tsx, so the transport is installed before anything calls the API or opens the socket */
 
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../shared/webview.ts";
+import type { ConversationLink } from "../../shared/links.ts";
 import { setFileOpener } from "../editor.ts";
 import { setTransport, type TransportResponse, type TransportSocketHandlers } from "../transport.ts";
 
@@ -78,6 +79,11 @@ setFileOpener((file, line) => vscode.postMessage({ type: "openFile", path: file,
 
 /** What the extension put in the page */
 export const setup = JSON.parse(document.getElementById("root")!.dataset.hooivork ?? "{}") as WebviewSetup;
+
+/** Open a workspace or conversation in the browser (see "Links to conversations" in doc/vscode-extension.md) */
+export function openInBrowser(link: ConversationLink) {
+  vscode.postMessage({ type: "openInBrowser", taskId: link.taskId, convId: link.convId });
+}
 
 /** Let the user choose another workspace (the extension reloads the webview with it) */
 export function chooseWorkspace() {

@@ -75,6 +75,21 @@ file path, which it turns into a `file:` URI itself: never a URI from the webvie
 another scheme that does more than show a file. The link's context menu still offers **View here** for the inline
 viewer, and the other items as in the browser.
 
+## Links to conversations
+
+The view has no address bar, so it doesn't keep a hash (see "Links to conversations" in [ui.md](ui.md)). A link
+in its chat to a conversation or workspace of the backend (the extension passes the backend's origin to the
+webview, as `origin` in its setup) is handled by the view, after the backend has checked where it leads:
+
+- To a conversation of the view's own workspace (or the workspace itself): it is selected in the view, an
+  archived one read-only.
+- To another workspace: it opens in the browser. The webview sends `openInBrowser` with the workspace and
+  conversation ids, and the extension makes the URL itself, from the ids alone (never a URL from the webview):
+  the backend's address with the access token, like the URL printed at startup, so the browser is logged in on
+  the way, and the hash (`browserUrl` in `backend.ts`). It opens it with `vscode.env.openExternal`. Like that URL,
+  it ends up in the browser's history.
+- What no longer exists shows in the error bar, as in the browser.
+
 ## Notifications
 
 When a conversation or terminal of the view's workspace wants you (the backend's `notify`, see
