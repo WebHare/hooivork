@@ -68,7 +68,8 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
 | `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its rows for drafts of new conversations, fetching them, following the backend's changes, reporting what you look at, the error bar |
 | `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
-| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations), and above the chat the changes of a selected git checkout (changed files and diff) |
+| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (`MessageBox`), and above the chat the changes of a selected git checkout (changed files and diff) |
+| `components/MessageBox.tsx` | The message box with its footer: its drafts, sending, the defaults for new conversations. A component of its own so that typing rerenders only the message box, not the chat and the diff above it |
 | `components/FolderList.tsx` | The folders of the selected workspace, by path, in the changes section above a Claude conversation |
 | `components/CommitList.tsx` | The commit list of a selected git checkout (unstaged and staged changes, then the commits since origin/main), between the folder list and the changed files |
 | `components/ChangedFiles.tsx` | The changed files of the selected entry of a git checkout's commit list, below the commit list in the changes section above the chat |

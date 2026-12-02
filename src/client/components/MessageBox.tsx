@@ -1,0 +1,148 @@
+/* The message box below the selected conversation (or, without one, the box that starts a new conversation), with
+   the footer below it: the permission mode and model, the usage meter and Send. It keeps the drafts of the message
+   box (drafts.ts) and the permission mode and model for new conversations.
+
+   It is a component of its own so that typing only rerenders the message box: its draft is its state, and
+   rerendering the whole ConversationPane on each key (the chat, the diff) made typing lag */
+
+import { useEffect, type RefObject } from "react";
+import { api } from "../api.ts";
+import type { ConversationItem, Run } from "../conversations.ts";
+import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
+import { useSettings } from "../settings.ts";
+import { useStoredState } from "../storedstate.ts";
+import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
+import { PromptInput, toPromptImages } from "./PromptInput.tsx";
+import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
+import { UsageMeter } from "./UsageMeter.tsx";
+
+export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, onNewConversation, onStarted, run }: {
+  /** The workspace, "" if none is selected */
+  taskId: string;
+  /** The workspace exists (it is in the list): without it the message box is disabled */
+  hasWorkspace: boolean;
+  /** The selected conversation, if any (a draft for a new conversation isn't one) */
+  conversation: ConversationItem | undefined;
+  /** The id of the selected draft for a new conversation, "" if none is selected */
+  draftId: string;
+  /** Increase to put the focus in the message box */
+  focusRequest: number;
+  /** The last focusRequest that was handled, kept by the parent: the message box goes away for a terminal or an
+      archived conversation, and coming back must not take the focus for a request that was handled before */
+  handledFocusRequest: RefObject<number>;
+  /** Claude Code's guess at what you'll send next in the selected conversation, "" if none */
+  suggestion: string;
+  /** You started typing without a selected conversation or draft: add a draft for a new conversation and select
+      it. Returns its id */
+  onNewConversation: () => string;
+  /** A new conversation was started from the message box */
+  onStarted: (convId: string) => void;
+  run: Run;
+}) {
+  const settings = useSettings();
+  /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
+      the footer below the message box while no conversation was selected */
+  const [storedPermissionMode, setStoredPermissionMode] = useStoredState("newConversation.permissionMode", "");
+  const [storedModel, setStoredModel] = useStoredState("newConversation.model", "");
+  const newConversationDefaults = validDefaults({ permissionMode: storedPermissionMode, model: storedModel });
+  const setNewConversationDefaults = ({ permissionMode, model }: NewConversationDefaults) => {
+    setStoredPermissionMode(permissionMode);
+    setStoredModel(model);
+  };
+  /** What you typed in the message box, with the images pasted or dropped into it: each conversation has its own,
+      and so has each draft for a new conversation (see drafts.ts) */
+  const draft = useDraft(taskId, conversation?.id ?? draftId);
+  const { text: message, attachments } = draft;
+  /** The files Claude attached to the selected draft for a new conversation */
+  const files = !conversation && draftId ? draft.files ?? [] : [];
+
+  useEffect(() => {
+    if (!focusRequest || focusRequest === handledFocusRequest.current)
+      return;
+    //Also after the event that got here is handled: a closing context menu gives the focus back to its list. Only
+    //then it counts as handled (StrictMode runs this twice, the first time cancelling the timer)
+    const focus = () => draft.textareaRef.current?.focus();
+    focus();
+    const timer = setTimeout(() => {
+      handledFocusRequest.current = focusRequest;
+      focus();
+    });
+    return () => clearTimeout(timer);
+  }, [focusRequest]); //only when asked
+
+  /** Send the message to the selected conversation. Without one, it starts a new conversation */
+  const sendMessage = () => run(async () => {
+    if ((!message.trim() && !attachments.length && !files.length) || !taskId)
+      return;
+    const images = toPromptImages(attachments);
+    const sent = { taskId, convId: conversation?.id ?? draftId };
+    if (conversation) {
+      await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
+      draft.clear(sent);
+    } else {
+      const newConvId = await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults, ...draftId && { draftId } });
+      draft.clear(sent);
+      onStarted(newConvId);
+    }
+  });
+
+  const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true);
+
+  /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
+     right away, or without a selected conversation the defaults for new conversations */
+  const claudeConversation = conversation?.type === "claude" ? conversation : null;
+  const footerSettings = claudeConversation ?? newConversationDefaults;
+  const changeFooterSetting = (change: Partial<NewConversationDefaults>) => {
+    if (claudeConversation)
+      void run(() => api.updateConversation({ taskId: claudeConversation.taskId, convId: claudeConversation.id, ...change }));
+    else
+      setNewConversationDefaults({ ...newConversationDefaults, ...change });
+  };
+  const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
+
+  return (
+    <div className="pane__bar pane__bar--bottom">
+      <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
+        placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images${conversation ? ", /blocked <what> when it has to wait" : ""})`}
+        textareaRef={draft.textareaRef} onChange={text => {
+          //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
+          if (!conversation && !draftId && text)
+            writeDraft({ taskId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+          else
+            draft.onChange(text);
+        }} onSelect={draft.onSelect}
+        files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
+        attachments={attachments} onAttachmentsChange={update => {
+          if (!conversation && !draftId)
+            writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
+          else
+            draft.setAttachments(update);
+        }}
+        onKeyDown={e => {
+          if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
+            e.preventDefault();
+            draft.setText(shownSuggestion);
+            return;
+          }
+          //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
+          if (e.key === "Escape" && conversation?.canStop) {
+            e.preventDefault();
+            void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }));
+            return;
+          }
+          if (isSendKey(settings.sendKey, e)) {
+            e.preventDefault();
+            if (canSend)
+              void sendMessage();
+          }
+        }} />
+      <div className="message__footer">
+        <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
+        <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
+        {!conversation && <span className="hint">for new conversations</span>}
+        <UsageMeter />
+        <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length)} onClick={() => void sendMessage()}>Send</button>
+      </div>
+    </div>
+  );
+}
