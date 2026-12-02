@@ -4,6 +4,7 @@
 
 import type { FolderRow } from "../api.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
+import { PathText } from "./PathText.tsx";
 
 export function FolderList({ taskId, folders, selected, onSelect }: {
   /** The workspace's folders, or null while they're fetched */
@@ -16,8 +17,8 @@ export function FolderList({ taskId, folders, selected, onSelect }: {
   const columns: GridColumn<FolderRow>[] = [
     {
       key: "path", name: "Folder", width: "1fr", minWidth: 100, sortValue: f => f.id,
-      render: f => f.error ? <span className="error">{f.error}</span> : f.id,
-      title: f => f.error || f.id
+      render: f => f.error ? <span className="error">{f.error}</span> : <PathText path={f.path} />,
+      title: f => f.error || f.path
     }
   ];
 

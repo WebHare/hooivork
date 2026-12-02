@@ -14,6 +14,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const { createAPI } = await import("../src/server/api.ts");
 const { addWorkLocation } = await import("../src/server/worklocations.ts");
+const { shortenHome } = await import("../src/server/folders.ts");
 
 const api = createAPI({ conversations: {} as never, terminals: {} as never });
 
@@ -180,4 +181,12 @@ test("a checkout without a commit has no commit list", async () => {
   const taskId = await api.addTask({ title: "Empty list", folders: [{ type: "folder", value: realpathSync(dir) }] });
   const list = await api.getCommitList({ taskId, folder: realpathSync(dir) });
   assert.deepEqual([list.unstaged, list.staged, list.commits], [true, false, []]);
+});
+
+test("a folder in the home folder is shown with ~", () => {
+  assert.equal(shortenHome("/Users/me", "/Users/me"), "~");
+  assert.equal(shortenHome("/Users/me/projects/x", "/Users/me"), "~/projects/x");
+  assert.equal(shortenHome("/Users/meself/x", "/Users/me"), "/Users/meself/x");
+  assert.equal(shortenHome("/opt/x", "/Users/me"), "/opt/x");
+  assert.equal(shortenHome("folder:x", "/Users/me"), "folder:x");
 });
