@@ -23,8 +23,10 @@ function describeActivity(activity: string) {
 
 /** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none). `onFork`
     forks the conversation at one of your messages (its transcript id): "Fork from here" in the message's context menu.
-    `onCancelQueued` cancels a message sent while Claude works that it hasn't read yet (its id in the live state) */
-export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void }) {
+    `onCancelQueued` cancels a message sent while Claude works that it hasn't read yet (its id in the live state).
+    `onChangeKey` gets a key that changes after each tool use (the transcript changed) and when Claude waits for the
+    user (a question or a permission request, or the turn ends): then what changed in the files may have changed */
+export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -113,6 +115,11 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued 
     else
       closeViewer();
   });
+
+  const changeKey = live ? `${live.transcriptVersion}/${live.requests.length}/${live.running}` : "";
+  useEffect(() => {
+    onChangeKey?.(changeKey);
+  }, [changeKey, onChangeKey]);
 
   //Keep showing the latest text, unless the user scrolled up
   useLayoutEffect(() => {

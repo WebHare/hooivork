@@ -213,6 +213,58 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
   chat to a conversation of its own workspace selects it in the view; one to another workspace opens in the
   browser (see [vscode-extension.md](vscode-extension.md)).
 
+## Folders and changes
+
+For a Claude conversation, the right column shows, above the chat, a section with two columns:
+
+- **Left:** on top the **folder list**, every folder of the workspace with its path, the primary one first, and the
+  work locations Claude listed (see "Work locations" above), so the worktrees show there too. A folder that can't be
+  resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says so. Below it the **commit
+  list** and then the **changed files** of the selected entry of that list, when the folder is a git checkout.
+- **Right:** the **diff** of the selected changed file.
+
+Between the section and the chat, and between the columns, the resizers are remembered in the browser, like the other
+layouts. A folder that isn't a git checkout shows "This folder isn't a git checkout" where the changed files would be,
+and no diff. Before a folder is selected, the folder list says "Select a folder". A terminal shows no section: its
+shell takes the whole pane. The list follows the workspace: when Claude lists a worktree, it shows up.
+
+A **git checkout** is a folder with a `.git` (a worktree has one too). Its **commit list** shows, newest on top:
+
+- **Unstaged changes**, when there are changes in the working tree or new files that aren't added yet;
+- **Staged changes**, when there are changes in the index (added with `git add`, not committed yet);
+- the **commits** from `HEAD` back to where its branch left `origin/main` (or `origin/master` when there is no
+  `origin/main`), so the commits of the branch's own work, newest first. Each shows its short id, its subject and its
+  day. The commit that the branch left from is not listed. Without such a remote branch, or with no commit yet, no
+  commits are listed.
+
+Selecting an entry shows its changed files below the list, with git's status letters (`M` modified, `A` added, `D`
+deleted, `R` renamed, `??` new and not yet added). For the unstaged and staged changes, the diff is the selected file's
+change in that group (the working tree against the index, or the index against the last commit); for a commit, the
+diff is the file's change in that commit. A new file shows as added, a renamed one as a rename, and a file with no
+commit yet shows as added too. A diff over 1 MB is cut. The changes are read, never changed: Hooivork doesn't stage,
+commit, or revert anything.
+
+The entry shown is the one remembered for the folder (see below); without one, the top entry is shown. The commit list
+is fetched again with the other changes (see below), so a new commit or a new change shows up.
+
+Selecting a folder in the list selects it for the workspace. Selecting an entry of the commit list selects it for that
+folder, and selecting a changed file selects it within the entry. The folder, the commit list entry and the selected
+file are remembered per workspace, in the browser (like the selected conversation). Selecting the workspace again
+selects them. If the remembered folder is gone, the primary folder is selected; the entry and the file are only
+remembered together with their folder. Selecting a folder or an entry clears the selected file.
+
+The changes are fetched again (the commit list, the list of files and the selected file's diff):
+
+- when the folder or the selected file changes;
+- after each tool use of the conversation, when its transcript changes (Claude's tool results come back);
+- when Claude waits for you (a question, a permission request), and when its turn ends.
+
+The diff is only sent again when the file changed: its version is its git status and its modification time. A refresh
+without a change keeps the diff on screen as it is, so it doesn't flash.
+
+Changes made outside Claude's conversation (eg. in your editor) show after the next of those moments, or after you
+select the folder again. They aren't watched.
+
 ## Lists
 
 All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`

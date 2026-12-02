@@ -1102,3 +1102,32 @@ textarea {
   max-height: 50vh;
   overflow: auto;
 }
+
+/* The diff of a changed file, above a Claude conversation (see FileDiff.tsx) */
+.diff {
+  overflow: auto;
+  background: #fbfbfc;
+  font: 12px/1.45 ui-monospace, Menlo, monospace;
+}
+
+.diff__line {
+  padding: 0 10px;
+  white-space: pre;
+}
+
+.diff__line--header {
+  color: var(--muted);
+}
+
+.diff__line--hunk {
+  color: var(--accent);
+  background: #eef5fb;
+}
+
+.diff__line--add {
+  background: #e6f7ea;
+}
+
+.diff__line--del {
+  background: #fdeaea;
+}

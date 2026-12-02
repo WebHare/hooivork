@@ -36,6 +36,8 @@ turns, stops Vite and exits.
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location` |
 | `worklocations.ts` | A workspace's work locations: the git checkouts Claude listed for its work (see ui.md) |
+| `folders.ts` | The folders of a workspace as the folder list shows them: its folders and work locations, and whether each is a git checkout |
+| `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
@@ -66,7 +68,13 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
 | `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its rows for drafts of new conversations, fetching them, following the backend's changes, reporting what you look at, the error bar |
 | `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
-| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations) |
+| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations), and above the chat the changes of a selected git checkout (changed files and diff) |
+| `components/FolderList.tsx` | The folders of the selected workspace, by path, in the changes section above a Claude conversation |
+| `components/CommitList.tsx` | The commit list of a selected git checkout (unstaged and staged changes, then the commits since origin/main), between the folder list and the changed files |
+| `components/ChangedFiles.tsx` | The changed files of the selected entry of a git checkout's commit list, below the commit list in the changes section above the chat |
+| `components/AddFolder.tsx` | The folder picker with Add and Cancel, for a workspace's folders and its work locations |
+| `components/FileDiff.tsx` | The diff of the selected changed file of the selected commit list entry, above a Claude conversation |
+| `selectedfolders.ts` | The folder, commit list entry and changed file selected last in each workspace, remembered in this browser |
 | `components/Layout.tsx` | Resizable panels |
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |

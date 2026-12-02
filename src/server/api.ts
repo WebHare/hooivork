@@ -27,6 +27,8 @@ import { addTodo, listTodos } from "./todos.ts";
 import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
 import { addWorkLocation, listWorkLocations, removeWorkLocation } from "./worklocations.ts";
+import { listFolders } from "./folders.ts";
+import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { acceptBlocker, expandBlockedCommand, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, parseBlockedCommand, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
@@ -377,6 +379,27 @@ export function createAPI(services: Services) {
       const dataDir = path.join(getTaskDir(task.id), plugin);
       await mkdir(dataDir, { recursive: true });
       await action.run({ taskId: task.id, title: task.title, folders, dataDir });
+    },
+
+    /** The folders of a workspace, for the folder list: its folders and the work locations (see folders.ts) */
+    async listFolders({ taskId }: { taskId: string }) {
+      return await listFolders(taskId);
+    },
+
+    /** The commits of a folder since it left origin/main (see git.ts) and whether it has unstaged and staged changes */
+    async getCommitList({ taskId, folder }: { taskId: string; folder: string }) {
+      return await getCommitList(taskId, folder);
+    },
+
+    /** The changed files of one source of a folder: "unstaged", "staged" or the id of a commit (see git.ts) */
+    async getChangedFiles({ taskId, folder, source }: { taskId: string; folder: string; source: string }) {
+      return await getChangedFiles(taskId, folder, source);
+    },
+
+    /** The diff of one of those changed files. With the `version` of the last diff the caller got, the diff is null
+        when the file hasn't changed since (see git.ts) */
+    async getChangedFileDiff({ taskId, folder, file, source, version }: { taskId: string; folder: string; file: string; source: string; version?: string }) {
+      return await getChangedFileDiff(taskId, folder, file, source, version ?? "");
     },
 
     async getTask({ taskId }: { taskId: string }) {

@@ -3,13 +3,18 @@
    for new conversations */
 
 import { useEffect, useState } from "react";
-import { api } from "../api.ts";
+import { api, type FolderRow } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, restoreToDraft, useDraft, writeDraft } from "../drafts.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { BlockerBar } from "./BlockerBar.tsx";
 import { ChatPane } from "./ChatPane.tsx";
+import { ChangedFiles } from "./ChangedFiles.tsx";
+import { CommitList, shownEntryKey, useCommitEntries } from "./CommitList.tsx";
+import { FileDiff } from "./FileDiff.tsx";
+import { FolderList } from "./FolderList.tsx";
+import { Layout } from "./Layout.tsx";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
 import { fromPromptImages, PromptInput, toPromptImages } from "./PromptInput.tsx";
 import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
@@ -35,10 +40,27 @@ export interface ConversationPaneProps {
   /** The conversation was forked: select the fork (its message box has the message to send again) */
   onForked: (convId: string) => void;
   onUnarchive: (c: ConversationItem) => void;
+  /** The workspace's folders, or null while they're fetched */
+  folders?: FolderRow[] | null;
+  /** The selected folder's id, "" for none */
+  selectedFolder?: string;
+  onFolderSelect?: (id: string) => void;
+  /** The selected folder's id when it is a git checkout (its changed files and their diffs show), "" otherwise */
+  diffFolder?: string;
+  /** The entry of the folder's commit list selected ("unstaged", "staged" or a commit's id, "" for the first) */
+  selectedCommit?: string;
+  onCommitSelect?: (commit: string) => void;
+  /** The changed file selected in that folder, "" for none */
+  selectedFile?: string;
+  onFileChange?: (file: string) => void;
+  /** Changes whenever the folder's changes may have changed (see App) */
+  changesRefreshKey?: string;
+  /** Gets the key that changes when the chat's turn changes (see ChatPane's onChangeKey) */
+  onChangeKey?: (key: string) => void;
   run: Run;
 }
 
-export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, run }: ConversationPaneProps) {
+export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const settings = useSettings();
   const [suggestion, setSuggestion] = useState("");
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
@@ -56,6 +78,9 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
   const { text: message, attachments } = draft;
   /** The files Claude attached to the selected draft for a new conversation */
   const files = !conversation && draftId ? draft.files ?? [] : [];
+  /** The commit list of the selected git checkout, and the entry shown in it */
+  const commitEntries = useCommitEntries(taskId, diffFolder, changesRefreshKey);
+  const shownCommit = shownEntryKey(commitEntries.entries, selectedCommit);
 
   useEffect(() => {
     if (!focusRequest)
@@ -100,16 +125,39 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
   if (conversation?.type === "terminal")
     return <div className="pane"><TerminalPane taskId={taskId} convId={conversation.id} archived={Boolean(conversation.archived)} /></div>;
 
+  const chat = conversation && <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey}
+    onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))}
+    onCancelQueued={messageId => void run(async () => {
+      //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
+      const { text, images } = await api.cancelQueuedMessage({ taskId, convId: conversation.id, messageId });
+      restoreToDraft({ taskId, convId: conversation.id }, text, fromPromptImages(images));
+    })} />;
+
+  /* For a Claude conversation, above the chat: the folders, the commit list and the changed files on the left, the diff
+     of the selected file on the right. The resizer between this and the chat is remembered (Layout) */
+  const selectedFolderRow = folders?.find(f => f.id === selectedFolder);
+  const changesSection = folders !== undefined && conversation?.type === "claude" && chat && (
+    <Layout id="conversation-changes" orientation="vertical" sizes={[40, 60]}>{[
+      <Layout key="top" id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
+        <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[
+          <FolderList key="folders" taskId={taskId} folders={folders} selected={selectedFolder} onSelect={onFolderSelect} />,
+          diffFolder
+            ? <CommitList key="commits" entries={commitEntries.entries} error={commitEntries.error} selected={shownCommit} onSelect={onCommitSelect} />
+            : <div key="commits" className="pane"><div className="empty">{selectedFolderRow ? "This folder isn't a git checkout" : "Select a folder"}</div></div>,
+          diffFolder
+            ? <ChangedFiles key="files" taskId={taskId} folder={diffFolder} source={shownCommit} selectedFile={selectedFile} onFileChange={onFileChange} refreshKey={changesRefreshKey} />
+            : <div key="files" className="pane" />
+        ]}</Layout>,
+        <FileDiff key="diff" taskId={taskId} folder={diffFolder} source={shownCommit} file={diffFolder ? selectedFile : ""} refreshKey={changesRefreshKey} />
+      ]}</Layout>,
+      <div key="chat" className="pane">{chat}</div>
+    ]}</Layout>
+  );
+
   return (
     <div className="pane">
       {conversation
-        ? <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion}
-          onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))}
-          onCancelQueued={messageId => void run(async () => {
-            //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
-            const { text, images } = await api.cancelQueuedMessage({ taskId, convId: conversation.id, messageId });
-            restoreToDraft({ taskId, convId: conversation.id }, text, fromPromptImages(images));
-          })} />
+        ? changesSection || chat
         : <div className="empty">{!taskId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation && <BlockerBar conversation={conversation} run={run} />}
       {conversation?.archived

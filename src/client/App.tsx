@@ -5,7 +5,7 @@
    (see "Links to conversations" in doc/ui.md) */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type TaskRow } from "./api.ts";
+import { api, type FolderRow, type TaskRow } from "./api.ts";
 import { ConversationDialog } from "./components/ConversationDialog.tsx";
 import { ConversationList } from "./components/ConversationList.tsx";
 import { ConversationPane } from "./components/ConversationPane.tsx";
@@ -22,6 +22,7 @@ import { conversationDragType, formatDate, makeNewRow, useBackendChanges, useCon
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
+import { getSelectedFolder, rememberSelectedFolder, type SelectedFolder } from "./selectedfolders.ts";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -71,6 +72,12 @@ export function App() {
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [taskId, setTaskId] = useStoredState("task", "", startLink?.taskId);
   const [convId, setConvId] = useState(() => startLink ? startLink.convId : taskId ? rememberedConversation(taskId) : "");
+  /** The folder and changed file selected in the workspace (remembered per workspace, see selectedfolders.ts) */
+  const [folderSel, setFolderSel] = useState<SelectedFolder>(() => taskId ? getSelectedFolder(taskId) : { folder: "", commit: "", file: "" });
+  /** What the chat last reported about its turn: the changes of the selected folder are fetched again when it changes */
+  const [changeKey, setChangeKey] = useState("");
+  /** The folders of the selected workspace, with the workspace they were fetched for: until they are, none are shown */
+  const [folderRows, setFolderRows] = useState<{ taskId: string; rows: FolderRow[] }>({ taskId: "", rows: [] });
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const { connected, refresh } = useBackendChanges();
@@ -138,6 +145,37 @@ export function App() {
     };
   }, [refresh, run]);
 
+  /** The folders of the selected workspace, fetched again whenever the backend's state changes (eg. Claude lists a
+      worktree) */
+  useEffect(() => {
+    let stopped = false;
+    if (!taskId)
+      return;
+    void run(async () => {
+      try {
+        const rows = await api.listFolders({ taskId });
+        if (!stopped)
+          setFolderRows({ taskId, rows });
+      } catch (e) {
+        if (!(e as Error).message.startsWith("No such workspace")) //it was deleted
+          throw e;
+      }
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [taskId, refresh, run]);
+  const shownFolders = folderRows.taskId === taskId ? folderRows.rows : null;
+  //The folder selected in the workspace, or the primary one when the remembered one isn't there (any more)
+  useEffect(() => {
+    if (shownFolders?.length && !shownFolders.some(f => f.id === folderSel.folder))
+      setFolderSel({ folder: shownFolders[0].id, commit: "", file: "" });
+  }, [shownFolders, folderSel.folder]);
+  useEffect(() => {
+    if (taskId)
+      rememberSelectedFolder(taskId, folderSel);
+  }, [taskId, folderSel]);
+
   //With all workspaces listed, show the drafts for new conversations of each of them
   useEffect(() => {
     if (showAll)
@@ -156,6 +194,7 @@ export function App() {
       leaveNewRow();
       resetConversations();
       setConvId(id ? rememberedConversation(id) : "");
+      setFolderSel(id ? getSelectedFolder(id) : { folder: "", commit: "", file: "" });
       setTaskId(id);
     }
   }
@@ -370,8 +409,13 @@ export function App() {
   </div>;
 
   //The conversations, with the workspace's todo list below them
+  /** The selected folder, if it is a git checkout: its changed files and the diff of the selected one show above a
+      Claude conversation */
+  const changesFolder = shownFolders?.find(f => f.id === folderSel.folder)?.checkout ? folderSel.folder : "";
+  const changesRefreshKey = `${conversation?.id ?? ""}/${changeKey}`;
+
   const conversationsAndTodos = (
-    <Layout key="conversations" id="columns-conversations" orientation="vertical" sizes={[50, 50]}>{[
+    <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
       <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={selectConversation} showWorkspace={showAll}
         header={workspaceSelect} hint={taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
         archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={show => setShowArchived(show ? "1" : "")}
@@ -394,7 +438,9 @@ export function App() {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
       }}
-      onUnarchive={c => void unarchiveConversation(c)} run={run} />
+      onUnarchive={c => void unarchiveConversation(c)}
+      folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={id => setFolderSel({ folder: id, commit: "", file: "" })}
+      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={commit => setFolderSel(sel => ({ ...sel, commit, file: "" }))} selectedFile={folderSel.file} onFileChange={file => setFolderSel(sel => ({ ...sel, file }))} changesRefreshKey={changesRefreshKey} onChangeKey={setChangeKey} run={run} />
   );
 
   return (
