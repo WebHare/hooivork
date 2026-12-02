@@ -54,6 +54,9 @@ and WebSocket message to the extension with `postMessage`, and the extension, ru
   `config.yml` says can't be found this way.
 - Its requests go to the backend's own address without an `Origin`, so they pass the same checks as the browser's,
   with no exception in `auth.ts`.
+- Every relayed API call ends: the extension gives up on a backend that hasn't answered after 2 minutes, and the
+  view stops waiting for a result that never arrives from the extension after 2.5 minutes (eg. lost while the view
+  was moved). Either one ends the call with an error, as a failed request does in the browser.
 - The extension declares `extensionKind: ["ui"]`: it always runs on the machine with VS Code's window, where
   Hooivork runs, also when the window is connected to a remote machine (SSH, a container, WSL).
 - When the backend can't be reached the view says so; after starting Hooivork, use **Hooivork: Reload**. When the

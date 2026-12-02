@@ -425,6 +425,10 @@ record of it). While its form is open the question itself isn't repeated in the 
 - Reading a transcript is too expensive to do for every streamed token. So `transcriptVersion` only increases when
   the transcript may have changed (a turn starts or ends, a complete message arrived), and the browser fetches the
   items again when the version in `chat.live` differs from the one it fetched with.
+- It fetches one at a time: versions that arrive meanwhile are fetched when that fetch is done. A fetch that hasn't
+  finished after 20 seconds no longer holds up the next version, and its late answer is ignored
+  (`src/client/chat/versionedfetch.ts`). Otherwise a single lost answer would leave the chat showing only the live
+  status ("Using Bash…") for the rest of the conversation, without the messages and tool calls that came in since.
 - The prompt of a running turn is shown as a user bubble until Claude has written it to the transcript.
 - The chat keeps scrolling to the bottom if you were at the bottom.
 

@@ -86,6 +86,20 @@ test("callBackend passes the access control", async () => {
   assert.equal((await callBackend({ ...backend, origin: "http://127.0.0.1:1" }, "listTasks", "null")).status, 0);
 });
 
+test("callBackend gives up on a backend that doesn't answer", async () => {
+  //Accepts the connection, never answers
+  const silent = createServer(() => undefined);
+  await new Promise<void>(resolve => silent.listen(0, "127.0.0.1", resolve));
+  try {
+    const origin = `http://127.0.0.1:${(silent.address() as AddressInfo).port}`;
+    const response = await callBackend({ origin, cookie: "" }, "getChat", "null", 200);
+    assert.deepEqual(response, { status: 0, body: { error: "Hooivork didn't answer getChat in time" } });
+  } finally {
+    silent.closeAllConnections();
+    silent.close();
+  }
+});
+
 test("connectBackend passes the access control", async () => {
   const backend = await findBackend(home);
   const echoed = await new Promise<string>((resolve, reject) => {
