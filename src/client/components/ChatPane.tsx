@@ -9,6 +9,7 @@ import type { ChatLiveMessage } from "../../shared/protocol.ts";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
 import { api, type ChatItem } from "../api.ts";
 import "../chat/chat.css";
+import { createVersionedFetcher } from "../chat/versionedfetch.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
 import { hostOpensFiles, openInEditor } from "../editor.ts";
 import { getConversationLink, hostOpensLinks, openConversationLink } from "../links.ts";
@@ -44,10 +45,6 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   const viewer = useRef<FileViewer | null>(null);
 
   useEffect(() => {
-    let stopped = false;
-    let fetchedVersion = -1;
-    let wantedVersion = -1;
-    let fetching = false;
     setItems([]);
     setLive(null);
     setError("");
@@ -57,33 +54,23 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     viewer.current?.dispose();
     viewer.current = null;
 
-    async function fetchItems() {
-      if (fetching)
-        return;
-      fetching = true;
-      try {
-        while (!stopped && fetchedVersion < wantedVersion) {
-          const chat = await api.getChat({ taskId, convId });
-          if (stopped)
-            return;
-          fetchedVersion = chat.transcriptVersion;
-          setItems(chat.items);
-          setError("");
-        }
-      } catch (e) {
-        if (!stopped)
-          setError((e as Error).message);
-      } finally {
-        fetching = false;
-      }
-    }
+    const fetcher = createVersionedFetcher({
+      fetch: async () => {
+        const chat = await api.getChat({ taskId, convId });
+        return { version: chat.transcriptVersion, items: chat.items };
+      },
+      onResult: chat => {
+        setItems(chat.items);
+        setError("");
+      },
+      onError: e => setError(e.message)
+    });
 
     const unsubscribe = socket.subscribe(msg => {
       if (msg.type !== "chat.live" || msg.convId !== convId)
         return;
       setLive(msg);
-      wantedVersion = msg.transcriptVersion;
-      void fetchItems();
+      fetcher.want(msg.transcriptVersion);
     });
     //The backend answers a watch with the current live state, which also triggers the first fetch
     const watch = () => socket.send({ type: "chat.watch", convId });
@@ -91,7 +78,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     watch();
 
     return () => {
-      stopped = true;
+      fetcher.stop();
       unsubscribe();
       unlisten();
       socket.send({ type: "chat.watch", convId: null });

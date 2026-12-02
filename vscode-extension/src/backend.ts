@@ -61,8 +61,12 @@ export async function findBackend(homeDir: string): Promise<BackendAddress> {
   return { origin: `http://${host}:${port}`, cookie: `hooivork_token_${port}=${token}` };
 }
 
-/** POST /api/<method>. Status 0: the backend couldn't be reached, the body is `{ error }` */
-export async function callBackend(backend: BackendAddress, method: string, body: string): Promise<{ status: number; body: unknown }> {
+/** How long callBackend waits for the backend's answer by default. A call that never ends would leave the webview
+    waiting for its result forever (eg. a chat that stops showing new messages) */
+export const callTimeoutMs = 2 * 60_000;
+
+/** POST /api/<method>. Status 0: the backend couldn't be reached or didn't answer in time, the body is `{ error }` */
+export async function callBackend(backend: BackendAddress, method: string, body: string, timeoutMs = callTimeoutMs): Promise<{ status: number; body: unknown }> {
   //The method becomes part of the URL: only a plain name
   if (!/^[A-Za-z0-9_]+$/.test(method))
     return { status: 400, body: { error: `Invalid API call '${method}'` } };
@@ -71,16 +75,21 @@ export async function callBackend(backend: BackendAddress, method: string, body:
     response = await fetch(`${backend.origin}/api/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: backend.cookie },
-      body
+      body,
+      signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (e) {
+    if ((e as Error).name === "TimeoutError")
+      return { status: 0, body: { error: `Hooivork didn't answer ${method} in time` } };
     return { status: 0, body: { error: `Hooivork isn't reachable at ${backend.origin}. Is it running? (${(e as Error).message})` } };
   }
   let parsed: unknown = null;
   try {
     parsed = await response.json();
-  } catch {
-    //not JSON
+  } catch (e) {
+    //not JSON, or the body didn't arrive in time
+    if ((e as Error).name === "TimeoutError")
+      return { status: 0, body: { error: `Hooivork didn't answer ${method} in time` } };
   }
   return { status: response.status, body: parsed };
 }
