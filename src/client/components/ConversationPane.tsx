@@ -8,6 +8,7 @@ import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, restoreToDraft, useDraft, writeDraft } from "../drafts.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
+import { BlockerBar } from "./BlockerBar.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
 import { fromPromptImages, PromptInput, toPromptImages } from "./PromptInput.tsx";
@@ -110,6 +111,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
             restoreToDraft({ taskId, convId: conversation.id }, text, fromPromptImages(images));
           })} />
         : <div className="empty">{!taskId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
+      {conversation && <BlockerBar conversation={conversation} run={run} />}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">
           <span>This conversation is archived, and read-only.</span>
@@ -117,7 +119,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
         </div>
         : <div className="pane__bar pane__bar--bottom">
           <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
-            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images)`}
+            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images${conversation ? ", /blocked <what> when it has to wait" : ""})`}
             textareaRef={draft.textareaRef} onChange={text => {
               //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
               if (!conversation && !draftId && text)

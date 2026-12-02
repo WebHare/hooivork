@@ -22,6 +22,7 @@ import { Auth, loadToken } from "./auth.ts";
 import { writeChatLog } from "./chatlog.ts";
 import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl } from "./config.ts";
 import { ConversationRunner } from "./conversations.ts";
+import { BlockerRunner } from "./blockers.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
 import { UsageMonitor } from "./usage.ts";
@@ -75,7 +76,7 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, blockers: new BlockerRunner };
   await services.terminals.recoverSessions();
   //Keep the readable log in the task's folder up to date
   services.conversations.on("turnEnded", (taskId: string, convId: string) => {
@@ -86,7 +87,9 @@ async function main() {
   services.usage!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
-  trackUnread([services.conversations, services.terminals], push);
+  trackUnread([services.conversations, services.terminals, services.blockers!], push);
+  //Checks that were due while the backend didn't run, run now
+  services.blockers!.start();
   //The time of the last message, shown in the conversation list
   for (const runner of [services.conversations, services.terminals])
     runner.on("turnEnded", (_taskId: string, convId: string) => {
@@ -165,6 +168,7 @@ async function main() {
     console.log("\nStopping Hooivork");
     services.terminals.close(); //writes the end markers to the terminal logs
     services.conversations.close();
+    services.blockers?.close();
     services.usage?.stop();
     vite?.stop();
     process.exit(0);

@@ -167,29 +167,42 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
   } catch {
     return []; //transcript not written yet
   }
+  return messagesToChatItems(messages, pending, folders);
+}
 
+/** A message of a transcript, or one the SDK's query() sent: what the chat uses of them */
+export interface TranscriptMessage {
+  type: string;
+  uuid?: string;
+  parent_tool_use_id?: string | null;
+  message?: unknown;
+}
+
+/** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
+export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = []): ChatItem[] {
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
   const toolItems = new Map<string, { item: ChatItem; line: string }>(); //other tool calls by id, to add their results to
-  for (const msg of messages) {
+  messages.forEach((msg, msgIdx) => {
     if (msg.parent_tool_use_id) //skip subagent internals
-      continue;
+      return;
+    const uuid = msg.uuid ?? `m${msgIdx}`;
     const message = msg.message as { content?: string | ContentBlock[] } | undefined;
     const content = typeof message?.content === "string" ? [{ type: "text", text: message.content }] : message?.content ?? [];
 
     //The images the user sent along with a message, together in one item before its text
     const userImages = msg.type === "user" && !isNotFromUser(msg) ? content.filter(isShowableImage) : [];
     if (userImages.length)
-      items.push({ key: `${msg.uuid}-images`, role: "userimage", html: `<figure class="chat-image">${userImages.map(renderImage).join("")}</figure>` });
+      items.push({ key: `${uuid}-images`, role: "userimage", html: `<figure class="chat-image">${userImages.map(renderImage).join("")}</figure>` });
 
     content.forEach((block, idx) => {
-      const key = `${msg.uuid}-${idx}`;
+      const key = `${uuid}-${idx}`;
       if (block.type === "text" && block.text?.trim()) {
         if (msg.type === "user" && isNotFromUser(msg))
           items.push({ key, role: "notice", html: renderNotice(block.text) });
         else if (msg.type === "user")
-          items.push({ key, role: "user", html: renderUserText(block.text), messageId: msg.uuid });
+          items.push({ key, role: "user", html: renderUserText(block.text), messageId: uuid });
         else if (msg.type === "assistant")
           items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
@@ -232,7 +245,7 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
       }
       //thinking and other image blocks aren't shown
     });
-  }
+  });
   return items;
 }
 

@@ -208,10 +208,11 @@ export class PushServer extends EventEmitter implements Viewers {
       for (const client of this.clients)
         client.liveChanged(convId);
     });
-    for (const runner of [services.conversations, services.terminals] as EventEmitter[])
+    for (const runner of [services.conversations, services.terminals, services.blockers].filter(Boolean) as EventEmitter[])
       runner.on("attention", (taskId: string, convId: string, attention: Attention) => void this.notify(taskId, convId, attention));
     services.conversations.on("status", () => this.changed());
     services.terminals.on("status", () => this.changed());
+    services.blockers?.on("status", () => this.changed()); //a check started or ended
     stateEvents.on("changed", () => this.changed());
     draftEvents.on("changed", () => this.changed());
     draftEvents.on("set", (taskId: string, convId: string, draft: SavedDraft) => {

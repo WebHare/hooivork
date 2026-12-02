@@ -61,8 +61,9 @@ export interface DraftFile {
 
 /** Why a conversation or terminal wants the user's attention. input: a question or permission request (or a program
     in a terminal rang the bell). question: a turn ended with a question. done: a turn or command ended. error: it
-    failed. ended: a terminal's shell exited by itself */
-export type AttentionKind = "input" | "question" | "done" | "error" | "ended";
+    failed (or a blocker stopped). ended: a terminal's shell exited by itself. unblocked: a check found a blocker of
+    the conversation resolved */
+export type AttentionKind = "input" | "question" | "done" | "error" | "ended" | "unblocked";
 
 /** Something happened that the user may want to know about. Sent to every browser; a browser shows it as a desktop
     notification if the user turned those on and isn't looking at Hooivork (see doc/notifications.md) */

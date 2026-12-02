@@ -6,6 +6,8 @@
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
    - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
      (ConversationRunner.requestArchive)
+   - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
+     active right away after the user's /blocked, otherwise a proposal the user accepts first
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
    always loaded, not deferred behind ToolSearch, so Claude knows it has them. */
 
@@ -17,13 +19,15 @@ import { getBaseUrl } from "./config.ts";
 import { describeWorkFolder, readState, type Conversation, type Task } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
 import { addTodo, listTodos } from "./todos.ts";
+import { addBlocker } from "./blockers.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
-    todo list, the lists of workspaces and conversations, add a draft for a new conversation or archive the conversation, which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation"].map(name => `mcp__${toolServerName}__${name}`));
+    todo list, the lists of workspaces and conversations, add a draft for a new conversation, archive the conversation or
+    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -45,7 +49,9 @@ To find a conversation (eg. "my earlier conversation about X"), call list_conver
 
 To hand files to that conversation (eg. a mockup, a screenshot or notes that aren't part of the workspace's folders), pass their absolute paths in draft_new_conversation's attachments: Hooivork copies them into the draft, shows them to the user, and gives the new conversation their paths when the draft is sent. Never put files of your own anywhere in Hooivork's data folder (~/.hooivork, or $HOOIVORK_HOME): it belongs to Hooivork. Make files you hand over in the workspace's folders or a temporary folder, and attach them.
 
-When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.`;
+When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.
+
+When the user marks this conversation as blocked (a message that starts with /blocked), call register_blocker: Hooivork then checks on a schedule whether the blocker is resolved, and tells the user, who continues the conversation. You may also propose a blocker yourself with register_blocker when you can't go on until something outside your control happens (a reply from someone, a pipeline or deploy to finish, a certain time): the user has to accept it first. Don't wait, sleep or poll for such things yourself.`;
 
 /** The todo tools, for the task the conversation belongs to */
 export function todoTools(taskId: string) {
@@ -220,18 +226,59 @@ export function archiveTool(archive: () => string) {
     { alwaysLoad: true });
 }
 
+/** The register_blocker tool. `approve` tells whether the user asked for the blocker with /blocked in this turn (it
+    uses that up): then it is checked right away, otherwise it is a proposal */
+export function blockerTool(taskId: string, convId: string, approve: () => boolean) {
+  return tool("register_blocker",
+    "Register what this conversation waits for, so Hooivork checks it on a schedule and tells the user when it is resolved; the user then continues the conversation (you never continue by yourself). Call it when the user marks the conversation as blocked with /blocked; then it's checked right away. You may also call it yourself when you can't go on until something outside your control happens; that's a proposal the user must accept first, so tell them. The check runs WITHOUT this conversation's context, by a smaller model that may only read (files, read-only commands like git and gh, web pages, the user's MCP tools such as GitLab): check_prompt must say exactly what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved. A blocker that only waits for a time (eg. 'at 9:00 update the server') needs no check: use kind 'time' with the time in first_check_at. After each check that finds it still blocked, the interval doubles, up to max_interval_minutes.",
+    {
+      summary: z.string().describe("At most a few words, shown in the conversation's status, eg. 'wait for #3298', 'wait for CI of !96', 'wait until 9:00'. In the language of the conversation"),
+      kind: z.enum(["check", "time"]).describe("check: a check finds out whether it's resolved. time: it's resolved at first_check_at"),
+      check_prompt: z.string().describe("For kind 'check': self-contained instructions for the check (it doesn't see this conversation): what to look at, and when it counts as resolved, eg. 'Look at https://gitlab.example.com/group/project/-/work_items/3298 (use the GitLab tools). Resolved when someone other than the user has replied after note #293310.'").optional(),
+      first_check_at: z.string().describe("When to check first (for kind 'time': the time it waits for), ISO 8601 with time zone, eg. 2026-12-03T09:00:00+01:00. Run `date` if you're unsure what time it is").optional(),
+      first_check_in_minutes: z.number().describe("Or: when to check first, in minutes from now. Default: after interval_minutes").optional(),
+      interval_minutes: z.number().describe("Minutes between the first checks (at least 5, default 15), eg. 10 for a pipeline, 60 for a reply from a person").optional(),
+      max_interval_minutes: z.number().describe("The interval doubles up to this many minutes (default and at most: the user's setting, usually 240). Set it equal to interval_minutes for a fixed interval").optional()
+    },
+    async input => {
+      try {
+        const approved = approve();
+        const blocker = await addBlocker(taskId, convId, {
+          summary: input.summary,
+          kind: input.kind,
+          checkPrompt: input.check_prompt,
+          firstCheckAt: input.first_check_at,
+          firstCheckInMinutes: input.first_check_in_minutes,
+          intervalMinutes: input.interval_minutes,
+          maxIntervalMinutes: input.max_interval_minutes
+        }, !approved);
+        const at = new Date(blocker.nextCheck).toString();
+        const schedule = blocker.kind === "time"
+          ? `It is resolved at ${at}.`
+          : `First check at ${at}, then after ${blocker.interval} minutes, doubling up to ${blocker.maxInterval} minutes.`;
+        const text = approved
+          ? `Registered the blocker "${blocker.summary}". ${schedule} The time now: ${new Date().toString()}. End your turn now with one short sentence.`
+          : `Proposed the blocker "${blocker.summary}": the user must accept it before it's checked, tell them so. ${schedule} The time now: ${new Date().toString()}.`;
+        return { content: [{ type: "text", text }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+      }
+    },
+    { alwaysLoad: true });
+}
+
 /** The server's instructions for a conversation: toolInstructions, and the conversation's own link */
 export function instructionsFor(taskId: string, convId: string) {
   return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
 }
 
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
-    see archiveTool */
-export function createToolServer({ cwd, taskId, convId, archive }: { cwd: string; taskId: string; convId: string; archive: () => string }) {
+    see archiveTool, `approveBlocker`: see blockerTool */
+export function createToolServer({ cwd, taskId, convId, archive, approveBlocker }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean }) {
   return createSdkMcpServer({
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive)]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker)]
   });
 }

@@ -33,7 +33,8 @@ turns, stops Vite and exits.
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation` |
+| `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker` |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
@@ -70,6 +71,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `socket.ts` | The WebSocket, shared and reconnecting |
 | `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
+| `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |

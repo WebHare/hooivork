@@ -577,6 +577,18 @@ textarea {
   font-weight: normal;
 }
 
+/* A blocker was resolved (or stopped): it waits for you to continue */
+.status--unblocked {
+  color: #2e7d32;
+  font-weight: 600;
+}
+
+/* Waits for a blocker that Hooivork checks: nothing to do for you */
+.status--blocked {
+  color: #7a5c99;
+  font-style: italic;
+}
+
 .status--unread,
 .status__unread {
   color: var(--accent);
@@ -959,4 +971,134 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+/* The blockers of a conversation, above its message box (components/BlockerBar.tsx) */
+.blockers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  max-height: 40%;
+  overflow: auto;
+}
+
+.blocker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.blocker__text {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.blocker__title {
+  font-weight: 600;
+}
+
+.blocker--active .blocker__title,
+.blocker--proposed .blocker__title {
+  color: #7a5c99;
+}
+
+.blocker--resolved .blocker__title {
+  color: #2e7d32;
+}
+
+.blocker--stopped .blocker__title {
+  color: var(--error);
+}
+
+.blocker--handled {
+  color: var(--muted);
+}
+
+.blocker__finding {
+  margin-top: 2px;
+}
+
+.blockers__earlier {
+  align-self: flex-start;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* The properties of a blocker (components/BlockerDialog.tsx) */
+.blocker-dialog {
+  width: min(900px, 94vw);
+}
+
+.blocker-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 16px 16px;
+}
+
+.blocker-dialog__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+
+  & dt {
+    font-weight: 600;
+  }
+
+  & dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.blocker-dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.blocker-dialog__intervals {
+  display: flex;
+  gap: 12px;
+}
+
+.blocker-dialog__checks {
+  border-collapse: collapse;
+  width: 100%;
+
+  & th,
+  & td {
+    text-align: left;
+    vertical-align: top;
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  & tbody tr {
+    cursor: pointer;
+  }
+
+  & tbody tr:hover,
+  & tbody tr.selected {
+    background: var(--hover, #f0f4ff);
+  }
+}
+
+.blocker-dialog__check {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  max-height: 50vh;
+  overflow: auto;
 }

@@ -25,7 +25,7 @@ export function makeNewRow(task: Pick<TaskRow, "id" | "title">, draft: NewDraftR
   return {
     id: draft.id, taskId: task.id, workspace: task.title, name: `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, archived: "",
-    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false
+    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false, blockers: []
   };
 }
 

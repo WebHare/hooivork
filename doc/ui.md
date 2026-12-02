@@ -21,8 +21,9 @@ conversation" in [conversations.md](conversations.md).
 The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
 something needs you while you work in another tab.
 
-- **What counts.** A conversation that has to be resumed, needs your input (a permission request) or has a question,
-  and an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
+- **What counts.** A conversation that has to be resumed, needs your input (a permission request), has a question
+  or is Unblocked (a blocker was resolved or stopped, see "Blockers" in [conversations.md](conversations.md)), and
+  an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
   don't count. The backend reports the number per workspace (`waiting` in `listTasks`), the browser adds them up.
 - **The title** starts with the number, eg. "(3) Hooivork", and is just "Hooivork" when nothing waits. The number
   goes first so it stays visible when the tab is narrow.

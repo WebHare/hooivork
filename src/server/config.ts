@@ -102,6 +102,26 @@ export function getConversationFilesDir(taskId: string, convId: string) {
   return path.join(getTaskDir(taskId), "conversations", `${convId}.files`);
 }
 
+/** The history of the checks of a conversation's blockers, a folder per blocker (see blockers.ts) */
+export function getBlockersDir(taskId: string, convId: string) {
+  if (!isValidConversationId(convId))
+    throw new Error(`Invalid conversation id '${convId}'`);
+  return path.join(getTaskDir(taskId), "conversations", `${convId}.blockers`);
+}
+
+const blockerIdPattern = /^[0-9a-f]{12}$/;
+
+export function isValidBlockerId(id: unknown): id is string {
+  return typeof id === "string" && blockerIdPattern.test(id);
+}
+
+/** The history of the checks of one blocker: a file per check */
+export function getBlockerDir(taskId: string, convId: string, blockerId: string) {
+  if (!isValidBlockerId(blockerId))
+    throw new Error(`Invalid blocker id '${blockerId}'`);
+  return path.join(getBlockersDir(taskId, convId), blockerId);
+}
+
 /** The files attached to a draft for a new conversation, see drafts.ts */
 export function getDraftFilesDir(taskId: string, draftId: string) {
   if (!isValidNewDraftId(draftId))

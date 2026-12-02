@@ -6,11 +6,30 @@ export interface Settings {
   sendKey: "mod-enter" | "enter";
   /** Whether runs of consecutive tool calls in a chat are shown as one line that you can expand */
   collapseToolCalls: boolean;
+  /** How many times a blocker is checked before it stops (since it was accepted or last resumed). Also how many
+      checks of a blocker keep their full history */
+  blockerMaxChecks: number;
+  /** The longest time between two checks of a blocker, in minutes: the backoff stops growing there */
+  blockerMaxInterval: number;
+  /** The model that checks blockers */
+  blockerModel: "haiku" | "sonnet" | "opus";
 }
 
 export const defaultSettings: Settings = {
   sendKey: "mod-enter",
-  collapseToolCalls: true
+  collapseToolCalls: true,
+  blockerMaxChecks: 50,
+  blockerMaxInterval: 240,
+  blockerModel: "haiku"
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
+
+export const blockerModels: ReadonlyArray<readonly [Settings["blockerModel"], string]> = [["haiku", "Haiku"], ["sonnet", "Sonnet"], ["opus", "Opus"]];
+
+/** The ranges of the number settings: [minimum, maximum] */
+export const blockerMaxChecksRange = [1, 1000] as const;
+export const blockerMaxIntervalRange = [5, 7 * 24 * 60] as const;
+
+/** The shortest time between two checks of a blocker, in minutes */
+export const blockerMinInterval = 5;

@@ -449,7 +449,9 @@ After every turn (finished, failed or stopped) the conversation is written to
 |---|---|
 | Working | A turn is running: Claude is thinking or using tools (also right after you answered a question or permission request) |
 | Needs your input | A turn waits for an answer to a question or permission request |
-| Has a question | The last turn ended, and its final message waits for you: Claude asked something or needs you to do something first (see below). Shown with what Claude wants, eg. "Has a question: Which config file to change" |
+| Has a question | The last turn ended, and its final message waits for you: Claude asked something or needs you to do something first (see below). Shown with what Claude wants, eg. "Has a question: Which config file to change". Also when Claude proposed a blocker that you haven't accepted or rejected yet: "Has a question: accept blocker wait for CI" |
+| Unblocked | A blocker of the conversation was resolved: a check found it resolved, or its time came (see "Blockers"). Shown with the blockers' summaries, eg. "Unblocked: wait for #3298". "Blocker stopped" when a blocker instead reached the maximum number of checks. It waits for you |
+| Blocked | No turn running, and the conversation waits for blockers that Hooivork checks (see "Blockers"). Shown with their summaries, eg. "Blocked: wait for #3298"; "2 blockers" when it has more. Nothing to do for you |
 | Background task | No turn running, but Claude Code still runs background tasks and continues by itself when one ends (see "Background tasks"). Shown with what they do, eg. "Background task: Wait for PR #96 to merge". "2 background tasks" when more run. You can send a message meanwhile |
 | Done | No turn running: the conversation waits for your next message |
 | Error | The last turn failed: Claude Code ended it with an error result (an API error it gave up retrying, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`), or it couldn't start or crashed. Not when you stopped it. After a restart of the backend it is "Resume - Error". The next turn clears it |
@@ -506,8 +508,8 @@ turn failed. A turn that ends normally or that you stopped clears it.
 ### Dismissing
 
 Dismiss, in the conversation's context menu, is for when you don't want to act on what a conversation wants from
-you. It is available for Has a question, Needs your input and the Resume statuses, not for others (also not for
-terminals).
+you. It is available for Has a question, Needs your input, Unblocked and the Resume statuses, not for others (also
+not for terminals). For blockers, see "Blockers".
 
 - It clears the question and the stored turn state, and the status becomes Dismissed (`dismissed` in
   `workspaces.yml`), which is shown separately from Done but counts as Done for the task's status.
@@ -540,13 +542,120 @@ Unarchiving removes `archived`, and it is Done or Dismissed again.
 ### A task's status
 
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
-Resume statuses), Needs your input, Has a question, Unread, Working (a turn or a command running), Background task, Error (also a
-terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt), Not started, Shell ended.
+Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Background
+task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
+Not started, Shell ended. For Blocked and Unblocked the task's status has the blockers' summaries too, eg.
+"Blocked: wait for #3298".
 Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab shows how many conversations
 and terminals wait for you, see "The waiting count" in [ui.md](ui.md).
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
 see [settings.md](settings.md).
+
+## Blockers
+
+A conversation often has to wait for something outside it: a reply on an issue, a pipeline, a deploy, a certain
+time. A **blocker** is such a thing, checked by Hooivork on a schedule. When it's resolved the conversation becomes
+Unblocked and you continue it: Claude never continues by itself, so you see what it does (and no prompt cache is
+spent on a turn you didn't watch).
+
+### Marking a conversation blocked
+
+Send `/blocked <what it waits for>` to a conversation that has started, eg.
+
+```
+/blocked waiting for a reply on https://gitlab.webhare.com/utwente/utwente_base/-/work_items/3298#note_293310
+/blocked waiting for the pipeline of the PR to succeed
+/blocked wait until 9:00 to update the UT server
+```
+
+- The backend recognizes the command (`/blocked` at the start of the message, `parseBlockedCommand` in
+  `blockers.ts`) and sends Claude the message with instructions to call its `register_blocker` tool (see
+  `tools.ts`). Claude has the conversation's context, so it can write:
+  - **summary**: a few words for the status, eg. "wait for #3298" (at most 60 characters, cut off after that);
+  - **kind**: `check` (a check finds out whether it's resolved) or `time` (it is resolved at a time, eg. 9:00);
+  - **check_prompt**, for a check: instructions that stand on their own, since the check doesn't see the
+    conversation: what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved;
+  - when to check first (`first_check_at` as a date and time, or `first_check_in_minutes`; for a time blocker the
+    time it waits for), `interval_minutes` (at least 5, default 15) and `max_interval_minutes`.
+- A blocker registered in the turn of `/blocked` is checked right away (the first one only: more in the same turn
+  are proposals). Claude ends its turn after registering it.
+- `/blocked` without a reason is refused. It can't start a new conversation.
+
+### Proposals from Claude
+
+Claude may call `register_blocker` by itself when it can't go on until something outside its control happens. That
+is a **proposal**: it isn't checked until you accept it. The conversation shows "Has a question: accept blocker
+...", with **Accept** and **Reject** at the blocker. Rejecting (or dismissing the conversation) removes it.
+
+### Checking
+
+- A check is a separate `query()` of the Agent SDK, without the conversation's context or a saved session
+  (`persistSession: false`), with the model of the setting `blockerModel` (Haiku by default, see
+  [settings.md](settings.md)) and a system prompt of its own: find out by reading only, never change anything, and
+  answer `RESOLVED`, `BLOCKED` or `UNKNOWN` on a line of its own, followed by what it found in at most 3 sentences.
+  An answer without one of those counts as unknown.
+- It runs in the conversation's folder, with the workspace's other folders as additional directories, and loads the
+  user's settings (`settingSources` user, project and local), so it has their MCP servers (eg. GitLab) and what
+  they allowed without asking. It runs in permission mode `dontAsk`: what isn't allowed is denied, nobody is asked.
+  `Read`, `Grep`, `Glob`, `WebFetch` and `WebSearch` are always allowed, `Write`, `Edit`, `MultiEdit`,
+  `NotebookEdit`, `Task` and `Agent` never. A Bash command only runs when the user's settings allow it.
+- A check may take 10 minutes and 40 steps; after that it counts as failed.
+- A time blocker has no check: when its time comes it's resolved, with "It is <time>" as what was found.
+- The `BlockerRunner` keeps one timer for the earliest check that is due. A check that was due while the backend
+  didn't run, runs once when it starts. Archived conversations aren't checked.
+
+### The schedule
+
+- The first check is at the time Claude gave, or else one interval after the blocker was registered.
+- After each scheduled check that finds it still blocked (or couldn't find out, or failed), the next check is one
+  interval later, and the interval doubles, up to the blocker's longest interval (at most the setting
+  `blockerMaxInterval`, 4 hours by default). Equal intervals mean no backoff.
+- After `blockerMaxChecks` checks (50 by default) since it was accepted or last resumed, the blocker **stops**: the
+  conversation shows "Blocker stopped", and you get a notification. **Resume checks** starts again: right away, from
+  its first interval, with as many checks as at the start.
+- **Check now** runs a check outside the schedule, eg. when you know something changed. It counts as a check (also
+  toward the maximum), but doesn't change the schedule. Not for a time blocker, and not while it's being checked.
+
+### When it's resolved
+
+- The blocker is resolved, the conversation becomes **Unblocked** and unread (unless you are looking at it), and you
+  get a notification.
+- The blocker shows what the check found, with:
+  - **Continue**: sends "The blocker "<summary>" is resolved: <what was found>. Continue where you left off." to
+    Claude;
+  - **Edit message**: puts that text in the message box, to change it before you send it;
+  - **Dismiss**: you don't continue; the conversation becomes Dismissed.
+- Any message you send to the conversation (Continue or your own) makes its resolved and stopped blockers
+  **handled**: they're over. Dismissing does that too, and also rejects the proposals. The blockers that are still
+  checked stay.
+
+### Showing them
+
+- The blockers of the selected conversation are listed above its message box (`BlockerBar.tsx`): what each waits
+  for, when it's checked next, how often it was checked, what the last check found, and its buttons (Accept and
+  Reject; Check now and Remove; Continue, Edit message and Dismiss; Resume checks and Remove). The handled ones are
+  behind "Show earlier blockers".
+- **Details…** opens a blocker's properties (`BlockerDialog.tsx`): its state, kind and dates, the number of checks
+  (all, and since it was accepted or resumed), the tokens (input, output, cache read, cache write) and the cost of
+  all its checks together (what the API would charge; on a subscription it counts toward the plan's usage), and what
+  the last check found. You can change its summary, the instructions of its check and its intervals.
+- Below that is the **history**: the checks, newest first, with when they ran, their outcome, what they found, their
+  tokens, cost and duration. Clicking one shows everything it did as a chat (the instructions, Claude's text and
+  tool calls with their results, and the outcome), for debugging. The history keeps the newest `blockerMaxChecks`
+  checks; the totals count all of them.
+- **Remove** deletes a blocker with its history.
+
+### Storage
+
+The blockers are stored with their conversation in `workspaces.yml` (`blockers`, see [storage.md](storage.md)), also
+the handled ones. Every check writes a file `<task folder>/conversations/<conversation id>.blockers/<blocker
+id>/<time>.jsonl`: a first line with when it started, the model and its prompt, every message the SDK sent (but not
+the streaming events), and a last line with the outcome, what it found, the tokens, the cost and the duration.
+Moving the conversation to another workspace moves these along; removing it deletes them.
+
+A conversation with blockers that aren't handled can't be archived (by you or by Claude): Blocked, Unblocked and
+Has a question aren't Done.
 
 ## Limitations
 
@@ -562,5 +671,8 @@ see [settings.md](settings.md).
   tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
+- A blocker check can do whatever the user's own Claude Code settings allow without asking. Its instructions tell it
+  to only read, and the tools that edit files are never allowed, but a Bash command or MCP tool that the user
+  allowed and that changes something isn't stopped by Hooivork.
 - Stop drops the messages sent while Claude works that it hasn't read yet, instead of putting them back in the
   message box (cancelling one first does put it back).

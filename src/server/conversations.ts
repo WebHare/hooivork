@@ -13,6 +13,7 @@ import { toSnippet, type Attention } from "./attention.ts";
 import { findConversation, getConversation, getTask, readState, touchTask, updateState, type TurnState } from "./state.ts";
 import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests.ts";
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
+import { openBlockers } from "./blockers.ts";
 
 export interface LiveState {
   convId: string;
@@ -62,6 +63,9 @@ export interface StartTurnOptions {
   images?: PromptImage[];
   model: string;
   permissionMode: string;
+  /** The message is the user's /blocked (expanded, see blockers.ts): the blocker Claude registers in this turn is
+      checked right away, not a proposal */
+  blockerCommand?: boolean;
 }
 
 /** The settings of a conversation that can be changed while Claude Code runs. "" is Claude Code's default */
@@ -213,6 +217,8 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
       requestArchive */
   archiveAfterTurn?: boolean;
+  /** The user sent /blocked in this turn: the next blocker Claude registers is accepted (see approveBlocker) */
+  blockerApproved?: boolean;
 }
 
 /** Emits "live" (convId) on every change of a conversation's live state, "status" when a turn starts or ends or
@@ -299,6 +305,16 @@ export class ConversationRunner extends EventEmitter {
     return "";
   }
 
+  /** Claude's register_blocker tool: whether the user asked for the blocker with /blocked in the running turn. Uses
+      that up: a second blocker in the same turn is a proposal */
+  approveBlocker(convId: string): boolean {
+    const live = this.conversations.get(convId);
+    if (!live?.running || !live.blockerApproved)
+      return false;
+    live.blockerApproved = false;
+    return true;
+  }
+
   /** Archive the conversation after its turn, if Claude asked for it and the turn ended well. Returns whether it did */
   private async archiveAfterTurn(live: LiveConversation, proc: ClaudeProcess | undefined): Promise<boolean> {
     if (!live.archiveAfterTurn || live.running || live.stopped || live.error || this.conversations.get(live.convId) !== live)
@@ -307,7 +323,7 @@ export class ConversationRunner extends EventEmitter {
       return false;
     const run = this.turnStateQueue.then(() => updateState(state => {
       const conv = findConversation(state, live.convId);
-      if (!conv || conv.turnState || conv.question)
+      if (!conv || conv.turnState || conv.question || openBlockers(conv).length)
         return false;
       conv.archived = new Date().toISOString();
       delete conv.unread;
@@ -380,6 +396,8 @@ export class ConversationRunner extends EventEmitter {
     const existing = this.conversations.get(options.convId);
     if (existing?.running) {
       this.queueMessage(existing, options.prompt, options.images ?? []);
+      if (options.blockerCommand)
+        existing.blockerApproved = true;
       return;
     }
 
@@ -399,7 +417,8 @@ export class ConversationRunner extends EventEmitter {
       waiting: new Map,
       stopped: false,
       finalText: "",
-      queuedImages: new Map
+      queuedImages: new Map,
+      blockerApproved: Boolean(options.blockerCommand)
     };
 
     //Claude Code still runs (background tasks): the message goes to it. Otherwise start it
@@ -623,7 +642,7 @@ export class ConversationRunner extends EventEmitter {
           canUseTool: this.canUseTool(proc),
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId) }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId) }) },
           ...(model ? { model } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})
