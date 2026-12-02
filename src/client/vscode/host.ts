@@ -19,6 +19,11 @@ const sockets = new Map<number, TransportSocketHandlers>();
 const selectListeners = new Set<(convId: string) => void>();
 let nextId = 1;
 
+/** How long a call waits for its result. The extension gives up on the backend after 2 minutes (callTimeoutMs in
+    vscode-extension/src/backend.ts) and answers with an error, but its result can still get lost, eg. when the view
+    was being moved. Without an end the caller would wait forever: a chat would stop showing new messages */
+const callTimeoutMs = 2.5 * 60_000;
+
 window.addEventListener("message", (event: MessageEvent<ExtensionMessage>) => {
   const msg = event.data;
   switch (msg.type) {
@@ -51,7 +56,14 @@ setTransport({
   call(method, body) {
     const id = nextId++;
     return new Promise(resolve => {
-      pendingCalls.set(id, resolve);
+      const timer = setTimeout(() => {
+        pendingCalls.delete(id);
+        resolve({ status: 0, body: { error: `No answer to ${method} from the Hooivork extension` } });
+      }, callTimeoutMs);
+      pendingCalls.set(id, response => {
+        clearTimeout(timer);
+        resolve(response);
+      });
       vscode.postMessage({ type: "call", id, method, body });
     });
   },

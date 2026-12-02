@@ -1139,3 +1139,11 @@ textarea {
 .diff__line--del {
   background: #fdeaea;
 }
+
+/* PathText: shortened by leaving out folders (see shortpath.ts), the end ellipsis only for a last part that's too long */
+.pathtext {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

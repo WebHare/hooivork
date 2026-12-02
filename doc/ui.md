@@ -217,10 +217,13 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
 
 For a Claude conversation, the right column shows, above the chat, a section with two columns:
 
-- **Left:** on top the **folder list**, every folder of the workspace with its path, the primary one first, and the
-  work locations Claude listed (see "Work locations" above), so the worktrees show there too. A folder that can't be
-  resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says so. Below it the **commit
-  list** and then the **changed files** of the selected entry of that list, when the folder is a git checkout.
+- **Left:** on top the **folder list**, every folder of the workspace with its path (a path in the user's home folder
+  starts with `~` instead of the home folder; a path that doesn't fit leaves out whole folders in the middle, eg.
+  `~/projects/…/addons/webharedev_jsbridge`, so its last part stays visible; hovering shows the full path), the
+  primary one first, and the work locations Claude listed (see "Work locations" above), so the worktrees show there
+  too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
+  so. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
+  is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 
 The **Changes** button in the toolbar shows or hides this section (it is pressed while shown). Hidden, the chat takes the
