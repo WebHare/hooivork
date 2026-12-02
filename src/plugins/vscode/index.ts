@@ -6,7 +6,8 @@
 
    Before opening, it installs Hooivork's VS Code extension (vscode-extension/, packaged into
    dist/vscode/hooivork-vscode.vsix by npm run build) into VS Code if this version isn't there yet, unless that is
-   turned off on its settings page. See doc/plugins.md and doc/vscode-extension.md */
+   turned off on its settings page. When the workspace's folders change, it updates the file if it exists, so VS Code
+   windows that have it open follow. See doc/plugins.md and doc/vscode-extension.md */
 
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -29,26 +30,58 @@ export function slugify(title: string) {
     the file stays. A file for an older title is renamed, so VS Code's settings in it are kept. Returns its path */
 export async function writeWorkspaceFile(dir: string, title: string, folders: string[]) {
   const file = path.join(dir, slugify(title) + extension);
-  const existing = (await readdir(dir)).filter(name => name.endsWith(extension)).map(name => path.join(dir, name));
+  const existing = await listWorkspaceFiles(dir);
   const previous = existing.includes(file) ? file : existing[0];
 
-  let content: Record<string, unknown> = {};
-  if (previous) {
-    try {
-      content = JSON.parse(await readFile(previous, "utf8")) as Record<string, unknown>;
-    } catch (e) {
-      throw new Error(`Cannot update ${previous}, it isn't plain JSON (${(e as Error).message}). Fix or remove it`);
-    }
-  }
-  content = { ...content, folders: folders.map(folder => ({ path: folder })) };
-
-  const tmp = file + ".tmp";
-  await writeFile(tmp, JSON.stringify(content, null, "\t") + "\n");
-  await rename(tmp, file);
+  const content = previous ? await readWorkspaceFile(previous) : {};
+  await saveWorkspaceFile(file, { ...content, folders: toFolders(folders) });
   for (const other of existing)
     if (other !== file)
       await rm(other, { force: true });
   return file;
+}
+
+/** Update the folders in the workspace file in `dir`, if there is one, so VS Code windows that have it open follow.
+    It keeps its name (a window that has it open would lose it), and isn't touched when its folders are the same, or
+    when none of them can be resolved (that would empty the window). Returns its path if it was written */
+export async function updateWorkspaceFile(dir: string, folders: string[]): Promise<string | null> {
+  const [file] = await listWorkspaceFiles(dir);
+  if (!file || !folders.length)
+    return null;
+  const content = await readWorkspaceFile(file);
+  if (JSON.stringify(content.folders) === JSON.stringify(toFolders(folders)))
+    return null;
+  await saveWorkspaceFile(file, { ...content, folders: toFolders(folders) });
+  return file;
+}
+
+/** The workspace files in `dir`: only ever one, unless someone put more there. None if `dir` doesn't exist */
+async function listWorkspaceFiles(dir: string) {
+  try {
+    return (await readdir(dir)).filter(name => name.endsWith(extension)).sort().map(name => path.join(dir, name));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return [];
+    throw e;
+  }
+}
+
+async function readWorkspaceFile(file: string): Promise<Record<string, unknown>> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+  } catch (e) {
+    throw new Error(`Cannot update ${file}, it isn't plain JSON (${(e as Error).message}). Fix or remove it`);
+  }
+}
+
+async function saveWorkspaceFile(file: string, content: Record<string, unknown>) {
+  const tmp = file + ".tmp";
+  await writeFile(tmp, JSON.stringify(content, null, "\t") + "\n");
+  await rename(tmp, file); //atomic, so VS Code never reads half a file
+}
+
+function toFolders(folders: string[]) {
+  return folders.map(folder => ({ path: folder }));
 }
 
 const defaultCommand = process.platform === "darwin" ? ["open", "-a", "Visual Studio Code"] : ["code"];
@@ -148,6 +181,10 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
         }
       }
     ],
+    //Keep the folders of a window that is open on the workspace up to date: VS Code follows changes to its file
+    workspaceChanged: async ({ folders, dataDir }) => {
+      await updateWorkspaceFile(dataDir, folders);
+    },
     workspaceActions: [
       {
         id: "open",

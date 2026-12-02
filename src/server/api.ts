@@ -16,7 +16,7 @@ import type { PromptImage } from "../shared/images.ts";
 import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
-import { getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
+import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Blocker, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
@@ -230,6 +230,36 @@ function isSameFolder(a: WorkFolder, b: WorkFolder) {
   return a.type === b.type && a.value === b.value;
 }
 
+/** What a plugin gets to work with for a task (see WorkspaceContext in plugins.ts). Its dataDir isn't created */
+async function getWorkspaceContext(task: Task, plugin: string): Promise<WorkspaceContext> {
+  const folders: string[] = [];
+  for (const folder of task.folders) {
+    try {
+      const resolved = await resolveWorkFolder(folder);
+      if (!folders.includes(resolved))
+        folders.push(resolved);
+    } catch {
+      //left out: the workspace's dialog shows the error
+    }
+  }
+  return { taskId: task.id, title: task.title, folders, dataDir: path.join(getTaskDir(task.id), plugin) };
+}
+
+/** Tell the plugins that follow workspaces that a task's properties changed. Their errors don't undo the change */
+async function notifyWorkspaceChanged(taskId: string) {
+  const following = getLoadedPlugins().filter(plugin => plugin.workspaceChanged);
+  if (!following.length)
+    return;
+  const task = getTask(await readState(), taskId);
+  for (const plugin of following) {
+    try {
+      await plugin.workspaceChanged!(await getWorkspaceContext(task, plugin.name));
+    } catch (e) {
+      console.error(`Plugin '${plugin.name}' failed to follow the change of workspace '${task.title}': ${(e as Error).message}`);
+    }
+  }
+}
+
 /** Check the folders for a task: at least one, each valid, none twice */
 function checkTaskFolders(folders: WorkFolder[]): WorkFolder[] {
   if (!Array.isArray(folders) || !folders.length)
@@ -376,20 +406,9 @@ export function createAPI(services: Services) {
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */
     async runWorkspaceAction({ taskId, actionId }: { taskId: string; actionId: string }) {
       const { plugin, action } = getWorkspaceAction(actionId);
-      const task = getTask(await readState(), taskId);
-      const folders: string[] = [];
-      for (const folder of task.folders) {
-        try {
-          const resolved = await resolveWorkFolder(folder);
-          if (!folders.includes(resolved))
-            folders.push(resolved);
-        } catch {
-          //left out: the workspace's dialog shows the error
-        }
-      }
-      const dataDir = path.join(getTaskDir(task.id), plugin);
-      await mkdir(dataDir, { recursive: true });
-      await action.run({ taskId: task.id, title: task.title, folders, dataDir });
+      const context = await getWorkspaceContext(getTask(await readState(), taskId), plugin);
+      await mkdir(context.dataDir, { recursive: true });
+      await action.run(context);
     },
 
     /** The folders of a workspace, for the folder list: its folders and the work locations (see folders.ts) */
@@ -497,6 +516,7 @@ export function createAPI(services: Services) {
         task.folders = folders;
         touchTask(task);
       });
+      await notifyWorkspaceChanged(data.taskId);
     },
 
     /* The task's todo list. Changing it doesn't count as updating the task: its "Last update" stays */

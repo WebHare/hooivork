@@ -27,6 +27,7 @@ checkbox to enable it and a line on what it adds.
 - Add **workspace actions**: items in the context menu of every workspace, eg. "Open in VS Code", see below.
 - Describe its **settings**, from which its page in the Settings dialog is built.
 - Add **settings actions**: buttons on its page in the Settings dialog, eg. "Reinstall the extension in VS Code".
+- **Follow changes to workspaces**, see below.
 
 A plugin needs no code in the browser: the UI is built from these descriptions.
 
@@ -91,6 +92,16 @@ A settings action (`SettingsAction`) is a button below the fields of the plugin'
 - When it's done, the message it returned is shown below the button; when it fails, its error (in red). The result
   stays until the button is clicked again or the page is left.
 
+### Following changes to workspaces
+
+A plugin can have `workspaceChanged(context)`. The core calls it after a workspace's properties (its title or
+folders) were changed in its Properties dialog (the API call `updateTask`), eg. so the plugin can update a file it
+made for the workspace. `context` is the same as for a workspace action (with the new title and folders), except
+that `dataDir` isn't created: it doesn't exist if the plugin never made anything for the workspace.
+
+- It runs after the change is stored, and the change returns once every plugin is done.
+- An error it throws is logged by the backend, not shown in the UI: the change of the workspace stands.
+
 ## Writing a plugin
 
 1. Create `src/plugins/<name>/index.ts` that exports `title`, `description`, optionally `settingFields`, and
@@ -131,11 +142,17 @@ workspace is selected. It opens the workspace's folders as one VS Code workspace
 - The file's `folders` lists the workspace's folders in their order (the primary folder first), with their absolute
   paths (so the file keeps working wherever `~/.hooivork` is). A folder that can't be resolved is left out; if none
   can be, it fails with an error.
-- It is written again every time, so a change to the folders applies the next time you open it. Only `folders` is
+- It is written again every time you open it. Only `folders` is
   replaced: whatever else VS Code (or you) put in the file, eg. `settings`, stays. A file that isn't plain JSON (eg.
   you added comments) isn't overwritten: opening fails with an error until you fix or remove it.
 - When the workspace was renamed, the file of the old title is renamed to the new one (keeping its contents), so
   there is only ever one.
+- When the workspace's folders change in its Properties dialog and the file exists (the workspace was opened in VS
+  Code before), its `folders` are updated right away. VS Code follows changes to an open workspace file, so a window
+  that has it open gets the new folders without opening it again. This keeps the file's name, also when the title
+  changed, as the window has it open by that name: the next Open in VS Code renames it. The file isn't touched when
+  its folders are the same already (eg. only the title changed), or when none of the folders can be resolved (that
+  would empty the window). A file that isn't plain JSON is left alone; the backend logs that.
 - It then opens the file in VS Code, with the command from its settings page **VS Code** (`command`), the file
   added as the last argument. Default on macOS: `open -a "Visual Studio Code"`, otherwise `code`. Another editor
   that understands `.code-workspace` files (eg. `open -a Cursor`) works too.

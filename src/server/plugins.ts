@@ -3,7 +3,7 @@
    A plugin can add working folder types: ways to point a task at a folder other than by its path (eg. "the WebHare
    module named X", which keeps working when that module moves). And it can add workspace actions: items in the
    context menu of a workspace (eg. "Open in VS Code"), and settings actions: buttons on its page in the Settings
-   dialog (eg. "Reinstall the extension in VS Code").
+   dialog (eg. "Reinstall the extension in VS Code"). And it can follow changes to a workspace's properties.
 
    Which plugins are enabled, and their settings, is stored in ~/.hooivork/plugins.yml and changed in the Settings
    dialog. A change applies right away: the enabled plugins are created again with their new settings. */
@@ -31,15 +31,15 @@ export interface WorkFolderType {
   describe(value: string): string;
 }
 
-/** What a workspace action gets to work with */
-export interface WorkspaceActionContext {
+/** What a workspace action, or a plugin's workspaceChanged, gets to work with */
+export interface WorkspaceContext {
   /** The task's id and title */
   taskId: string;
   title: string;
   /** The task's folders as absolute paths, the primary one first. Folders that can't be resolved are left out */
   folders: string[];
-  /** A folder of the plugin's own in the task's folder (workspaces/<task id>/<plugin name>/), created before the
-      action runs. Deleted with the task */
+  /** A folder of the plugin's own in the task's folder (workspaces/<task id>/<plugin name>/), created before an
+      action runs (for workspaceChanged it may not exist). Deleted with the task */
   dataDir: string;
 }
 
@@ -51,7 +51,7 @@ export interface WorkspaceAction {
   /** Also a button in the toolbar, while a workspace is selected */
   toolbar?: boolean;
   /** Do it. A thrown error is shown to the user */
-  run(context: WorkspaceActionContext): Promise<void>;
+  run(context: WorkspaceContext): Promise<void>;
 }
 
 /** A button on the plugin's page in the Settings dialog */
@@ -71,6 +71,9 @@ export interface Plugin {
   workFolderTypes?: WorkFolderType[];
   workspaceActions?: WorkspaceAction[];
   settingsActions?: SettingsAction[];
+  /** Called after a workspace's properties (its title or folders) were changed, eg. to update a file made for it.
+      An error it throws is logged; the change stands */
+  workspaceChanged?(context: WorkspaceContext): Promise<void>;
 }
 
 /** A setting on a plugin's page in the Settings dialog. The dialog is built from this, so a plugin needs no code in

@@ -14,7 +14,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
-const { ensureExtension, extensionId, installExtension, slugify, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
+const { ensureExtension, extensionId, installExtension, slugify, updateWorkspaceFile, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
 
 const api = createAPI({ conversations: {} as never, terminals: {} as never });
 
@@ -101,6 +101,39 @@ test("a workspace action gets the workspace's folders and a folder of its own", 
   await plugins.updatePlugin("vscode", { enabled: false });
   await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /is its plugin enabled/);
   assert.ok(existsSync(file));
+});
+
+test("a change of a workspace's folders updates its VS Code workspace file, if there is one", async () => {
+  const one = path.join(home, "follow-one"), two = path.join(home, "follow-two");
+  mkdirSync(one);
+  mkdirSync(two);
+  await plugins.updatePlugin("vscode", { enabled: true, settings: { command: ["/usr/bin/true"], installExtension: false } });
+  const id = await api.addTask({ title: "Follow me", folders: [{ type: "folder", value: one }] });
+  const dir = path.join(home, "workspaces", id, "vscode");
+
+  //Never opened in VS Code: no file is made
+  await api.updateTask({ taskId: id, title: "Follow me", folders: [{ type: "folder", value: one }, { type: "folder", value: two }] });
+  assert.ok(!existsSync(dir));
+
+  await api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" });
+  const file = path.join(dir, "follow-me.code-workspace");
+  writeFileSync(file, JSON.stringify({ folders: [{ path: one }, { path: two }], settings: { "editor.tabSize": 2 } }));
+
+  //Renamed, and the folders swapped: the file keeps its name (an open window has it), with the new folders
+  await api.updateTask({ taskId: id, title: "Renamed", folders: [{ type: "folder", value: two }, { type: "folder", value: one }] });
+  assert.deepEqual(readdirSync(dir), ["follow-me.code-workspace"]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { folders: [{ path: two }, { path: one }], settings: { "editor.tabSize": 2 } });
+
+  //Not written again when the folders are the same, nor emptied when none can be resolved
+  assert.equal(await updateWorkspaceFile(dir, [two, one]), null);
+  assert.equal(await updateWorkspaceFile(dir, []), null);
+  assert.equal(await updateWorkspaceFile(path.join(home, "nowhere"), [one]), null);
+
+  //A file that isn't plain JSON stays as it is, and the change of the workspace still stands
+  writeFileSync(file, "{ // a comment\n}");
+  await api.updateTask({ taskId: id, title: "Renamed", folders: [{ type: "folder", value: one }] });
+  assert.equal(readFileSync(file, "utf8"), "{ // a comment\n}");
+  await plugins.updatePlugin("vscode", { enabled: false });
 });
 
 test("the VS Code plugin installs its extension only when VS Code doesn't have this version", async () => {
