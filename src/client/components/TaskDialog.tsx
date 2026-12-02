@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api, type FolderInfo, type WorkFolderTypeInfo } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
-import { WorkFolderPicker, type WorkFolderChoice } from "./WorkFolderPicker.tsx";
+import { AddFolder } from "./AddFolder.tsx";
 import { WorkLocations } from "./WorkLocations.tsx";
 
 /** `taskId` empty: add a new workspace, and call `onAdded` with its id. `refresh` changes when the backend's state does */
@@ -69,7 +69,7 @@ export function TaskDialog({ taskId, refresh, onClose, onAdded }: { taskId: stri
         </div>
         <TaskFolders folders={folders} types={types} onChange={setFolders} onAdd={addFolder} />
       </div>
-      {taskId && <WorkLocations taskId={taskId} refresh={refresh ?? 0} />}
+      {taskId && <WorkLocations taskId={taskId} types={types} refresh={refresh ?? 0} />}
     </Dialog>
   );
 }
@@ -107,44 +107,4 @@ function TaskFolders({ folders, types, onChange, onAdd }: {
       }} />
       : <div><button type="button" onClick={() => setAdding(true)}>Add folder…</button></div>}
   </>;
-}
-
-/** The folder picker with an Add and a Cancel button. Not a form of its own: it is inside the dialog's form, so
-    Enter adds the folder instead of submitting the dialog */
-function AddFolder({ types, canCancel, onAdd, onCancel }: { types: WorkFolderTypeInfo[]; canCancel: boolean; onAdd: (folder: FolderInfo) => void; onCancel: () => void }) {
-  const [folder, setFolder] = useState<WorkFolderChoice>({ type: types[0]?.type ?? "folder", value: "" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function add() {
-    setBusy(true);
-    setError("");
-    try {
-      const [resolved] = await api.resolveFolders({ folders: [folder] });
-      onAdd(resolved);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-    setBusy(false);
-  }
-
-  return (
-    <div className="workspace__add" onKeyDown={e => {
-      if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
-        e.preventDefault();
-        void add();
-      } else if (e.key === "Escape" && canCancel) {
-        e.preventDefault(); //don't close the dialog
-        e.stopPropagation();
-        onCancel();
-      }
-    }}>
-      <WorkFolderPicker types={types} onChange={setFolder} />
-      {error && <div className="error">{error}</div>}
-      <div className="buttons buttons--right">
-        {canCancel && <button type="button" onClick={onCancel}>Cancel</button>}
-        <button type="button" disabled={busy} onClick={() => void add()}>Add folder</button>
-      </div>
-    </div>
-  );
 }

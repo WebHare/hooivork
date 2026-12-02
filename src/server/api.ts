@@ -26,7 +26,7 @@ import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
-import { listWorkLocations, removeWorkLocation } from "./worklocations.ts";
+import { addWorkLocation, listWorkLocations, removeWorkLocation } from "./worklocations.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { acceptBlocker, expandBlockedCommand, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, parseBlockedCommand, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
@@ -506,6 +506,13 @@ export function createAPI(services: Services) {
     /** The task's work locations, in the order they were listed, and whether each folder is gone */
     async listWorkLocations({ taskId }: { taskId: string }) {
       return await listWorkLocations(taskId);
+    },
+
+    /** List a git checkout that the user picked, as Claude does (see worklocations.ts). The folder must be absolute */
+    async addWorkLocation({ taskId, folder }: { taskId: string; folder: string }) {
+      if (typeof folder !== "string" || !path.isAbsolute(folder))
+        throw new Error("A work location needs an absolute folder");
+      await addWorkLocation(taskId, folder);
     },
 
     /** Forget a work location. Its folder is kept */

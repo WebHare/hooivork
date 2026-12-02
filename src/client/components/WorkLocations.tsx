@@ -2,9 +2,12 @@
    workspace's properties. Removing one applies at once, not at OK. See "Work locations" in doc/ui.md */
 
 import { useEffect, useState } from "react";
-import { api, type WorkLocationInfo } from "../api.ts";
+import { api, type WorkFolderTypeInfo, type WorkLocationInfo } from "../api.ts";
+import { AddFolder } from "./AddFolder.tsx";
 
-export function WorkLocations({ taskId, refresh }: { taskId: string; refresh: number }) {
+/** `types`: the folder types to add a location with (the picker's choices) */
+export function WorkLocations({ taskId, types, refresh }: { taskId: string; types: WorkFolderTypeInfo[]; refresh: number }) {
+  const [adding, setAdding] = useState(false);
   /** null until loaded */
   const [locations, setLocations] = useState<WorkLocationInfo[] | null>(null);
   const [error, setError] = useState("");
@@ -31,6 +34,14 @@ export function WorkLocations({ taskId, refresh }: { taskId: string; refresh: nu
     }
   }
 
+  /** Lists the checkout of a folder picked by hand. Throws (shown in the picker) if it isn't a git checkout */
+  async function add(folder: { path: string; error: string }) {
+    if (folder.error)
+      throw new Error(folder.error);
+    await api.addWorkLocation({ taskId, folder: folder.path });
+    setAdding(false);
+  }
+
   return (
     <div className="field">
       <span className="field__label">Work locations</span>
@@ -40,6 +51,9 @@ export function WorkLocations({ taskId, refresh }: { taskId: string; refresh: nu
       </div>
       {error && <div className="error">{error}</div>}
       {locations && !locations.length && <div className="hint">None yet.</div>}
+      {adding
+        ? <AddFolder types={types} canCancel onAdd={add} onCancel={() => setAdding(false)} />
+        : <div><button type="button" onClick={() => setAdding(true)}>Add…</button></div>}
       {locations && locations.length > 0 && <ul className="workspace__folders">
         {locations.map(location => (
           <li key={location.path} className="workspace__folder">

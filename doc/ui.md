@@ -323,8 +323,11 @@ Claude listed them:
   [conversations.md](conversations.md)). Each row shows its branch (**Detached HEAD** when there is none) and its
   path. Listing a checkout again only updates its branch; a folder inside a checkout lists the checkout itself.
 - A checkout whose folder is gone (eg. the worktree was removed) stays listed, marked **The folder is gone**.
-- **Remove** forgets a checkout. Its folder is kept, and nothing on disk is changed. Removing applies at once, like
-  the todo list, not at OK.
+- **Add…** lists a checkout you pick by hand, with the same folder picker as the folders (a plain folder, or a folder
+  type a plugin adds). It must be a git checkout: otherwise the picker says why, and nothing is listed. A checkout that
+  is listed already only updates its branch.
+- **Remove** forgets a checkout. Its folder is kept, and nothing on disk is changed (Hooivork never deletes a
+  checkout; remove the worktree with git if you want it gone). Removing applies at once, like the todo list, not at OK.
 - Changing the work locations doesn't count as updating the workspace.
 - Claude lists only git checkouts; anything else is refused with the reason. A checkout that was never listed isn't
   shown: the list is what Claude reported, not a scan of the folders.
