@@ -55,9 +55,10 @@ the plugin is enabled again or another folder is made primary; a secondary one i
 ### Workspace actions
 
 An action (`WorkspaceAction`) has an `id` (unique within the plugin, the UI knows it as `<plugin>:<id>`), a `title`
-(the menu item) and `run(context)`. The items of all enabled plugins are in the workspace's context menu, between
-New terminal and Properties…, in the order of the plugins. Choosing one runs it in the backend; an error it throws is
-shown in the UI's error bar.
+(the menu item), `run(context)` and optionally `toolbar`. The items of all enabled plugins are in the workspace's
+context menu, between Open in Terminal and Properties…, in the order of the plugins. With `toolbar: true` the action
+is also a button in the toolbar, while a workspace is selected. Choosing one runs it in the backend; an error it
+throws is shown in the UI's error bar.
 
 `context` has the workspace's id and title, its folders as absolute paths (the primary folder first; folders that
 can't be resolved are left out, as are duplicates), and `dataDir`: a folder of the plugin's own in the workspace's
@@ -121,8 +122,8 @@ doesn't need to be running. Answers are cached for a minute. It serves one WebHa
 
 ## The VS Code plugin
 
-`src/plugins/vscode/` adds **Open in VS Code** to the context menu of every workspace. It opens the workspace's
-folders as one VS Code workspace:
+`src/plugins/vscode/` adds **Open in VS Code** to the context menu of every workspace, and as a toolbar button while a
+workspace is selected. It opens the workspace's folders as one VS Code workspace:
 
 - It writes `<slug>.code-workspace` in `~/.hooivork/workspaces/<task id>/vscode/`, where the slug is the workspace's
   title in lowercase letters, digits and dashes (eg. "Fix the frobnicator!" becomes `fix-the-frobnicator`; a title

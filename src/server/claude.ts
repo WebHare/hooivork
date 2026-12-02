@@ -61,3 +61,10 @@ export async function openInTerminal(command: string) {
 end tell`;
   await execFileAsync("osascript", ["-e", script], { timeout: 15_000 });
 }
+
+/** Open a new macOS Terminal window in a folder */
+export async function openFolderInTerminal(folder: string) {
+  if (process.platform !== "darwin")
+    throw new Error("Opening a terminal is only supported on macOS");
+  await execFileAsync("open", ["-a", "Terminal", folder], { timeout: 15_000 });
+}

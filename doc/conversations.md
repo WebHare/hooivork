@@ -30,18 +30,22 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   created for each Claude Code process, for the task of the conversation):
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
-    the items still to do (`include_completed` for the completed ones too).
+    the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
+    completes an item by its id, or makes a completed one to do again (`done` false).
   - `list_workspaces` lists all workspaces: id, link, title, folders, number of (unarchived) conversations, and how
     many drafts for new conversations it has. The conversation's own workspace is marked.
   - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
     conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
     drafted by Claude" below.
+  - `add_work_location` lists a git checkout that Claude made for the workspace's work (eg. a `git worktree`) with a
+    `folder` (absolute, or relative to the conversation's folder), so it shows in the workspace's properties (see
+    "Work locations" in [ui.md](ui.md)). The instructions tell Claude to call it right after creating a checkout.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
   change the task's todo list, which you see and can change right away, `list_workspaces` and
-  `list_conversations` only read,
+  `list_conversations` only read, `add_work_location` only lists a checkout, which you can remove again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, and archiving can be
   undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
@@ -663,8 +667,8 @@ Has a question aren't Done.
   conversation").
 - Changing the permission mode doesn't decide again on requests that are already waiting.
 - While a turn runs, or Claude Code is kept for background tasks, don't continue the same session elsewhere
-  (`claude --resume`, "Open in Terminal"): two processes would write to one transcript.
-- "Open in Terminal" uses AppleScript and macOS Terminal.
+  (`claude --resume`, "Claude in Terminal"): two processes would write to one transcript.
+- "Claude in Terminal" uses AppleScript and macOS Terminal.
 - Removing a conversation from a task, or deleting the task, keeps Claude's transcript (but deletes the log in
   the task's folder).
 - A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background

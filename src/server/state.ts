@@ -131,6 +131,16 @@ export interface Todo {
   done?: string;
 }
 
+/** A git checkout that Claude made for the workspace's own work, eg. a git worktree (see worklocations.ts) */
+export interface WorkLocation {
+  /** The checkout's top folder, absolute */
+  path: string;
+  /** The branch checked out, "" when detached */
+  branch: string;
+  /** When it was listed (ISO date) */
+  added: string;
+}
+
 /** A workspace in the UI: a title, the folders it works in, and its conversations and todo list */
 export interface Task {
   /** A random UUID, also the name of the task's folder in ~/.hooivork/workspaces/ */
@@ -146,6 +156,8 @@ export interface Task {
   conversations: Conversation[];
   /** The task's todo list, in the order the items were added */
   todos?: Todo[];
+  /** The git checkouts Claude listed for the task, in the order they were listed */
+  workLocations?: WorkLocation[];
 }
 
 export interface HooivorkState {

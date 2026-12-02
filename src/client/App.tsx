@@ -5,7 +5,7 @@
    (see "Links to conversations" in doc/ui.md) */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type TaskRow } from "./api.ts";
+import { api, type FolderRow, type TaskRow } from "./api.ts";
 import { ConversationDialog } from "./components/ConversationDialog.tsx";
 import { ConversationList } from "./components/ConversationList.tsx";
 import { ConversationPane } from "./components/ConversationPane.tsx";
@@ -22,6 +22,7 @@ import { conversationDragType, formatDate, makeNewRow, useBackendChanges, useCon
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
+import { getSelectedFolder, rememberSelectedFolder, type SelectedFolder } from "./selectedfolders.ts";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -71,6 +72,14 @@ export function App() {
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [taskId, setTaskId] = useStoredState("task", "", startLink?.taskId);
   const [convId, setConvId] = useState(() => startLink ? startLink.convId : taskId ? rememberedConversation(taskId) : "");
+  /** The folder and changed file selected in the workspace (remembered per workspace, see selectedfolders.ts) */
+  const [folderSel, setFolderSel] = useState<SelectedFolder>(() => taskId ? getSelectedFolder(taskId) : { folder: "", commit: "", file: "" });
+  /** What the chat last reported about its turn: the changes of the selected folder are fetched again when it changes */
+  const [changeKey, setChangeKey] = useState("");
+  /** The folders of the selected workspace, with the workspace they were fetched for: until they are, none are shown */
+  const [folderRows, setFolderRows] = useState<{ taskId: string; rows: FolderRow[] }>({ taskId: "", rows: [] });
+  /** "1": the git changes above a Claude conversation are hidden (see the toolbar's Changes button) */
+  const [changesHidden, setChangesHidden] = useStoredState("changesHidden", "");
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const { connected, refresh } = useBackendChanges();
@@ -138,6 +147,37 @@ export function App() {
     };
   }, [refresh, run]);
 
+  /** The folders of the selected workspace, fetched again whenever the backend's state changes (eg. Claude lists a
+      worktree) */
+  useEffect(() => {
+    let stopped = false;
+    if (!taskId)
+      return;
+    void run(async () => {
+      try {
+        const rows = await api.listFolders({ taskId });
+        if (!stopped)
+          setFolderRows({ taskId, rows });
+      } catch (e) {
+        if (!(e as Error).message.startsWith("No such workspace")) //it was deleted
+          throw e;
+      }
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [taskId, refresh, run]);
+  const shownFolders = folderRows.taskId === taskId ? folderRows.rows : null;
+  //The folder selected in the workspace, or the primary one when the remembered one isn't there (any more)
+  useEffect(() => {
+    if (shownFolders?.length && !shownFolders.some(f => f.id === folderSel.folder))
+      setFolderSel({ folder: shownFolders[0].id, commit: "", file: "" });
+  }, [shownFolders, folderSel.folder]);
+  useEffect(() => {
+    if (taskId)
+      rememberSelectedFolder(taskId, folderSel);
+  }, [taskId, folderSel]);
+
   //With all workspaces listed, show the drafts for new conversations of each of them
   useEffect(() => {
     if (showAll)
@@ -156,6 +196,7 @@ export function App() {
       leaveNewRow();
       resetConversations();
       setConvId(id ? rememberedConversation(id) : "");
+      setFolderSel(id ? getSelectedFolder(id) : { folder: "", commit: "", file: "" });
       setTaskId(id);
     }
   }
@@ -335,6 +376,7 @@ export function App() {
           menu={t => [
             { label: "New conversation", action: () => newConversation(t.id) },
             { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
+            { label: "Open in Terminal", action: () => void run(() => api.openTaskInTerminal({ taskId: t.id })) },
             ...workspaceActions.length ? ["separator" as const] : [],
             ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ taskId: t.id, actionId: a.id })) })),
             "separator",
@@ -369,8 +411,13 @@ export function App() {
   </div>;
 
   //The conversations, with the workspace's todo list below them
+  /** The selected folder, if it is a git checkout: its changed files and the diff of the selected one show above a
+      Claude conversation */
+  const changesFolder = shownFolders?.find(f => f.id === folderSel.folder)?.checkout ? folderSel.folder : "";
+  const changesRefreshKey = `${conversation?.id ?? ""}/${changeKey}`;
+
   const conversationsAndTodos = (
-    <Layout key="conversations" id="columns-conversations" orientation="vertical" sizes={[50, 50]}>{[
+    <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
       <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={selectConversation} showWorkspace={showAll}
         header={workspaceSelect} hint={taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
         archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={show => setShowArchived(show ? "1" : "")}
@@ -386,14 +433,16 @@ export function App() {
   );
 
   const chatPanel = (
-    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
+    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest} changesShown={!changesHidden}
       onNewConversation={() => newConversation(taskId)}
       onStarted={setConvId}
       onForked={newConvId => {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
       }}
-      onUnarchive={c => void unarchiveConversation(c)} run={run} />
+      onUnarchive={c => void unarchiveConversation(c)}
+      folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={id => setFolderSel({ folder: id, commit: "", file: "" })}
+      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={commit => setFolderSel(sel => ({ ...sel, commit, file: "" }))} selectedFile={folderSel.file} onFileChange={file => setFolderSel(sel => ({ ...sel, file }))} changesRefreshKey={changesRefreshKey} onChangeKey={setChangeKey} run={run} />
   );
 
   return (
@@ -403,9 +452,13 @@ export function App() {
         <button onClick={() => setDialog("newTask")}>New workspace</button>
         <button disabled={!task} onClick={() => newConversation(taskId)}>New conversation</button>
         <button disabled={!task} onClick={() => void newTerminal()}>New terminal</button>
+        <button disabled={!task} onClick={() => void run(() => api.openTaskInTerminal({ taskId }))}>Open in Terminal</button>
+        {workspaceActions.filter(a => a.toolbar).map(a => <button key={a.id} disabled={!task} onClick={() => void run(() => api.runWorkspaceAction({ taskId, actionId: a.id }))}>{a.title}</button>)}
         <button disabled={!task} onClick={() => setDialog("task")}>Properties</button>
         <button disabled={!task} onClick={() => void deleteTask(task)}>Delete</button>
         <span className="toolbar__spacer" />
+        <button aria-pressed={!changesHidden} onClick={() => setChangesHidden(changesHidden ? "" : "1")}
+          title="Show the git commits, changed files and diff above a Claude conversation">Changes</button>
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={() => setDialog("settings")}>Settings</button>
       </header>
@@ -415,7 +468,7 @@ export function App() {
         ? <Layout key="collapsed" id="columns-collapsed" orientation="horizontal" sizes={[30, 70]}>{[conversationsAndTodos, chatPanel]}</Layout>
         : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[tasksPanel, conversationsAndTodos, chatPanel]}</Layout>}
 
-      {dialog === "task" && taskId && <TaskDialog taskId={taskId} onClose={() => setDialog("")} />}
+      {dialog === "task" && taskId && <TaskDialog taskId={taskId} refresh={refresh} onClose={() => setDialog("")} />}
       {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}

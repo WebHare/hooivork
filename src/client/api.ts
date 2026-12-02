@@ -12,6 +12,10 @@ export type TodoRow = Awaited<ReturnType<API["listTodos"]>>[number];
 export type FolderInfo = TaskDetails["folders"][number];
 export type WorkFolderTypeInfo = Awaited<ReturnType<API["getWorkFolderTypes"]>>[number];
 export type PluginInfo = Awaited<ReturnType<API["listPlugins"]>>[number];
+export type WorkLocationInfo = Awaited<ReturnType<API["listWorkLocations"]>>[number];
+export type FolderRow = Awaited<ReturnType<API["listFolders"]>>[number];
+export type ChangedFile = Awaited<ReturnType<API["getChangedFiles"]>>[number];
+export type CommitListInfo = Awaited<ReturnType<API["getCommitList"]>>;
 export type ChatItem = Awaited<ReturnType<API["getChat"]>>["items"][number];
 
 async function call(method: string, params: unknown): Promise<unknown> {

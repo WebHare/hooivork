@@ -48,6 +48,8 @@ export interface WorkspaceAction {
   id: string;
   /** The label of the item in the workspace's context menu, eg. "Open in VS Code" */
   title: string;
+  /** Also a button in the toolbar, while a workspace is selected */
+  toolbar?: boolean;
   /** Do it. A thrown error is shown to the user */
   run(context: WorkspaceActionContext): Promise<void>;
 }
@@ -233,7 +235,7 @@ export async function listPlugins() {
       error: loadErrors.get(name) ?? "",
       settings: stored[name]?.settings ?? {},
       settingFields: module.settingFields ?? [],
-      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title })),
+      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, toolbar: Boolean(action.toolbar) })),
       settingsActions: [...settingsActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, hint: action.hint ?? "" }))
     };
   }));

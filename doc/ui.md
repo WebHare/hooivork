@@ -16,6 +16,10 @@ right and the usage meter left of it (Claude's plan limits, see [usage.md](usage
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
+**Escape** in the message box stops the conversation's running turn, the same as Stop in the conversation list (see
+"Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog, a menu
+or the terminal is unchanged: the terminal gets it, for the shell.
+
 ### The waiting count
 
 The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
@@ -209,6 +213,61 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
   chat to a conversation of its own workspace selects it in the view; one to another workspace opens in the
   browser (see [vscode-extension.md](vscode-extension.md)).
 
+## Folders and changes
+
+For a Claude conversation, the right column shows, above the chat, a section with two columns:
+
+- **Left:** on top the **folder list**, every folder of the workspace with its path, the primary one first, and the
+  work locations Claude listed (see "Work locations" above), so the worktrees show there too. A folder that can't be
+  resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says so. Below it the **commit
+  list** and then the **changed files** of the selected entry of that list, when the folder is a git checkout.
+- **Right:** the **diff** of the selected changed file.
+
+The **Changes** button in the toolbar shows or hides this section (it is pressed while shown). Hidden, the chat takes the
+whole right column; the choice is remembered in the browser, for all workspaces. Hiding it doesn't forget the selection.
+
+Between the section and the chat, and between the columns, the resizers are remembered in the browser, like the other
+layouts. A folder that isn't a git checkout shows "This folder isn't a git checkout" where the changed files would be,
+and no diff. Before a folder is selected, the folder list says "Select a folder". A terminal shows no section: its
+shell takes the whole pane. The list follows the workspace: when Claude lists a worktree, it shows up.
+
+A **git checkout** is a folder with a `.git` (a worktree has one too). Its **commit list** shows, newest on top:
+
+- **Unstaged changes**, when there are changes in the working tree or new files that aren't added yet;
+- **Staged changes**, when there are changes in the index (added with `git add`, not committed yet);
+- the **commits** from `HEAD` back to where its branch left `origin/main` (or `origin/master` when there is no
+  `origin/main`), so the commits of the branch's own work, newest first. Each shows its short id, its subject and its
+  day. The commit that the branch left from is not listed. Without such a remote branch, or with no commit yet, no
+  commits are listed.
+
+Selecting an entry shows its changed files below the list, with git's status letters (`M` modified, `A` added, `D`
+deleted, `R` renamed, `??` new and not yet added). For the unstaged and staged changes, the diff is the selected file's
+change in that group (the working tree against the index, or the index against the last commit); for a commit, the
+diff is the file's change in that commit. A new file shows as added, a renamed one as a rename, and a file with no
+commit yet shows as added too. A diff over 1 MB is cut. The changes are read, never changed: Hooivork doesn't stage,
+commit, or revert anything.
+
+The entry shown is the one remembered for the folder (see below); without one, the top entry is shown. The commit list
+is fetched again with the other changes (see below), so a new commit or a new change shows up.
+
+Selecting a folder in the list selects it for the workspace. Selecting an entry of the commit list selects it for that
+folder, and selecting a changed file selects it within the entry. The folder, the commit list entry and the selected
+file are remembered per workspace, in the browser (like the selected conversation). Selecting the workspace again
+selects them. If the remembered folder is gone, the primary folder is selected; the entry and the file are only
+remembered together with their folder. Selecting a folder or an entry clears the selected file.
+
+The changes are fetched again (the commit list, the list of files and the selected file's diff):
+
+- when the folder or the selected file changes;
+- after each tool use of the conversation, when its transcript changes (Claude's tool results come back);
+- when Claude waits for you (a question, a permission request), and when its turn ends.
+
+The diff is only sent again when the file changed: its version is its git status and its modification time. A refresh
+without a change keeps the diff on screen as it is, so it doesn't flash.
+
+Changes made outside Claude's conversation (eg. in your editor) show after the next of those moments, or after you
+select the folder again. They aren't watched.
+
 ## Lists
 
 All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`
@@ -252,10 +311,15 @@ when it started, until its next message.
 The menu of a draft for a new conversation: Discard… (removes the row and the message started in it, after asking if
 there is one).
 
-The workspace's menu: New conversation, New terminal, the items the enabled plugins add (eg. Open in VS Code, see
-[plugins.md](plugins.md)), Properties…, Delete…
+The workspace's menu: New conversation, New terminal, Open in Terminal, the items the enabled plugins add (eg. Open in
+VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
 
-The conversation's menu: Open in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
+**Open in Terminal** (the menu, or the toolbar) opens a new macOS Terminal window in the workspace's primary folder (the
+first one), with `open -a Terminal <folder>`. If that folder can't be resolved (eg. its plugin is disabled), the error bar says why.
+The toolbar also has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
+is selected.
+
+The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
 Settings…, Move to workspace…, Remove from workspace…
 
@@ -279,7 +343,8 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 
-The dialog has the title and the folders. A title is required.
+The dialog has the title, the folders and the work locations (see below). A title is required. Nothing is stored
+until OK, except the work locations, which apply at once.
 
 ### Folders
 
@@ -287,7 +352,7 @@ The dialog has the title and the folders. A title is required.
   in it.
 - **The other folders** are given to Claude as additional directories (`--add-dir`, the SDK's
   `additionalDirectories`), and Claude also reads the `CLAUDE.md` files in them (Hooivork sets
-  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Open in Terminal" passes them along too.
+  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Claude in Terminal" passes them along too.
 - A folder is a plain folder (a path, `~` is the home folder) or a folder type a plugin adds, eg. "WebHare module"
   (see [plugins.md](plugins.md)). Each shows the path it resolves to, or why it can't be resolved.
 - **Add folder…** opens the folder picker; its Add folder button (or Enter) adds the folder after the others. A
@@ -302,6 +367,26 @@ The dialog has the title and the folders. A title is required.
 Changes to the folders apply to the next turn of every conversation of the workspace: the other folders are
 determined again each time a turn starts. A secondary folder that can't be resolved (eg. its plugin is disabled) is
 left out; only a primary folder that can't be resolved stops a conversation or terminal from starting.
+
+### Work locations
+
+Claude often makes git checkouts of its own for a workspace's work, eg. with `git worktree add`, so it can work on
+something without touching the primary folder. The **Work locations** section of the dialog lists them, in the order
+Claude listed them:
+
+- Claude lists a checkout with its `add_work_location` tool right after it creates it (see
+  [conversations.md](conversations.md)). Each row shows its branch (**Detached HEAD** when there is none) and its
+  path. Listing a checkout again only updates its branch; a folder inside a checkout lists the checkout itself.
+- A checkout whose folder is gone (eg. the worktree was removed) stays listed, marked **The folder is gone**.
+- **Add…** lists a checkout you pick by hand, with the same folder picker as the folders (a plain folder, or a folder
+  type a plugin adds). It must be a git checkout: otherwise the picker says why, and nothing is listed. A checkout that
+  is listed already only updates its branch.
+- **Remove** forgets a checkout. Its folder is kept, and nothing on disk is changed (Hooivork never deletes a
+  checkout; remove the worktree with git if you want it gone). Removing applies at once, like the todo list, not at OK.
+- Changing the work locations doesn't count as updating the workspace.
+- Claude lists only git checkouts; anything else is refused with the reason. A checkout that was never listed isn't
+  shown: the list is what Claude reported, not a scan of the folders.
+- The list is stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)).
 
 Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
 such a file gives every task a copy of its workspace's folders, see [storage.md](storage.md).
@@ -347,7 +432,7 @@ but its chat or terminal log stays, and you can get it back.
   the All workspaces list too. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** An archived conversation shows its chat, but instead of the message box there is a line saying
   it is archived, with an Unarchive button. Nothing can be sent to it, its name, permission mode and model can't
-  change (the settings dialog shows them read-only), and Stop, Dismiss and Open in Terminal are greyed out. An
+  change (the settings dialog shows them read-only), and Stop, Dismiss and Claude in Terminal are greyed out. An
   archived terminal shows its log, but its shell can't be resumed: no Resume button, and Enter does nothing. The
   backend refuses all of these too, with "unarchive it first". It can still be moved to another workspace or removed.
 - **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done, Dismissed or Shell ended,
@@ -373,10 +458,10 @@ conversations; the two share that column half and half, and the border between t
   views. It is empty for a task without todo items, and greyed out when all are done.
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
   place in the workspace list.
-- **Claude** can add items and read the list, with the tools `add_todo` and `list_todos` (see
-  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It also adds, on its
-  own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder in a config
-  file), and tells you when it does. It doesn't need permission
-  for either. For now it can't complete, change or delete items.
+- **Claude** can add items, read the list and complete or reopen items, with the tools `add_todo`, `list_todos` and
+  `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.
+  It also adds, on its own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder
+  in a config file), and tells you when it does. When you say you did an item, or ask it to tick one off, it completes
+  it. It doesn't need permission for any of these. It can't change the title or delete items.
 - The items are stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.

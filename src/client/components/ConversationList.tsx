@@ -57,7 +57,7 @@ export function ConversationList(props: ConversationListProps) {
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
           menu={c => isNewRow(c) ? [{ label: "Discard…", action: () => props.onDiscardNewRow(c) }] : [
-            { label: "Open in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
+            { label: "Claude in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
@@ -70,7 +70,7 @@ export function ConversationList(props: ConversationListProps) {
       </div>
       <div className="pane__bar pane__bar--bottom">
         {!props.compact && <div className="buttons">
-          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ taskId: conversation.taskId, convId: conversation.id }))}>Open in Terminal</button>
+          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ taskId: conversation.taskId, convId: conversation.id }))}>Claude in Terminal</button>
           <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }))}>Stop</button>
           <button disabled={!conversation} onClick={props.onSettings}>Settings…</button>
           <button disabled={!conversation} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>

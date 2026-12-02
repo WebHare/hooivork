@@ -9,7 +9,7 @@ each with its own folders, Claude Code conversations, terminals and todo list, a
 - **Claude conversations**, run through the Claude Agent SDK on your existing Claude Code login and shown as a
   chat. You answer Claude's questions and permission requests in the chat ("Always allow" included), can send a
   message while Claude is still working, and change the model or permission mode. Every conversation shows its
-  status: Working, Needs your input, Has a question, Background task, Done. "Open in Terminal" continues it in the
+  status: Working, Needs your input, Has a question, Background task, Done. "Claude in Terminal" continues it in the
   `claude` command line.
 - **Terminals.** Bash shells in the browser. A terminal is its recorded output, not a process: it survives a
   restart of Hooivork and can be resumed with a new shell in the folder where it ended.

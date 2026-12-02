@@ -152,6 +152,7 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
       {
         id: "open",
         title: "Open in VS Code",
+        toolbar: true,
         run: async ({ title, folders, dataDir }) => {
           if (!folders.length)
             throw new Error(`Workspace '${title}' has no folders that can be found`);

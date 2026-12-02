@@ -137,6 +137,10 @@ tasks:
         title: Write the tests
         created: 2026-11-27T11:02:13.000Z
         done: 2026-11-27T15:40:00.000Z  # only once it's completed
+    workLocations:                      # git checkouts Claude listed for the task, see "Work locations" in ui.md
+      - path: /Users/.../hooivork-wt    # the checkout's top folder
+        branch: feature/temporary       # "" when detached
+        added: 2026-11-27T11:30:00.000Z
     conversations:
       - id: 28e9e2cd1569                # our own id, known before Claude assigns a session id
         sessionId: b44b4ce4-5336-...    # Claude session id (resume, claude --resume <sessionId>)

@@ -1,9 +1,10 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
    - show_image puts an image file in the chat (imagetool.ts)
-   - add_todo and list_todos work on the task's todo list, the user's todos and reminders (todos.ts)
+   - add_todo, list_todos and set_todo_done work on the task's todo list, the user's todos and reminders (todos.ts)
    - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
+   - add_work_location lists a git checkout Claude made for the workspace's work (worklocations.ts)
    - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
      (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
@@ -18,16 +19,18 @@ import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes,
 import { getBaseUrl } from "./config.ts";
 import { describeWorkFolder, readState, type Conversation, type Task } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
-import { addTodo, listTodos } from "./todos.ts";
+import { addTodo, listTodos, setTodoDone } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
+import * as path from "node:path";
+import { addWorkLocation } from "./worklocations.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
-    todo list, the lists of workspaces and conversations, add a draft for a new conversation, archive the conversation or
+    todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker"].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -41,13 +44,15 @@ The workspace has a todo list, shown next to this conversation: the user's own t
 
 Before you end your turn, reread your reply. If it tells the user to do something themselves, call add_todo for each such step in that same turn, and say in your reply that you added it. Don't ask first, and don't only mention the step.
 
-Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace.
+Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace. Use set_todo_done to tick an item off when the user says they have done it, or to make a completed item to do again when they ask: list_todos shows the id of each item.
 
 Hooivork has other workspaces too. list_workspaces lists them all.
 
 To find a conversation (eg. "my earlier conversation about X"), call list_conversations with a query: it searches the names and first prompts of the conversations, in all workspaces or one. A Claude session id (eg. the name of a transcript file in ~/.claude/projects that you found with grep) also finds its conversation. Each conversation and workspace comes with a link that opens it in Hooivork, and draft_new_conversation gives the link of the draft it adds (which becomes the conversation's when the user sends it), so you can link it right away. When you refer to a conversation or workspace, write a Markdown link with exactly that link, eg. [the conversation about the login page](http://127.0.0.1:7775/#!/workspace/<id>/conversation/<id>): never build such a link yourself. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
 
 To hand files to that conversation (eg. a mockup, a screenshot or notes that aren't part of the workspace's folders), pass their absolute paths in draft_new_conversation's attachments: Hooivork copies them into the draft, shows them to the user, and gives the new conversation their paths when the draft is sent. Never put files of your own anywhere in Hooivork's data folder (~/.hooivork, or $HOOIVORK_HOME): it belongs to Hooivork. Make files you hand over in the workspace's folders or a temporary folder, and attach them.
+
+When you create a git checkout for your own temporary work (eg. with git worktree add, or a clone in a temporary folder), call add_work_location with its folder right after creating it, so the user sees it in the workspace's properties. Do it without asking. Only for checkouts you create: not for the workspace's own folders.
 
 When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.
 
@@ -71,7 +76,7 @@ export function todoTools(taskId: string) {
       },
       { alwaysLoad: true }),
     listTodos: tool("list_todos",
-      "List the user's todo list of this workspace: the items still to do, and with include_completed also the completed ones.",
+      "List the user's todo list of this workspace: the items still to do, and with include_completed also the completed ones. Each item shows its id, for set_todo_done.",
       {
         include_completed: z.boolean().optional().describe("Also list the completed items")
       },
@@ -79,14 +84,30 @@ export function todoTools(taskId: string) {
         try {
           const items = (await listTodos(taskId)).filter(item => include_completed || !item.done);
           const text = items.length
-            ? items.map(item => item.done ? `- [x] ${item.title} (completed ${item.done})` : `- [ ] ${item.title}`).join("\n")
+            ? items.map(item => item.done ? `- [x] ${item.title} (completed ${item.done}, id ${item.id})` : `- [ ] ${item.title} (id ${item.id})`).join("\n")
             : include_completed ? "The todo list is empty." : "Nothing left to do on the todo list.";
           return { content: [{ type: "text", text }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }
       },
-      { annotations: { readOnlyHint: true }, alwaysLoad: true })
+      { annotations: { readOnlyHint: true }, alwaysLoad: true }),
+    setTodoDone: tool("set_todo_done",
+      "Mark an item of the user's todo list of this workspace as done, or as to do again (done: false). Use the id that list_todos shows. Use it when the user says they have done an item, or asks you to tick it off or reopen it.",
+      {
+        todo_id: z.string().describe("The item's id, from list_todos"),
+        done: z.boolean().describe("true: completed. false: to do again")
+      },
+      async ({ todo_id, done }) => {
+        try {
+          await setTodoDone(taskId, todo_id, done);
+          const title = (await listTodos(taskId)).find(item => item.id === todo_id)?.title ?? todo_id;
+          return { content: [{ type: "text", text: done ? `Completed on the todo list: ${title}` : `Back on the todo list: ${title}` }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { alwaysLoad: true })
   };
 }
 
@@ -272,6 +293,28 @@ export function instructionsFor(taskId: string, convId: string) {
   return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
 }
 
+/** The add_work_location tool. `cwd` is the folder the conversation runs in: a relative folder is relative to it */
+export function workLocationTools(taskId: string, cwd: string) {
+  return {
+    addWorkLocation: tool("add_work_location",
+      "List a git checkout that you created for this work, eg. a git worktree or a clone in a temporary folder, in the workspace's properties in Hooivork, so the user sees it. Call it right after you create the checkout. The folder must be a git checkout. Listing a checkout that is listed already does nothing. It doesn't change anything on disk.",
+      {
+        folder: z.string().describe("The checkout's folder: absolute, or relative to the folder this conversation runs in")
+      },
+      async ({ folder }) => {
+        try {
+          if (!folder.trim())
+            throw new Error("No folder given");
+          const top = await addWorkLocation(taskId, path.resolve(cwd, folder.trim()));
+          return { content: [{ type: "text", text: `Listed the checkout ${top} in the workspace's properties.` }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { alwaysLoad: true })
+  };
+}
+
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
     see archiveTool, `approveBlocker`: see blockerTool */
 export function createToolServer({ cwd, taskId, convId, archive, approveBlocker }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean }) {
@@ -279,6 +322,6 @@ export function createToolServer({ cwd, taskId, convId, archive, approveBlocker 
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker)]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, cwd))]
   });
 }

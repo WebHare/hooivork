@@ -55,6 +55,14 @@ button {
       background: #1177bb;
     }
   }
+
+  /* A toggle that is on (aria-pressed): tinted and outlined in the accent colour, also when hovered */
+  &[aria-pressed="true"],
+  &[aria-pressed="true"]:hover:not(:disabled) {
+    background: #e3f0fa;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 input[type="text"],
@@ -1101,4 +1109,33 @@ textarea {
   padding: 10px;
   max-height: 50vh;
   overflow: auto;
+}
+
+/* The diff of a changed file, above a Claude conversation (see FileDiff.tsx) */
+.diff {
+  overflow: auto;
+  background: #fbfbfc;
+  font: 12px/1.45 ui-monospace, Menlo, monospace;
+}
+
+.diff__line {
+  padding: 0 10px;
+  white-space: pre;
+}
+
+.diff__line--header {
+  color: var(--muted);
+}
+
+.diff__line--hunk {
+  color: var(--accent);
+  background: #eef5fb;
+}
+
+.diff__line--add {
+  background: #e6f7ea;
+}
+
+.diff__line--del {
+  background: #fdeaea;
 }
