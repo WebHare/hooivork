@@ -30,7 +30,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   created for each Claude Code process, for the task of the conversation):
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
-    the items still to do (`include_completed` for the completed ones too).
+    the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
+    completes an item by its id, or makes a completed one to do again (`done` false).
   - `list_workspaces` lists all workspaces: id, link, title, folders, number of (unarchived) conversations, and how
     many drafts for new conversations it has. The conversation's own workspace is marked.
   - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).

@@ -1,6 +1,6 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
    - show_image puts an image file in the chat (imagetool.ts)
-   - add_todo and list_todos work on the task's todo list, the user's todos and reminders (todos.ts)
+   - add_todo, list_todos and set_todo_done work on the task's todo list, the user's todos and reminders (todos.ts)
    - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
@@ -19,7 +19,7 @@ import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes,
 import { getBaseUrl } from "./config.ts";
 import { describeWorkFolder, readState, type Conversation, type Task } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
-import { addTodo, listTodos } from "./todos.ts";
+import { addTodo, listTodos, setTodoDone } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
@@ -30,7 +30,7 @@ export const showImageToolName = `mcp__${toolServerName}__show_image`;
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location"].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -44,7 +44,7 @@ The workspace has a todo list, shown next to this conversation: the user's own t
 
 Before you end your turn, reread your reply. If it tells the user to do something themselves, call add_todo for each such step in that same turn, and say in your reply that you added it. Don't ask first, and don't only mention the step.
 
-Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace.
+Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace. Use set_todo_done to tick an item off when the user says they have done it, or to make a completed item to do again when they ask: list_todos shows the id of each item.
 
 Hooivork has other workspaces too. list_workspaces lists them all.
 
@@ -76,7 +76,7 @@ export function todoTools(taskId: string) {
       },
       { alwaysLoad: true }),
     listTodos: tool("list_todos",
-      "List the user's todo list of this workspace: the items still to do, and with include_completed also the completed ones.",
+      "List the user's todo list of this workspace: the items still to do, and with include_completed also the completed ones. Each item shows its id, for set_todo_done.",
       {
         include_completed: z.boolean().optional().describe("Also list the completed items")
       },
@@ -84,14 +84,30 @@ export function todoTools(taskId: string) {
         try {
           const items = (await listTodos(taskId)).filter(item => include_completed || !item.done);
           const text = items.length
-            ? items.map(item => item.done ? `- [x] ${item.title} (completed ${item.done})` : `- [ ] ${item.title}`).join("\n")
+            ? items.map(item => item.done ? `- [x] ${item.title} (completed ${item.done}, id ${item.id})` : `- [ ] ${item.title} (id ${item.id})`).join("\n")
             : include_completed ? "The todo list is empty." : "Nothing left to do on the todo list.";
           return { content: [{ type: "text", text }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }
       },
-      { annotations: { readOnlyHint: true }, alwaysLoad: true })
+      { annotations: { readOnlyHint: true }, alwaysLoad: true }),
+    setTodoDone: tool("set_todo_done",
+      "Mark an item of the user's todo list of this workspace as done, or as to do again (done: false). Use the id that list_todos shows. Use it when the user says they have done an item, or asks you to tick it off or reopen it.",
+      {
+        todo_id: z.string().describe("The item's id, from list_todos"),
+        done: z.boolean().describe("true: completed. false: to do again")
+      },
+      async ({ todo_id, done }) => {
+        try {
+          await setTodoDone(taskId, todo_id, done);
+          const title = (await listTodos(taskId)).find(item => item.id === todo_id)?.title ?? todo_id;
+          return { content: [{ type: "text", text: done ? `Completed on the todo list: ${title}` : `Back on the todo list: ${title}` }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { alwaysLoad: true })
   };
 }
 

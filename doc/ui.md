@@ -455,10 +455,10 @@ conversations; the two share that column half and half, and the border between t
   views. It is empty for a task without todo items, and greyed out when all are done.
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
   place in the workspace list.
-- **Claude** can add items and read the list, with the tools `add_todo` and `list_todos` (see
-  [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list. It also adds, on its
-  own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder in a config
-  file), and tells you when it does. It doesn't need permission
-  for either. For now it can't complete, change or delete items.
+- **Claude** can add items, read the list and complete or reopen items, with the tools `add_todo`, `list_todos` and
+  `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.
+  It also adds, on its own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder
+  in a config file), and tells you when it does. When you say you did an item, or ask it to tick one off, it completes
+  it. It doesn't need permission for any of these. It can't change the title or delete items.
 - The items are stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.

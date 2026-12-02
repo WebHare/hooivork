@@ -59,9 +59,9 @@ test("todo items need a title and an existing task and item", async () => {
 });
 
 test("Claude's add_todo and list_todos work on the task's todo list", async () => {
-  const { todoTools, toolInstructions } = await import("../src/server/tools.ts");
+  const { todoTools, toolInstructions, allowedTools } = await import("../src/server/tools.ts");
   const taskId = await api.addTask({ title: "Claude's todos", folders: [{ type: "folder", value: home }] });
-  const { addTodo: addTool, listTodos: listTool } = todoTools(taskId);
+  const { addTodo: addTool, listTodos: listTool, setTodoDone: setDoneTool } = todoTools(taskId);
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
   assert.equal(text(await listTool.handler({ include_completed: undefined }, undefined)), "Nothing left to do on the todo list.");
@@ -70,14 +70,26 @@ test("Claude's add_todo and list_todos work on the task's todo list", async () =
   assert.deepEqual((await api.listTodos({ taskId })).map(t => t.title), ["Remind Arnold to deploy", "Call Jan"]);
 
   await api.updateTodo({ taskId, todoId: (await api.listTodos({ taskId }))[1].id, done: true });
-  assert.equal(text(await listTool.handler({ include_completed: undefined }, undefined)), "- [ ] Remind Arnold to deploy");
-  assert.match(text(await listTool.handler({ include_completed: true }, undefined)), /^- \[ \] Remind Arnold to deploy\n- \[x\] Call Jan \(completed .+\)$/);
+  assert.match(text(await listTool.handler({ include_completed: undefined }, undefined)), /^- \[ \] Remind Arnold to deploy \(id \w+\)$/);
+  assert.match(text(await listTool.handler({ include_completed: true }, undefined)), /^- \[ \] Remind Arnold to deploy \(id \w+\)\n- \[x\] Call Jan \(completed .+, id \w+\)$/);
 
   const failed = await addTool.handler({ title: " " }, undefined);
   assert.equal(failed.isError, true);
   assert.match(text(failed), /needs a title/);
 
+  //set_todo_done ticks an item off by its id, and reopens it
+  const [deploy, call] = await api.listTodos({ taskId });
+  assert.equal(text(await setDoneTool.handler({ todo_id: deploy.id, done: true }, undefined)), "Completed on the todo list: Remind Arnold to deploy");
+  assert.match((await api.listTodos({ taskId }))[0].done, /^\d{4}-/);
+  assert.equal(text(await setDoneTool.handler({ todo_id: deploy.id, done: true }, undefined)), "Completed on the todo list: Remind Arnold to deploy", "already done: still done");
+  assert.equal(text(await setDoneTool.handler({ todo_id: deploy.id, done: false }, undefined)), "Back on the todo list: Remind Arnold to deploy");
+  assert.equal((await api.listTodos({ taskId }))[0].done, "");
+  assert.equal((await setDoneTool.handler({ todo_id: "nope", done: true }, undefined)).isError, true);
+  assert.equal(call.title, "Call Jan");
+  assert.ok(allowedTools.has("mcp__hooivork__set_todo_done"), "allowed without asking");
+
   //Claude is told what the list is for
   assert.match(toolInstructions, /remind/);
   assert.match(toolInstructions, /add_todo/);
+  assert.match(toolInstructions, /set_todo_done/);
 });
