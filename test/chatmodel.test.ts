@@ -11,7 +11,7 @@ const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-chatmodel-"));
 after(() => rmSync(configDir, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded, as it may remember the folder
 
-const { getChatItems, renderNotice } = await import("../src/server/chatmodel.ts");
+const { getChatItems, renderMarkdown, renderNotice } = await import("../src/server/chatmodel.ts");
 
 const cwd = "/work/project";
 
@@ -120,4 +120,10 @@ test("A tool call without a result yet is a plain line", async () => {
   ]);
   const items = await getChatItems(sessionId, cwd);
   assert.deepEqual(items.map(({ html, tool }) => ({ html, tool })), [{ html: `<span class="tool__name">Bash</span> <code>sleep 100</code>`, tool: { name: "Bash" } }]);
+});
+
+test("web links in the chat open in a new tab, other links don't", () => {
+  assert.equal(renderMarkdown("See [the docs](https://example.com/docs)."), '<p>See <a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">the docs</a>.</p>\n');
+  assert.match(renderMarkdown("See http://example.com"), /<a href="http:\/\/example\.com" target="_blank" rel="noopener noreferrer">/);
+  assert.doesNotMatch(renderMarkdown("[mail](mailto:me@example.com) [here](#!/workspace/x)"), /target=/);
 });

@@ -25,6 +25,15 @@ export const askUserQuestionToolName = "AskUserQuestion";
 
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
 addFileLinkRules(markdown);
+//Web links open in a new tab, not in place of Hooivork. Links to conversations are handled by the UI (client/links.ts)
+const renderLinkOpen = markdown.renderer.rules.link_open!;
+markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  if (/^https?:/i.test(String(tokens[idx].attrGet("href") ?? ""))) {
+    tokens[idx].attrSet("target", "_blank");
+    tokens[idx].attrSet("rel", "noopener noreferrer");
+  }
+  return renderLinkOpen(tokens, idx, options, env, self);
+};
 
 /** `folders`: the conversation's work folders, to resolve links to files in them (see filelinks.ts). Without them a
     link without a scheme isn't a link */
