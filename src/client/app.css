@@ -55,6 +55,14 @@ button {
       background: #1177bb;
     }
   }
+
+  /* A toggle that is on (aria-pressed): tinted and outlined in the accent colour, also when hovered */
+  &[aria-pressed="true"],
+  &[aria-pressed="true"]:hover:not(:disabled) {
+    background: #e3f0fa;
+    border-color: var(--accent);
+    color: var(--accent);
+  }
 }
 
 input[type="text"],

@@ -78,6 +78,8 @@ export function App() {
   const [changeKey, setChangeKey] = useState("");
   /** The folders of the selected workspace, with the workspace they were fetched for: until they are, none are shown */
   const [folderRows, setFolderRows] = useState<{ taskId: string; rows: FolderRow[] }>({ taskId: "", rows: [] });
+  /** "1": the git changes above a Claude conversation are hidden (see the toolbar's Changes button) */
+  const [changesHidden, setChangesHidden] = useStoredState("changesHidden", "");
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const { connected, refresh } = useBackendChanges();
@@ -431,7 +433,7 @@ export function App() {
   );
 
   const chatPanel = (
-    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
+    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest} changesShown={!changesHidden}
       onNewConversation={() => newConversation(taskId)}
       onStarted={setConvId}
       onForked={newConvId => {
@@ -455,6 +457,8 @@ export function App() {
         <button disabled={!task} onClick={() => setDialog("task")}>Properties</button>
         <button disabled={!task} onClick={() => void deleteTask(task)}>Delete</button>
         <span className="toolbar__spacer" />
+        <button aria-pressed={!changesHidden} onClick={() => setChangesHidden(changesHidden ? "" : "1")}
+          title="Show the git commits, changed files and diff above a Claude conversation">Changes</button>
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={() => setDialog("settings")}>Settings</button>
       </header>

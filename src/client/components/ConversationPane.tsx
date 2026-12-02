@@ -26,6 +26,8 @@ export interface ConversationPaneProps {
   taskId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
+  /** Whether the git changes above a Claude conversation are shown (the toolbar's Changes button) */
+  changesShown?: boolean;
   /** The selected conversation, if any (a draft for a new conversation isn't one) */
   conversation: ConversationItem | undefined;
   /** The id of the selected draft for a new conversation, "" if none is selected */
@@ -60,7 +62,7 @@ export interface ConversationPaneProps {
   run: Run;
 }
 
-export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
+export function ConversationPane({ taskId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const settings = useSettings();
   const [suggestion, setSuggestion] = useState("");
   /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
@@ -136,7 +138,7 @@ export function ConversationPane({ taskId, hasWorkspace, conversation, draftId, 
   /* For a Claude conversation, above the chat: the folders, the commit list and the changed files on the left, the diff
      of the selected file on the right. The resizer between this and the chat is remembered (Layout) */
   const selectedFolderRow = folders?.find(f => f.id === selectedFolder);
-  const changesSection = folders !== undefined && conversation?.type === "claude" && chat && (
+  const changesSection = folders !== undefined && changesShown && conversation?.type === "claude" && chat && (
     <Layout id="conversation-changes" orientation="vertical" sizes={[40, 60]}>{[
       <Layout key="top" id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
         <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[

@@ -223,6 +223,9 @@ For a Claude conversation, the right column shows, above the chat, a section wit
   list** and then the **changed files** of the selected entry of that list, when the folder is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 
+The **Changes** button in the toolbar shows or hides this section (it is pressed while shown). Hidden, the chat takes the
+whole right column; the choice is remembered in the browser, for all workspaces. Hiding it doesn't forget the selection.
+
 Between the section and the chat, and between the columns, the resizers are remembered in the browser, like the other
 layouts. A folder that isn't a git checkout shows "This folder isn't a git checkout" where the changed files would be,
 and no diff. Before a folder is selected, the folder list says "Select a folder". A terminal shows no section: its
