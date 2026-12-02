@@ -1,25 +1,45 @@
 /* Shows a Claude conversation as a chat. The items come from the API (getChat) and are fetched again whenever the
    pushed live state says the transcript changed; the text that is streaming in comes with that live state.
-   Item HTML is rendered and escaped by the backend (server/chatmodel.ts). */
+   Item HTML is rendered and escaped by the backend (server/chatmodel.ts). Links to files in it open the inline
+   viewer (chat/fileviewer.ts) or the editor, see "File references" in doc/ui.md. Links to conversations go there in
+   the app (links.ts) */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
+import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
 import { api, type ChatItem } from "../api.ts";
 import "../chat/chat.css";
+import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
+import { hostOpensFiles, openInEditor } from "../editor.ts";
+import { getConversationLink, hostOpensLinks, openConversationLink } from "../links.ts";
+import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
+import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 import { RequestCard } from "./RequestCard.tsx";
 
 function describeActivity(activity: string) {
   return activity && activity !== "Thinking…" && activity !== "Starting…" ? `Using ${activity}…` : activity || "Working…";
 }
 
-/** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none) */
-export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void }) {
+/** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none). `onFork`
+    forks the conversation at one of your messages (its transcript id): "Fork from here" in the message's context menu.
+    `onCancelQueued` cancels a message sent while Claude works that it hasn't read yet (its id in the live state) */
+export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
   const [error, setError] = useState("");
+  /** The groups of tool calls you opened, by key. Kept here, so a group stays open while calls are added to it */
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
+  const { collapseToolCalls } = useSettings();
+  const entries = useMemo(() => collapseToolCalls ? groupToolCalls(items) : items, [items, collapseToolCalls]);
   const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  /** The open inline viewer of a file reference. Kept across renders: when React replaces a message's HTML, the
+      viewer is put back at the same reference */
+  const viewer = useRef<FileViewer | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -29,7 +49,11 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
     setItems([]);
     setLive(null);
     setError("");
+    setMenu(null);
+    setOpenGroups(new Set);
     stickToBottom.current = true;
+    viewer.current?.dispose();
+    viewer.current = null;
 
     async function fetchItems() {
       if (fetching)
@@ -78,11 +102,190 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
   }, [suggestion, onSuggestion]);
   useEffect(() => () => onSuggestion?.(""), [onSuggestion]);
 
+  //Put the file viewer back if React replaced the HTML of its message (or the message moved into a group)
+  useLayoutEffect(() => {
+    const open = viewer.current;
+    if (!open || open.isConnected())
+      return;
+    const link = findRef(open.position);
+    if (link && link.dataset.file === open.file)
+      open.place(link);
+    else
+      closeViewer();
+  });
+
   //Keep showing the latest text, unless the user scrolled up
   useLayoutEffect(() => {
     if (stickToBottom.current && scroller.current)
       scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [items, live]);
+
+  useEffect(() => () => {
+    viewer.current?.dispose();
+    viewer.current = null;
+  }, []);
+
+  /** Esc closes the file viewer, unless you're typing somewhere */
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (event.key !== "Escape" || !viewer.current || event.defaultPrevented)
+        return;
+      if (target && target !== document.body && !scroller.current?.contains(target))
+        return;
+      event.preventDefault();
+      closeViewer();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const viewerSource: ViewerSource = {
+    loadFile: (file, line) => api.getFileView({ taskId, convId, path: file, line }),
+    loadDiff: file => api.getFileDiff({ taskId, convId, path: file }),
+    openInEditor
+  };
+
+  /** Where a file link is: its chat item and its index among the item's file links. null in the streaming text */
+  function getRefPosition(link: HTMLAnchorElement): RefPosition | null {
+    const item = link.closest<HTMLElement>(".chat__item[data-key]");
+    if (!item)
+      return null;
+    return { itemKey: item.dataset.key!, index: getFileLinks(item).indexOf(link) };
+  }
+
+  function findRef(position: RefPosition) {
+    const item = [...content.current?.querySelectorAll<HTMLElement>(".chat__item[data-key]") ?? []].find(node => node.dataset.key === position.itemKey);
+    return item ? getFileLinks(item)[position.index] ?? null : null;
+  }
+
+  function closeViewer() {
+    const open = viewer.current;
+    viewer.current = null;
+    open?.dispose();
+  }
+
+  /** Open the inline viewer at a file link, or close it if it is open there */
+  function toggleViewer(link: HTMLAnchorElement) {
+    const position = getRefPosition(link);
+    if (!position)
+      return;
+    const open = viewer.current;
+    closeViewer();
+    if (open && open.position.itemKey === position.itemKey && open.position.index === position.index)
+      return;
+    //Closing put the message's HTML back: find the link again
+    const fresh = findRef(position);
+    if (!fresh)
+      return;
+    const created = new FileViewer(fresh, position, viewerSource, () => {
+      if (viewer.current === created)
+        viewer.current = null;
+    });
+    viewer.current = created;
+    created.focus();
+  }
+
+  function onContentClick(event: React.MouseEvent) {
+    const target = event.target as HTMLElement;
+    if (target.closest(".fileview"))
+      return;
+    //A link to a conversation or workspace of this Hooivork goes there in the app. With Cmd/Ctrl/Shift the browser
+    //opens it in a new tab or window as usual
+    const anchor = target.closest<HTMLAnchorElement>("a[href]:not(.file-link)");
+    const conversationLink = anchor && getConversationLink(anchor.getAttribute("href")!);
+    if (conversationLink) {
+      if (hostOpensLinks() || !(event.metaKey || event.ctrlKey || event.shiftKey)) {
+        event.preventDefault();
+        openConversationLink(conversationLink);
+      }
+      return;
+    }
+    const link = target.closest<HTMLAnchorElement>("a.file-link");
+    if (!link)
+      return;
+    event.preventDefault();
+    const file = link.dataset.file;
+    if (!file)
+      return; //not found in the work folders
+    const line = Number(link.dataset.line) || undefined;
+    //In VS Code, or with Cmd/Ctrl, open it in the editor. The streaming text changes too often to put a viewer in it
+    if (hostOpensFiles() || event.metaKey || event.ctrlKey || !getRefPosition(link))
+      openInEditor(file, line);
+    else
+      toggleViewer(link);
+  }
+
+  /** The context menu of a file link */
+  function fileLinkMenu(link: HTMLAnchorElement, position: MenuPosition) {
+    const file = link.dataset.file!;
+    const line = Number(link.dataset.line) || undefined;
+    const endLine = Number(link.dataset.endLine) || undefined;
+    const viewable = getRefPosition(link) !== null;
+    const isOpen = viewer.current?.getLink() === link;
+    const items: MenuItem[] = [
+      { label: isOpen ? "Close the viewer" : "View here", action: () => toggleViewer(link), disabled: !viewable },
+      { label: "Open in editor", action: () => openInEditor(file, line) },
+      "separator",
+      { label: "Copy path", action: () => void navigator.clipboard.writeText(file + (line ? `:${line}` : "")) }
+    ];
+    setMenu({ items, position });
+    //The permalink needs git: add it when it's known
+    api.getFileWebLink({ taskId, convId, path: file, line, endLine }).then(webLink => {
+      if (webLink)
+        setMenu(current => current?.items === items
+          ? { position, items: [...items, { label: `Copy ${webLink.kind} link`, action: () => void navigator.clipboard.writeText(webLink.url) }] }
+          : current);
+    }, () => { /* no link then */ });
+  }
+
+  function onContentContextMenu(event: React.MouseEvent) {
+    const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a.file-link[data-file]");
+    if (!link || (event.target as HTMLElement).closest(".fileview"))
+      return;
+    event.preventDefault();
+    event.stopPropagation();
+    fileLinkMenu(link, { x: event.clientX, y: event.clientY });
+  }
+
+  /** The context menu of a message you sent. With text selected in it, the browser's own menu shows instead, to copy it */
+  function onItemContextMenu(event: React.MouseEvent, item: ChatItem) {
+    const selection = window.getSelection();
+    const messageId = item.messageId;
+    if (!messageId || !onFork || (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)))
+      return;
+    event.preventDefault();
+    setMenu({ items: [{ label: "Fork from here", action: () => onFork(messageId) }], position: { x: event.clientX, y: event.clientY } });
+  }
+
+  function toggleGroup(key: string, open: boolean) {
+    setOpenGroups(groups => {
+      if (groups.has(key) === open)
+        return groups;
+      const next = new Set(groups);
+      if (open)
+        next.add(key);
+      else
+        next.delete(key);
+      return next;
+    });
+  }
+
+  function renderItem(item: ChatItem) {
+    return <div key={item.key} data-key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }}
+      onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />;
+  }
+
+  function renderGroup(group: ToolGroup<ChatItem>) {
+    return <details key={`group-${group.key}`} className="chat__item chat__toolgroup" open={openGroups.has(group.key)}
+      onToggle={event => toggleGroup(group.key, event.currentTarget.open)}>
+      <summary>
+        {group.summary}
+        {group.failed > 0 && <span className="tool__failed"> · {group.failed} failed</span>}
+      </summary>
+      <div className="chat__toolgroup-items">{group.items.map(renderItem)}</div>
+    </details>;
+  }
 
   function onScroll() {
     const node = scroller.current!;
@@ -91,17 +294,19 @@ export function ChatPane({ taskId, convId, onSuggestion }: { taskId: string; con
 
   return (
     <div className="chat" ref={scroller} onScroll={onScroll}>
-      <div className="chat__content">
-        {items.map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }} />)}
+      <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
+        {entries.map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry))}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
-        {live?.queued.map((message, idx) => <div key={`queued-${idx}`} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
+        {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
+          {onCancelQueued && <button className="chat__queued-cancel" title="Cancel this message and put it back in the message box" aria-label="Cancel this message" onClick={() => onCancelQueued(message.id)}>✕</button>}
           {message.text}
           {message.images > 0 && <div className="chat__images-note">📎 {message.images === 1 ? "1 image" : `${message.images} images`}</div>}
         </div>)}
         {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
       </div>
+      {menu && <ContextMenu position={menu.position} onClose={closeMenu} items={menu.items} />}
     </div>
   );
 }

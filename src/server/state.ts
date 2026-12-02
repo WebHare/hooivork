@@ -37,7 +37,8 @@ export interface Conversation {
   lastMessage?: string;
   /** The folder the conversation was started in (the task's working folder at that time) */
   startFolder: string;
-  /** The working folder the conversation actually uses, as reported by Claude at the start of each turn */
+  /** The working folder of the conversation's Claude session, as reported by Claude when the session started. Claude
+      keeps the transcript under it, and every turn is started in it. Not updated when Claude cd's elsewhere */
   cwd: string;
   permissionMode?: string;
   model?: string;
@@ -57,9 +58,67 @@ export interface Conversation {
       hidden from the list unless archived ones are shown. Only a Claude conversation that is Done or Dismissed, or a
       terminal whose shell has ended, can be archived */
   archived?: string;
+  /** What the conversation waits for (see blockers.ts), in the order they were added. Also the ones that are over
+      (`handled`), for their history */
+  blockers?: Blocker[];
 }
 
 export type TurnState = "working" | "input" | "error";
+
+/** proposed: Claude proposed it, you haven't accepted it yet: it isn't checked. active: checked on its schedule.
+    resolved: a check found it resolved (or its time came). stopped: it reached the maximum number of checks */
+export type BlockerState = "proposed" | "active" | "resolved" | "stopped";
+
+/** What a check found. resolved: the blocker is gone. blocked: not yet. unknown: the check couldn't find out.
+    error: the check failed (eg. it timed out) */
+export type CheckOutcome = "resolved" | "blocked" | "unknown" | "error";
+
+export interface BlockerTokens {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreation: number;
+}
+
+/** Something a conversation waits for, checked by Hooivork on a schedule without the conversation's context. See
+    blockers.ts and "Blockers" in doc/conversations.md */
+export interface Blocker {
+  /** 12 hex digits, also the name of its folder with the history of its checks */
+  id: string;
+  /** A few words, shown in the status, eg. "wait for #3298" */
+  summary: string;
+  /** check: a check finds out whether it's resolved. time: it's resolved when its time (`nextCheck`) comes */
+  kind: "check" | "time";
+  /** For a check: the self-contained instructions for the check. "" for a time blocker */
+  checkPrompt: string;
+  state: BlockerState;
+  /** ISO dates */
+  created: string;
+  /** When the next scheduled check runs (a time blocker: when it's resolved) */
+  nextCheck: string;
+  /** Minutes until the check after the next one. Doubles after each scheduled check that finds it still blocked, up
+      to maxInterval */
+  interval: number;
+  /** The interval it started with: resuming a stopped blocker starts from this again */
+  firstInterval: number;
+  /** Minutes. Never more than the setting blockerMaxInterval */
+  maxInterval: number;
+  /** All checks that ran, and those since it was accepted or last resumed (it stops at the setting blockerMaxChecks) */
+  checks: number;
+  checksSinceStart: number;
+  /** The tokens and cost of all its checks together */
+  tokens: BlockerTokens;
+  costUsd: number;
+  lastCheck?: string;
+  lastOutcome?: CheckOutcome;
+  /** What the last check found, in a few sentences */
+  lastFinding?: string;
+  /** When it was resolved or stopped */
+  ended?: string;
+  /** When you handled a resolved or stopped blocker: you continued the conversation or dismissed it. It's then only
+      kept for its history */
+  handled?: string;
+}
 
 /** An item on a task's todo list */
 export interface Todo {
@@ -218,6 +277,11 @@ export function findConversation(state: HooivorkState, convId: string): Conversa
       return conv;
   }
   return undefined;
+}
+
+/** The task a conversation belongs to, in any task */
+export function findConversationTask(state: HooivorkState, convId: string): Task | undefined {
+  return state.tasks.find(task => task.conversations.some(c => c.id === convId));
 }
 
 /** Record that a message was exchanged in a conversation just now (see Conversation.lastMessage) */

@@ -2,6 +2,7 @@
 
 ```
 browser ──HTTP + WebSocket──▶ backend (node src/server/main.ts)
+VS Code webview ─▶ extension ─┘
                                ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
                                ├─ api.ts            POST /api/<call>
@@ -24,7 +25,7 @@ turns, stops Vite and exits.
 | File | Purpose |
 |---|---|
 | `main.ts` | Startup, the HTTP server, routing, shutdown |
-| `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths |
+| `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
 | `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
@@ -32,10 +33,12 @@ turns, stops Vite and exits.
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `draft_new_conversation`, `archive_this_conversation` |
+| `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker` |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
+| `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
@@ -60,7 +63,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | File | Purpose |
 |---|---|
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
-| `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its (New) rows, fetching them, following the backend's changes, reporting what you look at, the error bar |
+| `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its rows for drafts of new conversations, fetching them, following the backend's changes, reporting what you look at, the error bar |
 | `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
 | `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (its drafts, sending, the defaults for new conversations) |
 | `components/Layout.tsx` | Resizable panels |
@@ -68,15 +71,19 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `socket.ts` | The WebSocket, shared and reconnecting |
 | `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
+| `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
+| `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
 | `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
+| `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
-The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the column
+The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the conversation last selected in each task, the column
 widths and order of each list and the width of the terminal's command log are remembered in the browser's
-`localStorage`.
+`localStorage`. The selection is also in the URL's hash, which wins over what is remembered (see "Links to
+conversations" in [ui.md](ui.md)).
 
 ### Installing as an app
 
@@ -94,6 +101,12 @@ needs no separate login.
 - Chrome only offers the install on a secure origin. `127.0.0.1` and `localhost` count as one; another address
   over plain HTTP doesn't.
 
+## The VS Code extension
+
+`vscode-extension/` shows one workspace in a VS Code view, with the same UI code (`src/client/vscode/`). The
+webview can't reach the backend itself, so the extension relays its API calls and WebSocket. See
+[vscode-extension.md](vscode-extension.md).
+
 ## How the browser and the backend talk
 
 **The API** is request/response: `POST /api/<name>` with the parameter as JSON body, answered with
@@ -101,8 +114,8 @@ needs no separate login.
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
-both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and the usage report
-(`usage.ts`).
+both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`), the usage report
+(`usage.ts`) and the format of links to conversations (`links.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 

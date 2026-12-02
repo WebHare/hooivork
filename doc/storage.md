@@ -25,22 +25,54 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
     <task id>/                       the big things of one task
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
+        <conversation id>.files/     the files handed over with it, from the draft it was started from (see below)
+        <conversation id>.blockers/  the history of the checks of its blockers (see "Blockers" in conversations.md)
+          <blocker id>/
+            <time>.jsonl             one check: every message it got, as JSON lines (the newest blockerMaxChecks)
       terminals/
         <conversation id>/           one terminal
           output.log                 everything its shells wrote
           history                    its bash history
           meta.json                  { running, cwd }
       drafts.json                    the unsent texts in the message box, see below
+      drafts/
+        <draft id>/                  the files attached to a draft for a new conversation, see below
       <plugin name>/                 what a plugin keeps for the workspace, eg. vscode/ (see plugins.md)
 ```
 
+Only Hooivork writes here. Claude is told so (in the instructions of Hooivork's MCP server, see `tools.ts`): files
+it wants to hand to another conversation go through a draft's attachments (see below), not into a folder of its
+own here.
+
 The rule: small things that describe a task go into `workspaces.yml`, anything that grows goes into the task's own
 folder `workspaces/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
-conversation" in [ui.md](ui.md)) moves its entry in `workspaces.yml` and its log or terminal folder along.
+conversation" in [ui.md](ui.md)) moves its entry in `workspaces.yml` and its log or terminal folder along, and the
+history of its blockers.
 
-`drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and
-under `""` the draft for a new conversation, the text with its selection (`selectionStart`, `selectionEnd`, offsets
-in UTF-16 code units as the browser counts them, and `selectionDirection`). A draft with no text is removed, and so
+`drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and for
+each draft for a new conversation under its draft id (`new-` and 12 hex digits), the text with its selection
+(`selectionStart`, `selectionEnd`, offsets in UTF-16 code units as the browser counts them, and
+`selectionDirection`). A draft for a new conversation also has its `number` (shown as "Draft #<number>"; the
+backend keeps the one it was saved with first, and gives the lowest free one if that is missing or taken) and
+`created`. Older versions had one draft for a new conversation, under `""`: it is read as the draft
+`new-000000000000` with the lowest free number.
+
+**Files handed over** to a new conversation: Claude's `draft_new_conversation` can attach files to the draft it
+adds (`attachments`, absolute paths; see "Conversations drafted by Claude" in [conversations.md](conversations.md)).
+The backend checks them before it copies anything: at most 20 files, each a regular file (a symlink counts as what
+it points to, a folder or device is refused) of at most 10 MB, and at most 25 MB together. It copies them into
+`drafts/<draft id>/`, each under the name of the original, with ` (2)`, ` (3)` … before the extension when two have
+the same name (compared without case), and lists them in the draft (`files: [{ name, size }]`). Their lifetime is
+the draft's:
+
+- A draft with files stays while its text is empty (a browser saving an empty text doesn't remove it). Removing
+  its last file removes a draft without text.
+- **Discarding** the draft deletes its folder. So does deleting the workspace.
+- **Sending** it moves the folder to `conversations/<conversation id>.files/`, where the files stay as long as the
+  conversation: they move along when it moves to another workspace (the paths in its transcript then point to the
+  old place), and are deleted when it is removed or its workspace is deleted. Archiving keeps them.
+- What a browser sends never changes the list of files, and a file is only removed by a name the draft lists, so no
+  path from the browser is used. A draft with no text is removed, and so
 is the file when the last one is. Written by `src/server/drafts.ts` only, one write at a time per task and atomically
 (through `drafts.json.tmp`).
 
@@ -114,7 +146,7 @@ tasks:
         lastMessage: 2026-11-27T11:02:10.311Z # optional: you sent a message or a turn ended (a terminal: a command
                                         # ended). Missing for older conversations: `started` counts instead
         startFolder: /Users/.../x       # where we started it
-        cwd: /Users/.../x               # where it actually runs, as reported by Claude at the start of each turn
+        cwd: /Users/.../x               # where its Claude session started (and keeps its transcript), as reported by Claude
         permissionMode: auto            # optional, otherwise the user's Claude Code settings decide
         model: haiku                    # optional
         unread: true                    # optional: a turn ended while nobody was looking at it
@@ -122,6 +154,26 @@ tasks:
         turnState: working              # optional: working, input or error, see "Resume" in conversations.md
         dismissed: true                 # optional: you dismissed what it wanted, until the next turn
         archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
+        blockers:                       # optional: what it waits for, see "Blockers" in conversations.md
+          - id: 4f1c0a9b2e7d            # random hex, also the name of its history folder
+            summary: wait for #3298     # a few words, shown in the status
+            kind: check                 # check, or time (resolved at nextCheck, without a check)
+            checkPrompt: Look at https://...   # the self-contained instructions of the check ("" for time)
+            state: active               # proposed, active, resolved or stopped
+            created: 2026-12-02T10:00:00.000Z
+            nextCheck: 2026-12-02T10:40:00.000Z
+            interval: 40                # minutes until the check after the next one (doubles up to maxInterval)
+            firstInterval: 10           # the interval it started with (and starts with again when resumed)
+            maxInterval: 240
+            checks: 3                   # all checks, and those since it was accepted or last resumed
+            checksSinceStart: 3
+            tokens: { input: 31200, output: 912, cacheRead: 18000, cacheCreation: 4100 }  # all checks together
+            costUsd: 0.0213
+            lastCheck: 2026-12-02T10:20:00.000Z  # optional, with lastOutcome (resolved, blocked, unknown, error)
+            lastOutcome: blocked
+            lastFinding: No reply yet.  # what the last check found
+            ended: ...                  # optional: when it was resolved or stopped
+            handled: ...                # optional: when you continued or dismissed it; then it's only history
       - id: b126d0c25465
         type: terminal                  # a terminal (no type: a Claude conversation)
         name: Fix the frobnicator shell

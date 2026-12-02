@@ -1,28 +1,37 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
    - show_image puts an image file in the chat (imagetool.ts)
    - add_todo and list_todos work on the task's todo list, the user's todos and reminders (todos.ts)
-   - list_workspaces lists all workspaces, draft_new_conversation puts a prompt in a workspace's (New) row for the
-     user to send (or not): Claude can't start a conversation itself (drafts.ts)
+   - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
+     shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
+     for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
    - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
      (ConversationRunner.requestArchive)
+   - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
+     active right away after the user's /blocked, otherwise a proposal the user accepts first
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
    always loaded, not deferred behind ToolSearch, so Claude knows it has them. */
 
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
-import { hasNewConversationDraft, setNewConversationDraft } from "./drafts.ts";
-import { describeWorkFolder, readState } from "./state.ts";
+import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes, maxDraftFiles, maxDraftFilesBytes } from "./drafts.ts";
+import { getBaseUrl } from "./config.ts";
+import { describeWorkFolder, readState, type Conversation, type Task } from "./state.ts";
+import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
 import { addTodo, listTodos } from "./todos.ts";
+import { addBlocker } from "./blockers.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
-    todo list, put a draft in a (New) row or archive the conversation, which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "draft_new_conversation", "archive_this_conversation"].map(name => `mcp__${toolServerName}__${name}`));
+    todo list, the lists of workspaces and conversations, add a draft for a new conversation, archive the conversation or
+    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
+
+When you refer to a file (or a line in it), write a Markdown link with its path relative to the working folder, and the line as #L<number>, eg. [siterequest.ts:269](whtree/jssdk/router/src/siterequest.ts#L269) or [the config](etc/config.yml). The user can click it to see the file, its changes or open it in their editor. Use an absolute path for files in the workspace's other folders. Don't link files outside the workspace's folders.
 
 The chat can show images. To show the user an image file (a screenshot, a chart, a generated picture), call show_image instead of writing a Markdown image link, which the chat can't display.
 
@@ -34,9 +43,15 @@ Before you end your turn, reread your reply. If it tells the user to do somethin
 
 Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace.
 
-Hooivork has other workspaces too. list_workspaces lists them all. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
+Hooivork has other workspaces too. list_workspaces lists them all.
 
-When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.`;
+To find a conversation (eg. "my earlier conversation about X"), call list_conversations with a query: it searches the names and first prompts of the conversations, in all workspaces or one. A Claude session id (eg. the name of a transcript file in ~/.claude/projects that you found with grep) also finds its conversation. Each conversation and workspace comes with a link that opens it in Hooivork, and draft_new_conversation gives the link of the draft it adds (which becomes the conversation's when the user sends it), so you can link it right away. When you refer to a conversation or workspace, write a Markdown link with exactly that link, eg. [the conversation about the login page](http://127.0.0.1:7775/#!/workspace/<id>/conversation/<id>): never build such a link yourself. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
+
+To hand files to that conversation (eg. a mockup, a screenshot or notes that aren't part of the workspace's folders), pass their absolute paths in draft_new_conversation's attachments: Hooivork copies them into the draft, shows them to the user, and gives the new conversation their paths when the draft is sent. Never put files of your own anywhere in Hooivork's data folder (~/.hooivork, or $HOOIVORK_HOME): it belongs to Hooivork. Make files you hand over in the workspace's folders or a temporary folder, and attach them.
+
+When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.
+
+When the user marks this conversation as blocked (a message that starts with /blocked), call register_blocker: Hooivork then checks on a schedule whether the blocker is resolved, and tells the user, who continues the conversation. You may also propose a blocker yourself with register_blocker when you can't go on until something outside your control happens (a reply from someone, a pipeline or deploy to finish, a certain time): the user has to accept it first. Don't wait, sleep or poll for such things yourself.`;
 
 /** The todo tools, for the task the conversation belongs to */
 export function todoTools(taskId: string) {
@@ -75,11 +90,49 @@ export function todoTools(taskId: string) {
   };
 }
 
-/** The workspace tools. taskId: the task the conversation belongs to */
-export function workspaceTools(taskId: string) {
+/** The link that opens a workspace, or one of its conversations, in Hooivork */
+export function linkTo(taskId: string, convId = "") {
+  return conversationUrl(getBaseUrl(), { taskId, convId });
+}
+
+/** At most this many conversations are listed by default */
+const defaultConversationLimit = 30;
+/** The first prompt is cut off after this many characters */
+const promptLength = 300;
+
+/** Make a text a single line of at most `max` characters */
+function oneLine(text: string, max: number) {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** Whether a conversation matches every word of a query: in its name, first prompt, id or Claude session id */
+function matchesQuery(conv: Conversation, words: string[]) {
+  const haystack = `${conv.name}\n${conv.prompt}\n${conv.id}\n${conv.sessionId}`.toLowerCase();
+  return words.every(word => haystack.includes(word));
+}
+
+/** A conversation as list_conversations lists it */
+function describeConversation(task: Task, conv: Conversation, own: { taskId: string; convId: string }) {
+  return [
+    `- ${conv.name || "(no name yet)"}${conv.id === own.convId ? " (this conversation)" : ""}`,
+    `  link: ${linkTo(task.id, conv.id)}`,
+    `  id: ${conv.id}`,
+    `  workspace: ${task.title} (id ${task.id}${task.id === own.taskId ? ", this conversation's workspace" : ""})`,
+    `  first prompt: ${oneLine(conv.prompt, promptLength) || "(none)"}`,
+    `  started: ${conv.started}`,
+    `  last message: ${conv.lastMessage ?? conv.started}`,
+    `  folder: ${conv.cwd || conv.startFolder}`,
+    ...conv.archived ? [`  archived: ${conv.archived}`] : [],
+    `  session id: ${conv.sessionId || "(not started)"}`
+  ].join("\n");
+}
+
+/** The workspace tools. taskId: the task the conversation belongs to, convId the conversation */
+export function workspaceTools(taskId: string, convId = "") {
   return {
     listWorkspaces: tool("list_workspaces",
-      "List all workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and whether they already have a draft for a new conversation.",
+      "List all workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and how many drafts for new conversations wait for the user.",
       {},
       async () => {
         try {
@@ -90,9 +143,10 @@ export function workspaceTools(taskId: string) {
             return [
               `- ${task.title}${task.id === taskId ? " (this conversation's workspace)" : ""}`,
               `  id: ${task.id}`,
+              `  link: ${linkTo(task.id)}`,
               `  folders: ${folders || "none"}`,
               `  conversations: ${conversations}`,
-              ...await hasNewConversationDraft(task.id) ? ["  has a draft for a new conversation"] : []
+              ...await countNewConversationDrafts(task.id).then(count => count ? [`  drafts for new conversations: ${count}`] : [])
             ].join("\n");
           }));
           return { content: [{ type: "text", text: lines.length ? lines.join("\n") : "There are no workspaces." }] };
@@ -101,20 +155,54 @@ export function workspaceTools(taskId: string) {
         }
       },
       { annotations: { readOnlyHint: true }, alwaysLoad: true }),
+    listConversations: tool("list_conversations",
+      "Find conversations in Hooivork, newest first (by their last message): their name, link, id, workspace, first prompt (shortened), when they started and had their last message, their folder, whether they're archived and their Claude session id. `query` searches the names and first prompts (all its words must occur), and also matches a conversation id or Claude session id, eg. the name of a transcript file in ~/.claude/projects (looked up by its id, an archived conversation is found too). Without workspace_id it searches all workspaces. Use the link to refer the user to a conversation, as a Markdown link.",
+      {
+        workspace_id: z.string().describe("Only the conversations of this workspace (an id from list_workspaces). Default: all workspaces").optional(),
+        query: z.string().describe("Words that must all occur in the name or first prompt, or a conversation or session id").optional(),
+        include_archived: z.boolean().describe("Also list archived conversations (default: no)").optional(),
+        limit: z.number().int().positive().describe(`At most this many (default ${defaultConversationLimit})`).optional()
+      },
+      async ({ workspace_id, query, include_archived, limit }) => {
+        try {
+          const { tasks } = await readState();
+          const target = workspace_id?.trim();
+          if (target && !tasks.some(t => t.id === target))
+            throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
+          const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+          /** Looked up by its id or session id: also when it's archived */
+          const isExactId = (conv: Conversation) => words.length === 1 && (conv.id === words[0] || conv.sessionId === words[0]);
+          const found = tasks.filter(task => !target || task.id === target)
+            .flatMap(task => task.conversations.map(conv => ({ task, conv })))
+            .filter(({ conv }) => conv.type !== "terminal" && (include_archived || !conv.archived || isExactId(conv)) && matchesQuery(conv, words))
+            .sort((a, b) => (b.conv.lastMessage ?? b.conv.started).localeCompare(a.conv.lastMessage ?? a.conv.started));
+          const max = limit ?? defaultConversationLimit;
+          const shown = found.slice(0, max).map(({ task, conv }) => describeConversation(task, conv, { taskId, convId }));
+          if (!shown.length)
+            return { content: [{ type: "text", text: `No conversations found${include_archived ? "" : " (archived ones left out: use include_archived)"}.` }] };
+          const more = found.length > max ? `\n\n${found.length - max} more: use a query or a higher limit.` : "";
+          return { content: [{ type: "text", text: shown.join("\n") + more }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { annotations: { readOnlyHint: true }, alwaysLoad: true }),
     draftNewConversation: tool("draft_new_conversation",
-      "Prepare a new conversation in a Hooivork workspace: puts the prompt in the workspace's draft for a new conversation, shown to the user as a (New) row with the status Draft. It does NOT start the conversation or send the prompt: the user reviews it, may change it, and sends it (or discards it). Fails if the workspace already has such a draft, which is never replaced. The new conversation starts in the workspace's primary folder and doesn't see this conversation, so make the prompt complete on its own.",
+      `Prepare a new conversation in a Hooivork workspace: adds a draft with the prompt to the workspace, shown to the user as a row named 'Draft #<number>' with the status Draft. It does NOT start the conversation or send the prompt: the user reviews it, may change it, and sends it (or discards it). The drafts that are there already are left as they are. The new conversation starts in the workspace's primary folder and doesn't see this conversation, so make the prompt complete on its own. To hand over files, pass their absolute paths in attachments (at most ${maxDraftFiles} regular files, ${maxDraftFileBytes / 1024 / 1024} MB each and ${maxDraftFilesBytes / 1024 / 1024} MB together): Hooivork copies them, and when the draft is sent adds the paths of its copies to the prompt (and sends images along), so don't refer to the originals in the prompt.`,
       {
         workspace_id: z.string().describe("The workspace's id, from list_workspaces. Defaults to this conversation's workspace").optional(),
-        prompt: z.string().describe("The first message of the new conversation")
+        prompt: z.string().describe("The first message of the new conversation"),
+        attachments: z.array(z.string()).describe("Absolute paths of files to hand over to the new conversation, copied into the draft").optional()
       },
-      async ({ workspace_id, prompt }) => {
+      async ({ workspace_id, prompt, attachments }) => {
         try {
           const target = workspace_id?.trim() || taskId;
           const task = (await readState()).tasks.find(t => t.id === target);
           if (!task)
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
-          await setNewConversationDraft(task.id, prompt);
-          return { content: [{ type: "text", text: `The prompt is in a draft for a new conversation in workspace '${task.title}'. The user decides whether to send it.` }] };
+          const { id, number, files } = await addNewConversationDraft(task.id, prompt, attachments);
+          const attached = files.length ? ` with ${files.length === 1 ? "1 attached file" : `${files.length} attached files`}` : "";
+          return { content: [{ type: "text", text: `The prompt is in Draft #${number}${attached}, a draft for a new conversation in workspace '${task.title}' (${linkTo(task.id)}). The user decides whether to send it. Its link, which opens the draft now and the conversation once the user sends it: ${linkTo(task.id, conversationIdOfDraft(id))}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }
@@ -138,12 +226,59 @@ export function archiveTool(archive: () => string) {
     { alwaysLoad: true });
 }
 
-/** The tool server for one Claude Code process. cwd is the folder it runs in. `archive`: see archiveTool */
-export function createToolServer({ cwd, taskId, archive }: { cwd: string; taskId: string; archive: () => string }) {
+/** The register_blocker tool. `approve` tells whether the user asked for the blocker with /blocked in this turn (it
+    uses that up): then it is checked right away, otherwise it is a proposal */
+export function blockerTool(taskId: string, convId: string, approve: () => boolean) {
+  return tool("register_blocker",
+    "Register what this conversation waits for, so Hooivork checks it on a schedule and tells the user when it is resolved; the user then continues the conversation (you never continue by yourself). Call it when the user marks the conversation as blocked with /blocked; then it's checked right away. You may also call it yourself when you can't go on until something outside your control happens; that's a proposal the user must accept first, so tell them. The check runs WITHOUT this conversation's context, by a smaller model that may only read (files, read-only commands like git and gh, web pages, the user's MCP tools such as GitLab): check_prompt must say exactly what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved. A blocker that only waits for a time (eg. 'at 9:00 update the server') needs no check: use kind 'time' with the time in first_check_at. After each check that finds it still blocked, the interval doubles, up to max_interval_minutes.",
+    {
+      summary: z.string().describe("At most a few words, shown in the conversation's status, eg. 'wait for #3298', 'wait for CI of !96', 'wait until 9:00'. In the language of the conversation"),
+      kind: z.enum(["check", "time"]).describe("check: a check finds out whether it's resolved. time: it's resolved at first_check_at"),
+      check_prompt: z.string().describe("For kind 'check': self-contained instructions for the check (it doesn't see this conversation): what to look at, and when it counts as resolved, eg. 'Look at https://gitlab.example.com/group/project/-/work_items/3298 (use the GitLab tools). Resolved when someone other than the user has replied after note #293310.'").optional(),
+      first_check_at: z.string().describe("When to check first (for kind 'time': the time it waits for), ISO 8601 with time zone, eg. 2026-12-03T09:00:00+01:00. Run `date` if you're unsure what time it is").optional(),
+      first_check_in_minutes: z.number().describe("Or: when to check first, in minutes from now. Default: after interval_minutes").optional(),
+      interval_minutes: z.number().describe("Minutes between the first checks (at least 5, default 15), eg. 10 for a pipeline, 60 for a reply from a person").optional(),
+      max_interval_minutes: z.number().describe("The interval doubles up to this many minutes (default and at most: the user's setting, usually 240). Set it equal to interval_minutes for a fixed interval").optional()
+    },
+    async input => {
+      try {
+        const approved = approve();
+        const blocker = await addBlocker(taskId, convId, {
+          summary: input.summary,
+          kind: input.kind,
+          checkPrompt: input.check_prompt,
+          firstCheckAt: input.first_check_at,
+          firstCheckInMinutes: input.first_check_in_minutes,
+          intervalMinutes: input.interval_minutes,
+          maxIntervalMinutes: input.max_interval_minutes
+        }, !approved);
+        const at = new Date(blocker.nextCheck).toString();
+        const schedule = blocker.kind === "time"
+          ? `It is resolved at ${at}.`
+          : `First check at ${at}, then after ${blocker.interval} minutes, doubling up to ${blocker.maxInterval} minutes.`;
+        const text = approved
+          ? `Registered the blocker "${blocker.summary}". ${schedule} The time now: ${new Date().toString()}. End your turn now with one short sentence.`
+          : `Proposed the blocker "${blocker.summary}": the user must accept it before it's checked, tell them so. ${schedule} The time now: ${new Date().toString()}.`;
+        return { content: [{ type: "text", text }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+      }
+    },
+    { alwaysLoad: true });
+}
+
+/** The server's instructions for a conversation: toolInstructions, and the conversation's own link */
+export function instructionsFor(taskId: string, convId: string) {
+  return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
+}
+
+/** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
+    see archiveTool, `approveBlocker`: see blockerTool */
+export function createToolServer({ cwd, taskId, convId, archive, approveBlocker }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean }) {
   return createSdkMcpServer({
     name: toolServerName,
     version: "1.0.0",
-    instructions: toolInstructions,
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId)), archiveTool(archive)]
+    instructions: instructionsFor(taskId, convId),
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker)]
   });
 }

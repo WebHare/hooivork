@@ -12,5 +12,5 @@ npm run check
 echo "== Tests"
 npm test
 
-echo "== Building the UI and the backend"
+echo "== Building the UI, the backend and the VS Code extension"
 npm run build

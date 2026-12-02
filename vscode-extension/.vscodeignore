@@ -1,0 +1,5 @@
+# Only dist/, media/, resources/, package.json and README.md go into the .vsix
+src/
+tsconfig.json
+.gitignore
+*.vsix

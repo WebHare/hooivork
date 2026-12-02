@@ -1,7 +1,7 @@
 /* The global settings (see shared/settings.ts and doc/settings.md) */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Settings } from "../../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, type Settings } from "../../shared/settings.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
 import type { PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
@@ -33,6 +33,7 @@ interface Page {
 function getPages(plugins: PluginInfo[]): Page[] {
   return [
     { key: "general", title: "General", render: () => <GeneralSettings /> },
+    { key: "blockers", title: "Blockers", render: () => <BlockerSettings /> },
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
     ...plugins.filter(p => p.enabled && p.settingFields.length).map(p => ({
       key: `plugin:${p.name}`, title: p.title, render: () => <PluginSettings key={p.name} name={p.name} />
@@ -98,6 +99,11 @@ function GeneralSettings() {
     saveSettings({ sendKey }).catch((e: Error) => setError(e.message));
   }
 
+  function changeCollapseToolCalls(collapseToolCalls: boolean) {
+    setError("");
+    saveSettings({ collapseToolCalls }).catch((e: Error) => setError(e.message));
+  }
+
   return <>
     <fieldset className="field">
       <legend className="field__label">Sending a message</legend>
@@ -107,6 +113,13 @@ function GeneralSettings() {
           {o.label}
         </label>
       ))}
+    </fieldset>
+    <fieldset className="field">
+      <legend className="field__label">Chat</legend>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.collapseToolCalls} onChange={e => changeCollapseToolCalls(e.target.checked)} />
+        Collapse consecutive tool calls into one line with a summary, eg. "Read 3 files, ran 2 commands"
+      </label>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">Notifications</legend>
@@ -121,6 +134,55 @@ function GeneralSettings() {
       }}>Send a test notification</button></div>}
       {testResult && <div className="hint">{testResult}</div>}
     </fieldset>
+    {error && <div className="error">{error}</div>}
+  </>;
+}
+
+/** How blockers are checked (see "Blockers" in doc/conversations.md). A number is saved when it loses the focus or on
+    Enter */
+function BlockerSettings() {
+  const settings = useSettings();
+  const [error, setError] = useState("");
+
+  function save(changes: Partial<Settings>) {
+    setError("");
+    saveSettings(changes).catch((e: Error) => setError(e.message));
+  }
+
+  function numberField(key: "blockerMaxChecks" | "blockerMaxInterval", label: string, [min, max]: readonly [number, number], hint: string) {
+    const commit = (text: string) => {
+      const value = Number(text);
+      if (value !== settings[key])
+        save({ [key]: value });
+    };
+    return (
+      <div className="field">
+        <label className="field__label" htmlFor={`setting-${key}`}>{label}</label>
+        {/* keyed by the stored value: a change elsewhere (another browser) shows up */}
+        <input key={settings[key]} id={`setting-${key}`} type="number" min={min} max={max} step={1} defaultValue={settings[key]}
+          onBlur={e => commit(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter")
+              commit(e.currentTarget.value);
+          }} />
+        <div className="hint">{hint}</div>
+      </div>
+    );
+  }
+
+  return <>
+    <div className="hint">A conversation marked with /blocked &lt;what&gt; is checked on a schedule, by a model that may only read and doesn't see the conversation. After each check that finds it still blocked the interval doubles, up to the longest interval.</div>
+    {numberField("blockerMaxChecks", "Maximum number of checks", blockerMaxChecksRange,
+      `A blocker stops after this many checks (${blockerMaxChecksRange[0]} to ${blockerMaxChecksRange[1]}); you can resume it. Also how many checks of a blocker keep their full history.`)}
+    {numberField("blockerMaxInterval", "Longest interval between checks (minutes)", blockerMaxIntervalRange,
+      `The backoff stops growing here (${blockerMaxIntervalRange[0]} to ${blockerMaxIntervalRange[1]} minutes). Applies to new blockers, and to checks scheduled from now on.`)}
+    <div className="field">
+      <label className="field__label" htmlFor="setting-blockerModel">Model for the checks</label>
+      <select id="setting-blockerModel" value={settings.blockerModel} onChange={e => save({ blockerModel: e.target.value as Settings["blockerModel"] })}>
+        {blockerModels.map(([model, title]) => <option key={model} value={model}>{title}</option>)}
+      </select>
+      <div className="hint">A smaller model costs less; a larger one is better at checks that need several steps.</div>
+    </div>
     {error && <div className="error">{error}</div>}
   </>;
 }
@@ -174,6 +236,16 @@ function PluginSettings({ name }: { name: string }) {
   return <>
     {plugin.settingFields.map(field => {
       const stored = plugin.settings[field.key];
+      if (field.type === "checkbox")
+        return (
+          <div key={field.key} className="field">
+            <label className="checkbox">
+              <input type="checkbox" checked={typeof stored === "boolean" ? stored : Boolean(field.default)} onChange={e => save(field.key, e.target.checked)} />
+              {field.title}
+            </label>
+            {field.hint && <div className="hint">{field.hint}</div>}
+          </div>
+        );
       const text = field.type === "command"
         ? (Array.isArray(stored) ? formatCommand(stored.map(String)) : "")
         : (typeof stored === "string" ? stored : "");

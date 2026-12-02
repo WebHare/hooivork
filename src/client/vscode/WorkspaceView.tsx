@@ -1,0 +1,176 @@
+/* The UI in a VS Code webview: one workspace, with its conversations, its todo list and the selected conversation.
+   Built from the same parts as App.tsx (conversations.ts, ConversationList, ConversationPane, TodoPane). See
+   doc/vscode-extension.md */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api } from "../api.ts";
+import { ConversationDialog } from "../components/ConversationDialog.tsx";
+import { ConversationList } from "../components/ConversationList.tsx";
+import { ConversationPane } from "../components/ConversationPane.tsx";
+import { Layout } from "../components/Layout.tsx";
+import { TodoPane } from "../components/TodoPane.tsx";
+import { makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
+import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useNewDraftRows } from "../drafts.ts";
+import { useStoredState } from "../storedstate.ts";
+import { setConversationLinkOpener } from "../links.ts";
+import { chooseWorkspace, onSelectConversation, openInBrowser, setup } from "./host.ts";
+
+export function WorkspaceView() {
+  if (!setup.taskId)
+    return (
+      <div className="app vscode-problem">
+        <p>{setup.problem || "This window isn't a Hooivork workspace."}</p>
+        <button className="primary" onClick={chooseWorkspace}>Choose a workspace…</button>
+      </div>
+    );
+  return <Workspace taskId={setup.taskId} />;
+}
+
+function Workspace({ taskId }: { taskId: string }) {
+  const [convId, setConvId] = useState("");
+  /** "1": the conversation list also shows the archived conversations and terminals */
+  const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
+  const { connected, refresh } = useBackendChanges();
+  const { error, clearError, run } = useErrorBar();
+  const [dialog, setDialog] = useState<"" | "conversationSettings">("");
+  /** The drafts for new conversations: added by New conversation or by typing with no conversation selected */
+  const newDraftRows = useNewDraftRows().filter(row => row.taskId === taskId);
+  const [focusRequest, setFocusRequest] = useState(0);
+
+  const { conversations, taskDetails } = useConversations({ taskId, refreshKey: refresh, run });
+  /** Archived ones only when you asked for them, or when one is selected (opened through a link) */
+  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
+  const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
+  const conversation = shownConversations.find(c => c.id === convId);
+  /** The selected draft for a new conversation, "" if none */
+  const draftId = isNewDraftId(convId) ? convId : "";
+
+  const narrow = useNarrow();
+
+  useReportView(convId);
+
+  //Show on a notification of the extension selects its conversation
+  useEffect(() => onSelectConversation(setConvId), []);
+
+  /* A link in the chat to a conversation of this workspace selects it here. One to another workspace (or a
+     conversation that moved there) opens in the browser: the view shows only its own workspace */
+  const latest = useRef({ selectConversation, run });
+  latest.current = { selectConversation, run };
+  useEffect(() => {
+    setConversationLinkOpener(setup.origin ?? "", link => void latest.current.run(async () => {
+      const found = await api.resolveConversationLink(link);
+      if (found.taskId === taskId)
+        latest.current.selectConversation(found.convId);
+      else if (found.taskId)
+        openInBrowser(found);
+      if (found.problem)
+        throw new Error(found.problem);
+    }));
+    return () => setConversationLinkOpener("", null);
+  }, [taskId]);
+
+  function selectConversation(id: string) {
+    if (id === convId)
+      return;
+    if (draftId)
+      forgetEmptyDraft(taskId, draftId); //an empty draft goes away when you leave it
+    setConvId(id);
+  }
+
+  function newConversation() {
+    if (draftId)
+      forgetEmptyDraft(taskId, draftId);
+    const newDraftId = addNewDraft(taskId);
+    setConvId(newDraftId);
+    setFocusRequest(n => n + 1);
+    return newDraftId;
+  }
+
+  const discardNewRow = (row: ConversationItem) => {
+    if (hasDraft(taskId, row.id) && !confirm(`Discard ${row.name}, the message you started for a new conversation?`))
+      return;
+    clearDraft({ taskId, convId: row.id });
+    if (convId === row.id)
+      setConvId("");
+  };
+
+  const removeConversation = (c: ConversationItem) => run(async () => {
+    const consequence = c.type === "terminal" ? "Its shell is stopped and its log is deleted." : "Its log is deleted. Claude's own transcript of it is kept.";
+    if (confirm(`Remove '${c.name}' from this workspace?\n\n${consequence}`)) {
+      await api.removeConversation({ taskId, convId: c.id });
+      setConvId("");
+    }
+  });
+
+  const archiveConversation = (c: ConversationItem) => run(async () => {
+    await api.archiveConversation({ taskId, convId: c.id });
+    if (!showArchived && c.id === convId)
+      setConvId("");
+  });
+
+  const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ taskId, convId: c.id }));
+
+  const startedAt = useMemo(() => new Date().toISOString(), []);
+  const listRows = taskDetails
+    ? [...newDraftRows.map(row => makeNewRow({ id: taskId, title: taskDetails.title }, row, startedAt)), ...shownConversations]
+    : shownConversations;
+
+  const list = (
+    <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={selectConversation} showWorkspace={false} compact={narrow}
+      hint={taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : ""}
+      archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={show => setShowArchived(show ? "1" : "")}
+      onOpenNewRow={c => {
+        setConvId(c.id);
+        setFocusRequest(n => n + 1);
+      }}
+      onDiscardNewRow={discardNewRow} onSettings={() => setDialog("conversationSettings")}
+      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)} run={run} />
+  );
+  const todos = <TodoPane key="todos" taskId={taskId} refresh={refresh} run={run} />;
+  const pane = (
+    <ConversationPane key="conversation" taskId={taskId} hasWorkspace={Boolean(taskDetails)} conversation={conversation} draftId={draftId}
+      focusRequest={focusRequest} onNewConversation={newConversation}
+      onStarted={setConvId}
+      onForked={newConvId => {
+        setConvId(newConvId);
+        setFocusRequest(n => n + 1);
+      }}
+      onUnarchive={c => void unarchiveConversation(c)} run={run} />
+  );
+
+  return (
+    <div className="app">
+      <header className="toolbar">
+        <strong className="toolbar__title" title={taskDetails?.workFolderPath}>{taskDetails?.title ?? "Hooivork"}</strong>
+        <button disabled={!taskDetails} onClick={() => newConversation()}>New conversation</button>
+        <span className="toolbar__spacer" />
+        {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
+        <button onClick={chooseWorkspace} title="Show another Hooivork workspace in this window">Workspace…</button>
+      </header>
+      {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
+
+      {narrow
+        ? <Layout key="narrow" id="vscode-narrow" orientation="vertical" sizes={[30, 15, 55]}>{[list, todos, pane]}</Layout>
+        : <Layout key="wide" id="vscode-wide" orientation="horizontal" sizes={[35, 65]}>{[
+          <Layout key="conversations" id="vscode-wide-conversations" orientation="vertical" sizes={[60, 40]}>{[list, todos]}</Layout>,
+          pane
+        ]}</Layout>}
+
+      {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
+    </div>
+  );
+}
+
+/** Narrower than this, the panes are stacked: a webview in a side bar */
+const narrowWidth = 700;
+
+/** Whether the webview is narrow, updated when it is resized */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.innerWidth < narrowWidth);
+  useEffect(() => {
+    const update = () => setNarrow(window.innerWidth < narrowWidth);
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return narrow;
+}

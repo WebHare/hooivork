@@ -34,8 +34,9 @@ export type ServerMessage =
   | TermDataMessage
   | { type: "term.error"; attachId: number; message: string }
   | NotifyMessage
-  /** A draft was written by Claude (its draft_new_conversation tool, convId "": the task's draft for a new
-      conversation). A browser shows it, unless it has changes of its own to that draft that it hasn't saved yet */
+  /** A draft was written by something else than a browser: Claude's draft_new_conversation tool (convId: the id of
+      the new draft, "new-<hex>") or a fork. A browser shows it, unless it has changes of its own to that draft that it
+      hasn't saved yet */
   | { type: "draft"; taskId: string; convId: string; draft: SavedDraft };
 
 /** A draft as the backend stores it: the text, and the selection in it */
@@ -44,12 +45,25 @@ export interface SavedDraft {
   selectionStart: number;
   selectionEnd: number;
   selectionDirection: "forward" | "backward" | "none";
+  /** A draft for a new conversation: its number, shown as "Draft #<number>", and when it was made */
+  number?: number;
+  created?: string;
+  /** The files attached to a draft for a new conversation (by Claude's draft_new_conversation). Only the backend
+      changes these */
+  files?: DraftFile[];
+}
+
+/** A file attached to a draft for a new conversation: its name in the draft's folder, and its size in bytes */
+export interface DraftFile {
+  name: string;
+  size: number;
 }
 
 /** Why a conversation or terminal wants the user's attention. input: a question or permission request (or a program
     in a terminal rang the bell). question: a turn ended with a question. done: a turn or command ended. error: it
-    failed. ended: a terminal's shell exited by itself */
-export type AttentionKind = "input" | "question" | "done" | "error" | "ended";
+    failed (or a blocker stopped). ended: a terminal's shell exited by itself. unblocked: a check found a blocker of
+    the conversation resolved */
+export type AttentionKind = "input" | "question" | "done" | "error" | "ended" | "unblocked";
 
 /** Something happened that the user may want to know about. Sent to every browser; a browser shows it as a desktop
     notification if the user turned those on and isn't looking at Hooivork (see doc/notifications.md) */
@@ -74,8 +88,8 @@ export interface ChatLiveMessage {
   activity: string;
   error: string;
   /** Messages sent while the turn runs that Claude hasn't taken in yet, as typed, with the number of images sent
-      along with each */
-  queued: Array<{ text: string; images: number }>;
+      along with each. `id` cancels one (the API's cancelQueuedMessage) */
+  queued: Array<{ id: string; text: string; images: number }>;
   /** What Claude is waiting for: answer them with the API's answerRequest */
   requests: PendingRequest[];
   /** Fetch the chat items again (API getChat) when this differs from the version they were fetched with */

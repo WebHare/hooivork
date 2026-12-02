@@ -1,7 +1,8 @@
 /* The Hooivork UI: the workspaces (tasks in the code), the conversations of the selected workspace and the selected
    conversation (a chat or a terminal). The lists are fetched through the API, and fetched again when the backend says
    something changed. The parts that a view of a single workspace shares with it are in conversations.ts,
-   ConversationList, ConversationPane and TodoPane */
+   ConversationList, ConversationPane and TodoPane. The URL's hash follows the selection, and the selection the hash
+   (see "Links to conversations" in doc/ui.md) */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type TaskRow } from "./api.ts";
@@ -16,22 +17,60 @@ import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
-import { clearDraft, hasDraft, moveDraft } from "./drafts.ts";
-import { conversationDragType, formatDate, makeNewRow, newRowId, newRowTaskId, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
+import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
+import { conversationDragType, formatDate, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
-import { useStoredState } from "./storedstate.ts";
+import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
+import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
 
+/** The conversation last selected in each workspace (task id → conversation id), remembered in the browser so
+    switching back to a workspace selects it again */
+function readSelectedConversations(): Record<string, string> {
+  const stored = readStoredJSON("selectedConversations");
+  return stored && typeof stored === "object" ? stored as Record<string, string> : {};
+}
+
+function rememberSelectedConversation(taskId: string, convId: string) {
+  const selected = readSelectedConversations();
+  if (convId)
+    selected[taskId] = convId;
+  else
+    delete selected[taskId];
+  storeJSON("selectedConversations", selected);
+}
+
+/** The conversation to select when switching to a workspace: the one selected there before. A draft for a new
+    conversation only if it still has a text, otherwise it went away when you left it */
+function rememberedConversation(taskId: string): string {
+  const id = readSelectedConversations()[taskId] ?? "";
+  return isNewDraftId(id) && !hasDraft(taskId, id) ? "" : id;
+}
+
+/** The hash for a selection. A draft for a new conversation has the id of the conversation it becomes (see
+    shared/links.ts), so sending it leaves the hash as it is */
+function selectionHash(taskId: string, convId: string) {
+  return taskId ? conversationHash({ taskId, convId: isNewDraftId(convId) ? conversationIdOfDraft(convId) : convId }) : "";
+}
+
+/** Put a hash in the address bar without a new history entry (and without a hashchange event) */
+function replaceHash(hash: string) {
+  history.replaceState(history.state, "", location.pathname + location.search + hash);
+}
+
 export function App() {
+  /** The workspace and conversation in the URL the page was opened with: they're selected instead of the
+      remembered ones, once the backend confirms they exist (see followLink) */
+  const [startLink] = useState(() => parseConversationHash(location.hash));
   /** "1": the workspaces column is collapsed, a pulldown above the conversations selects the workspace instead */
   const [workspacesCollapsed, setWorkspacesCollapsed] = useStoredState("workspacesCollapsed", "");
   /** "all": with the workspaces column collapsed, list the conversations of all workspaces */
   const [conversationScope, setConversationScope] = useStoredState("conversationScope", "");
   const [tasks, setTasks] = useState<TaskRow[]>([]);
-  const [taskId, setTaskId] = useStoredState("task", "");
-  const [convId, setConvId] = useState("");
+  const [taskId, setTaskId] = useStoredState("task", "", startLink?.taskId);
+  const [convId, setConvId] = useState(() => startLink ? startLink.convId : taskId ? rememberedConversation(taskId) : "");
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const { connected, refresh } = useBackendChanges();
@@ -39,9 +78,8 @@ export function App() {
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversationSettings" | "moveConversation" | "settings">("");
   /** The items the enabled plugins add to a workspace's context menu */
   const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
-  /** The workspaces with a (New) row you added (New conversation, or typing with no conversation selected). A
-      workspace with a draft for a new conversation has one too */
-  const [newRows, setNewRows] = useState<string[]>([]);
+  /** The drafts for new conversations (of the workspaces whose drafts were fetched), see drafts.ts */
+  const newDraftRows = useNewDraftRows();
   /** Increased to put the focus in the message box */
   const [focusRequest, setFocusRequest] = useState(0);
 
@@ -52,13 +90,36 @@ export function App() {
   /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
      change (so a change doesn't fetch them twice) */
   const { conversations, taskDetails, reset: resetConversations } = useConversations({ taskId, allOf: showAll ? tasks : undefined, refreshKey: showAll ? null : refresh, run });
-  /** The conversations in the list: archived ones only when you asked for them */
-  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived), [conversations, showArchived]);
+  /** The conversations in the list: archived ones only when you asked for them, or when one is selected (opened
+      through a link) */
+  const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
-  const newRowSelected = convId === newRowId(taskId);
+  /** The selected draft for a new conversation, "" if none */
+  const draftId = isNewDraftId(convId) ? convId : "";
 
   useReportView(convId);
+
+  //Remember the selection per workspace. taskId and convId change together (React batches the updates)
+  useEffect(() => {
+    if (taskId)
+      rememberSelectedConversation(taskId, convId);
+  }, [taskId, convId]);
+
+  /* The hash follows the selection. Selecting another conversation, or another workspace, adds a history entry, so
+     Back goes back to the one before. Only filling in the hash is no new entry: when the page is opened without
+     one, when a conversation is selected in a workspace where none was, and when no workspace is selected
+     anymore */
+  useEffect(() => {
+    const hash = selectionHash(taskId, convId);
+    if (location.hash === hash)
+      return; //nothing changed, or the selection came from the hash
+    const current = parseConversationHash(location.hash);
+    if (!hash || !current || current.taskId === taskId && !current.convId)
+      replaceHash(hash);
+    else
+      history.pushState(null, "", location.pathname + location.search + hash);
+  }, [taskId, convId]);
 
   //The browser tab's title and favicon show how many conversations wait for you (see attentionbadge.ts)
   useEffect(() => {
@@ -77,17 +138,24 @@ export function App() {
     };
   }, [refresh, run]);
 
-  /** Leaving the selected (New) row: it goes away, unless it holds a draft */
+  //With all workspaces listed, show the drafts for new conversations of each of them
+  useEffect(() => {
+    if (showAll)
+      for (const t of tasks)
+        loadDrafts(t.id);
+  }, [showAll, tasks]);
+
+  /** Leaving the selected draft for a new conversation: it goes away if it is empty */
   function leaveNewRow() {
-    if (newRowSelected)
-      setNewRows(rows => rows.filter(t => t !== taskId));
+    if (draftId)
+      forgetEmptyDraft(taskId, draftId);
   }
 
   function selectTask(id: string) {
     if (id !== taskId) {
       leaveNewRow();
       resetConversations();
-      setConvId("");
+      setConvId(id ? rememberedConversation(id) : "");
       setTaskId(id);
     }
   }
@@ -97,27 +165,92 @@ export function App() {
     if (id === convId)
       return;
     leaveNewRow();
-    const rowTaskId = newRowTaskId(id) ?? conversations.find(c => c.id === id)?.taskId;
+    const rowTaskId = newDraftRows.find(row => row.id === id)?.taskId ?? conversations.find(c => c.id === id)?.taskId;
     if (rowTaskId && rowTaskId !== taskId)
       setTaskId(rowTaskId);
     setConvId(id);
   }
 
-  /** Add a (New) row for the workspace (if it hasn't one yet), select it and put the focus in the message box */
+  /** Select what a link leads to: a workspace and, unless convId is "", one of its conversations */
+  function selectLink(target: ConversationLink) {
+    if (target.taskId !== taskId) {
+      leaveNewRow();
+      resetConversations();
+    } else if (target.convId !== convId)
+      leaveNewRow();
+    setTaskId(target.taskId); //also when it's the one the page was opened with, which isn't stored yet
+    setConvId(target.convId);
+  }
+
+  /** The current selection and selectLink, for what runs after an await or in an event listener */
+  const latest = useRef({ taskId, convId, selectLink });
+  latest.current = { taskId, convId, selectLink };
+  /** The hash of the link being followed, "" if none */
+  const following = useRef("");
+
+  /** Follow a link to a workspace or conversation (the URL the page was opened with, a changed hash, a link in the
+      chat): select what the backend finds for it. A conversation that moved is found in its new workspace. If it
+      leads nowhere (an unknown workspace), `fallback` is selected; if it leads elsewhere, the hash is corrected. The
+      error bar tells what wasn't found */
+  const followLink = (link: ConversationLink, fallback: ConversationLink) => run(async () => {
+    const hash = conversationHash(link);
+    following.current = hash;
+    try {
+      const found = await api.resolveConversationLink(link);
+      if (following.current !== hash)
+        return; //another link is followed since
+      const target = found.taskId ? found : fallback;
+      replaceHash(selectionHash(target.taskId, target.convId));
+      latest.current.selectLink(target);
+      if (found.problem)
+        throw new Error(found.problem);
+    } finally {
+      if (following.current === hash)
+        following.current = "";
+    }
+  });
+  const followLinkRef = useRef(followLink);
+  followLinkRef.current = followLink;
+
+  //The URL the page was opened with, and changes of the hash: the address bar, Back and Forward, a link in the chat
+  useEffect(() => {
+    if (startLink) {
+      const storedTaskId = readStored("task") ?? "";
+      void followLinkRef.current(startLink, { taskId: storedTaskId, convId: storedTaskId ? rememberedConversation(storedTaskId) : "" });
+    }
+    function onNavigate() {
+      const link = parseConversationHash(location.hash);
+      const { taskId: currentTaskId, convId: currentConvId } = latest.current;
+      if (!link || location.hash === selectionHash(currentTaskId, currentConvId) || location.hash === following.current)
+        return;
+      void followLinkRef.current(link, { taskId: currentTaskId, convId: currentConvId });
+    }
+    window.addEventListener("hashchange", onNavigate);
+    window.addEventListener("popstate", onNavigate);
+    return () => {
+      window.removeEventListener("hashchange", onNavigate);
+      window.removeEventListener("popstate", onNavigate);
+    };
+  }, [startLink]);
+
+  /** Add a draft for a new conversation to the workspace, select it and put the focus in the message box. Returns
+      its id */
   function newConversation(id: string) {
     if (id !== taskId)
       selectTask(id);
-    setNewRows(rows => rows.includes(id) ? rows : [...rows, id]);
-    setConvId(newRowId(id));
+    else
+      leaveNewRow();
+    const newDraftId = addNewDraft(id);
+    setConvId(newDraftId);
     setFocusRequest(n => n + 1);
+    return newDraftId;
   }
 
-  /** Remove a (New) row, and the message you started in it */
+  /** Remove a draft for a new conversation, and the message you started in it */
   const discardNewRow = (row: ConversationItem) => {
-    if (hasDraft(row.taskId, "") && !confirm("Discard the message you started for this new conversation?"))
+    if (hasDraft(row.taskId, row.id) && !confirm(`Discard ${row.name}, the message you started for a new conversation?`))
       return;
-    clearDraft({ taskId: row.taskId, convId: "" });
-    setNewRows(rows => rows.filter(t => t !== row.taskId));
+    clearDraft({ taskId: row.taskId, convId: row.id });
     if (convId === row.id)
       setConvId("");
   };
@@ -134,6 +267,7 @@ export function App() {
     if (task && confirm(`Delete workspace '${task.title}'?\n\nRunning Claude turns and shells are stopped, and the logs of its terminals and conversations are deleted. Claude's own transcripts are kept. Its folders themselves are not touched.`)) {
       await api.deleteTask({ taskId: task.id });
       selectTask("");
+      rememberSelectedConversation(task.id, "");
     }
   });
 
@@ -169,7 +303,10 @@ export function App() {
 
   const taskColumns = useMemo((): GridColumn<TaskRow>[] => [
     { key: "title", name: "Workspace", width: 260, render: t => t.title, sortValue: t => t.title, cellClass: t => t.unread ? "unread" : undefined },
-    { key: "status", name: "Status", width: 140, render: t => t.statusLabel, sortValue: t => t.statusLabel, cellClass: t => `status status--${t.status}` },
+    {
+      key: "status", name: "Status", width: 140, sortValue: t => t.statusLabel, cellClass: t => `status status--${t.status}`, title: t => t.statusDetail || undefined,
+      render: t => <>{t.statusLabel}{t.statusDetail && <span className="status__detail">: {t.statusDetail}</span>}</>
+    },
     {
       key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone, cellClass: t => t.todos && t.todosDone === t.todos ? "todos--done" : undefined,
       title: t => t.todos ? `${t.todosDone} of ${t.todos} todo items done` : undefined,
@@ -209,11 +346,13 @@ export function App() {
     </div>
   );
 
-  /** The (New) rows, at the top of the list: the selected workspace's, or with all workspaces listed every one's */
+  /** The drafts for new conversations, at the top of the list: the selected workspace's, or with all workspaces
+      listed every one's */
   const startedAt = useMemo(() => new Date().toISOString(), []);
-  const newRowItems = tasks
-    .filter(t => (showAll || t.id === taskId) && (newRows.includes(t.id) || hasDraft(t.id, "")))
-    .map(t => makeNewRow(t, startedAt));
+  const newRowItems = newDraftRows.flatMap(row => {
+    const t = tasks.find(t => t.id === row.taskId);
+    return t && (showAll || t.id === taskId) ? [makeNewRow(t, row, startedAt)] : [];
+  });
   const listRows = newRowItems.length ? [...newRowItems, ...shownConversations] : shownConversations;
 
   const workspaceSelect = collapsed && <div className="pane__bar pane__header">
@@ -247,11 +386,12 @@ export function App() {
   );
 
   const chatPanel = (
-    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} newRowSelected={newRowSelected} focusRequest={focusRequest}
+    <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
       onNewConversation={() => newConversation(taskId)}
-      onStarted={newConvId => {
-        setNewRows(rows => rows.filter(t => t !== taskId));
+      onStarted={setConvId}
+      onForked={newConvId => {
         setConvId(newConvId);
+        setFocusRequest(n => n + 1);
       }}
       onUnarchive={c => void unarchiveConversation(c)} run={run} />
   );

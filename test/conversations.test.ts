@@ -194,6 +194,25 @@ test("The session id and folder Claude reports are stored", async () => {
   assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
 });
 
+test("The folder stays where the session started when Claude moves elsewhere", async () => {
+  //Claude Code keeps the transcript under the folder the session started in. After Claude cd's into a subfolder,
+  //the next turn's init reports that subfolder: following it would lose the transcript
+  const sub = mkdtempSync(path.join(home, "sub-"));
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-cd", turn.prompt === "Go" ? home : sub);
+    yield resultMessage();
+  });
+  await until(runner, convId, ended, "the end of the first turn");
+  await api.sendMessage({ taskId, convId, text: "Again" });
+  await until(runner, convId, ended, "the end of the second turn");
+  await eventually(async () => assert.equal(claude.turns.length, 2));
+  assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
+
+  await api.sendMessage({ taskId, convId, text: "Once more" });
+  await until(runner, convId, ended, "the end of the third turn");
+  assert.equal(claude.turns.at(-1)!.options.cwd, home, "the next turn resumes in the session's folder");
+});
+
 test("show_image is allowed without asking", async () => {
   let answer: PermissionResult | undefined;
   const { runner, convId } = await setup(async function* (turn) {
@@ -457,9 +476,12 @@ test("A message sent while a background task runs goes to the same Claude Code",
 });
 
 test("A message sent while Claude works is taken into the running turn", async () => {
+  let checked = () => { };
+  const statusChecked = new Promise<void>(resolve => checked = resolve);
   const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-steer1", home);
     await turn.messageArrived(); //Claude runs a tool meanwhile
+    await statusChecked; //(the test looks at the status while the turn runs)
     yield* turn.takeQueued(); //and gets its result
     yield assistantText("Done, with the follow-up");
     yield resultMessage(false, "Done, with the follow-up");
@@ -468,6 +490,7 @@ test("A message sent while Claude works is taken into the running turn", async (
   await api.sendMessage({ taskId, convId, text: "Also do this" });
   assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Also do this"]);
   assert.equal((await status()).status, "working");
+  checked();
 
   const live = await until(runner, convId, ended, "the end of the turn");
   assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"], "one turn");
@@ -514,6 +537,79 @@ test("Stopping drops the messages Claude didn't take in yet", async () => {
   assert.equal(live.error, "");
   await new Promise(resolve => setTimeout(resolve, 50)); //Claude Code was stopped, so it never gets to the message
   assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"]);
+});
+
+test("A message Claude hasn't read yet can be cancelled, and comes back with its images", async () => {
+  let release = () => {};
+  const go = new Promise<void>(resolve => release = resolve);
+  const image = { mimeType: "image/png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]).toString("base64") };
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-cancel1", home);
+    if (turn.prompt === "Go") {
+      await go; //Claude runs a tool meanwhile
+      yield* turn.takeQueued();
+    }
+    yield resultMessage(false, `Answer to ${turn.prompt}`);
+  });
+  await until(runner, convId, l => l.running, "the turn");
+  await api.sendMessage({ taskId, convId, text: "Oops", images: [image] });
+  await api.sendMessage({ taskId, convId, text: "Keep this" });
+  const [oops] = runner.getLive(convId).queued;
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), { text: "Oops", images: [image] });
+  assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Keep this"]);
+  await assert.rejects(api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), /already read/);
+
+  release();
+  await until(runner, convId, ended, "the end of the turn");
+  assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"]);
+  assert.deepEqual(claude.turns[0].takenIn, ["Keep this"], "only the message that wasn't cancelled");
+});
+
+test("A message Claude has read can't be cancelled", async () => {
+  let release = () => {};
+  const go = new Promise<void>(resolve => release = resolve);
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-cancel2", home);
+    await turn.messageArrived();
+    yield* turn.takeQueued();
+    await go;
+    yield resultMessage(false, "Done");
+  });
+  await until(runner, convId, l => l.running, "the turn");
+  await api.sendMessage({ taskId, convId, text: "Read me" });
+  const [message] = runner.getLive(convId).queued;
+  await until(runner, convId, l => !l.queued.length, "Claude reading it");
+  await assert.rejects(api.cancelQueuedMessage({ taskId, convId, messageId: message.id }), /already read/);
+  release();
+  await until(runner, convId, ended, "the end of the turn");
+});
+
+test("Cancelling the only message a result left unanswered ends the turn", async () => {
+  let release = () => {};
+  const go = new Promise<void>(resolve => release = resolve);
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-cancel3", home);
+    if (turn.prompt === "Go") {
+      await turn.messageArrived(); //only writes text: the message waits for the next turn
+      yield resultMessage(false, "Answer to Go");
+      await go; //the result is in, but Claude Code hasn't started the next message yet
+    } else {
+      yield resultMessage(false, `Answer to ${turn.prompt}`);
+    }
+  });
+  await until(runner, convId, l => l.running, "the turn");
+  await api.sendMessage({ taskId, convId, text: "Never mind" });
+  const [message] = runner.getLive(convId).queued;
+  await eventually(async () => assert.equal(claude.turns.length, 1)); //the result came in, leaving the message
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(runner.getLive(convId).running, true, "waits for the message");
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: message.id }), { text: "Never mind", images: [] });
+  const live = await until(runner, convId, ended, "the end of the turn");
+  assert.deepEqual(live.queued, []);
+  assert.equal(live.error, "");
+  release();
+  await eventually(async () => assert.equal(claude.inputsEnded[0], true));
+  assert.deepEqual(claude.turns.map(t => t.prompt), ["Go"], "the cancelled message never ran");
 });
 
 test("Claude Code is closed when the last background task ended and it doesn't continue", async () => {

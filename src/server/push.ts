@@ -6,6 +6,7 @@ import type { WebSocket } from "ws";
 import type { ClientMessage, NotifyMessage, SavedDraft, ServerMessage } from "../shared/protocol.ts";
 import type { Attention } from "./attention.ts";
 import { renderMarkdown } from "./chatmodel.ts";
+import { getConversationFolders } from "./filelinks.ts";
 import type { Services } from "./api.ts";
 import { pluginEvents } from "./plugins.ts";
 import { settingsEvents, type Settings } from "./settings.ts";
@@ -30,6 +31,8 @@ class Client {
   private socket: WebSocket;
   private services: Services;
   private watching: string | null = null;
+  /** The work folders of the watched conversation, to resolve links to files in the streaming text */
+  private watchFolders: readonly string[] = [];
   /** The conversation the user has selected (chat or terminal), and whether the browser tab is visible */
   private viewing: string | null = null;
   private visible = false;
@@ -64,8 +67,11 @@ class Client {
   private handle(msg: ClientMessage) {
     switch (msg.type) {
       case "chat.watch":
-        this.watching = msg.convId;
+        this.watching = typeof msg.convId === "string" ? msg.convId : null;
+        this.watchFolders = [];
         this.sendLive();
+        if (this.watching)
+          void this.findWatchFolders(this.watching);
         break;
       case "view":
         this.viewing = typeof msg.convId === "string" ? msg.convId : null;
@@ -153,6 +159,22 @@ class Client {
     }, liveInterval);
   }
 
+  private async findWatchFolders(convId: string) {
+    try {
+      const state = await readState();
+      const task = state.tasks.find(t => t.conversations.some(c => c.id === convId));
+      const conv = task?.conversations.find(c => c.id === convId);
+      const folders = task && conv ? await getConversationFolders(task, conv) : [];
+      if (this.watching === convId) {
+        this.watchFolders = folders;
+        if (this.services.conversations.getLive(convId).partial)
+          this.sendLive();
+      }
+    } catch (e) {
+      console.error("Can't find the folders of a conversation", e);
+    }
+  }
+
   private sendLive() {
     if (!this.watching)
       return;
@@ -161,10 +183,10 @@ class Client {
       type: "chat.live",
       convId: live.convId,
       running: live.running,
-      partialHtml: live.partial ? renderMarkdown(live.partial) : "",
+      partialHtml: live.partial ? renderMarkdown(live.partial, this.watchFolders) : "",
       activity: live.activity,
       error: live.error,
-      queued: live.queued.map(message => ({ text: message.text, images: message.images })),
+      queued: live.queued.map(message => ({ id: message.id, text: message.text, images: message.images })),
       requests: live.requests,
       transcriptVersion: live.transcriptVersion,
       suggestion: live.running ? "" : live.suggestion
@@ -186,10 +208,11 @@ export class PushServer extends EventEmitter implements Viewers {
       for (const client of this.clients)
         client.liveChanged(convId);
     });
-    for (const runner of [services.conversations, services.terminals] as EventEmitter[])
+    for (const runner of [services.conversations, services.terminals, services.blockers].filter(Boolean) as EventEmitter[])
       runner.on("attention", (taskId: string, convId: string, attention: Attention) => void this.notify(taskId, convId, attention));
     services.conversations.on("status", () => this.changed());
     services.terminals.on("status", () => this.changed());
+    services.blockers?.on("status", () => this.changed()); //a check started or ended
     stateEvents.on("changed", () => this.changed());
     draftEvents.on("changed", () => this.changed());
     draftEvents.on("set", (taskId: string, convId: string, draft: SavedDraft) => {

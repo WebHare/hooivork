@@ -1,7 +1,9 @@
 /* Converts a Claude session transcript into chat items for the chat pane */
 
-import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import MarkdownIt from "markdown-it";
+import type { ToolCallInfo } from "../shared/toolgroups.ts";
+import { addFileLinkRules, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
 
@@ -11,15 +13,32 @@ export interface ChatItem {
   role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
+  /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
+      findForkPoint) */
+  messageId?: string;
+  /** For a tool call (role "tool"): which tool, and whether it failed. Used to group tool calls (shared/toolgroups.ts) */
+  tool?: ToolCallInfo;
 }
 
 /** Claude's built-in tool for asking the user questions (see toolrequests.ts) */
 export const askUserQuestionToolName = "AskUserQuestion";
 
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: false });
+addFileLinkRules(markdown);
+//Web links open in a new tab, not in place of Hooivork. Links to conversations are handled by the UI (client/links.ts)
+const renderLinkOpen = markdown.renderer.rules.link_open!;
+markdown.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  if (/^https?:/i.test(String(tokens[idx].attrGet("href") ?? ""))) {
+    tokens[idx].attrSet("target", "_blank");
+    tokens[idx].attrSet("rel", "noopener noreferrer");
+  }
+  return renderLinkOpen(tokens, idx, options, env, self);
+};
 
-export function renderMarkdown(text: string) {
-  return markdown.render(text);
+/** `folders`: the conversation's work folders, to resolve links to files in them (see filelinks.ts). Without them a
+    link without a scheme isn't a link */
+export function renderMarkdown(text: string, folders: readonly string[] = []) {
+  return markdown.render(text, { folders } satisfies FileLinkEnv);
 }
 
 export function escapeHTML(text: string) {
@@ -33,6 +52,7 @@ export function renderUserText(text: string) {
 type ContentBlock = {
   type: string;
   text?: string;
+  is_error?: boolean;
   id?: string;
   name?: string;
   input?: Record<string, unknown>;
@@ -77,6 +97,34 @@ function describeToolUse(name: string, input: Record<string, unknown> = {}) {
   return `<span class="tool__name">${escapeHTML(name)}</span>${short ? ` <code>${escapeHTML(short)}</code>` : ""}`;
 }
 
+/** The tools whose `file_path` is the file they change, named in the summary of a group of tool calls */
+const editTools = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
+
+/** How much of a tool's result is shown when you expand its call */
+export const maxResultLines = 20;
+export const maxResultChars = 3000;
+
+/** The start of a tool's result, escaped, with a note on what was left out */
+export function renderToolResult(text: string) {
+  const lines = text.replace(/\s+$/, "").split("\n");
+  let shown = lines.slice(0, maxResultLines).join("\n");
+  if (shown.length > maxResultChars)
+    shown = shown.slice(0, maxResultChars) + "…";
+  const hiddenLines = lines.length - Math.min(lines.length, maxResultLines);
+  return `<pre class="tool__result">${escapeHTML(shown)}</pre>`
+    + (hiddenLines ? `<div class="tool__more">${hiddenLines === 1 ? "1 more line" : `${hiddenLines} more lines`}</div>` : "");
+}
+
+/** A tool call: its line, and once its result is known, that result below it in a <details> you can expand */
+function renderToolCall(line: string, result?: { text: string; failed: boolean }) {
+  if (!result)
+    return line;
+  const failed = result.failed ? ` <span class="tool__failed">failed</span>` : "";
+  if (!result.text.trim())
+    return line + failed;
+  return `<details class="tool__call"><summary>${line}${failed}</summary>${renderToolResult(result.text)}</details>`;
+}
+
 /** Claude's questions (AskUserQuestion), as they were asked */
 export function renderQuestions(input: Record<string, unknown> = {}) {
   const questions = Array.isArray(input.questions) ? input.questions as Array<Record<string, unknown>> : [];
@@ -107,8 +155,9 @@ export function renderNotice(text: string) {
   return renderUserText(short);
 }
 
-/** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form */
-export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set): Promise<ChatItem[]> {
+/** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form.
+    `folders`: the conversation's work folders, for links to files in them (see renderMarkdown) */
+export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd]): Promise<ChatItem[]> {
   if (!sessionId)
     return [];
 
@@ -118,30 +167,44 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
   } catch {
     return []; //transcript not written yet
   }
+  return messagesToChatItems(messages, pending, folders);
+}
 
+/** A message of a transcript, or one the SDK's query() sent: what the chat uses of them */
+export interface TranscriptMessage {
+  type: string;
+  uuid?: string;
+  parent_tool_use_id?: string | null;
+  message?: unknown;
+}
+
+/** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
+export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = []): ChatItem[] {
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
-  for (const msg of messages) {
+  const toolItems = new Map<string, { item: ChatItem; line: string }>(); //other tool calls by id, to add their results to
+  messages.forEach((msg, msgIdx) => {
     if (msg.parent_tool_use_id) //skip subagent internals
-      continue;
+      return;
+    const uuid = msg.uuid ?? `m${msgIdx}`;
     const message = msg.message as { content?: string | ContentBlock[] } | undefined;
     const content = typeof message?.content === "string" ? [{ type: "text", text: message.content }] : message?.content ?? [];
 
     //The images the user sent along with a message, together in one item before its text
     const userImages = msg.type === "user" && !isNotFromUser(msg) ? content.filter(isShowableImage) : [];
     if (userImages.length)
-      items.push({ key: `${msg.uuid}-images`, role: "userimage", html: `<figure class="chat-image">${userImages.map(renderImage).join("")}</figure>` });
+      items.push({ key: `${uuid}-images`, role: "userimage", html: `<figure class="chat-image">${userImages.map(renderImage).join("")}</figure>` });
 
     content.forEach((block, idx) => {
-      const key = `${msg.uuid}-${idx}`;
+      const key = `${uuid}-${idx}`;
       if (block.type === "text" && block.text?.trim()) {
         if (msg.type === "user" && isNotFromUser(msg))
           items.push({ key, role: "notice", html: renderNotice(block.text) });
         else if (msg.type === "user")
-          items.push({ key, role: "user", html: renderUserText(block.text) });
+          items.push({ key, role: "user", html: renderUserText(block.text), messageId: uuid });
         else if (msg.type === "assistant")
-          items.push({ key, role: "assistant", html: renderMarkdown(block.text) });
+          items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
         if (pending.has(block.id ?? ""))
           return;
@@ -150,7 +213,13 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         if (block.id)
           questionItems.set(block.id, item);
       } else if (block.type === "tool_use" && msg.type === "assistant") {
-        items.push({ key, role: "tool", html: describeToolUse(block.name ?? "tool", block.input) });
+        const name = block.name ?? "tool";
+        const line = describeToolUse(name, block.input);
+        const file = editTools.has(name) && typeof block.input?.file_path === "string" ? block.input.file_path : undefined;
+        const item: ChatItem = { key, role: "tool", html: line, tool: { name, ...file ? { file } : {} } };
+        items.push(item);
+        if (block.id)
+          toolItems.set(block.id, { item, line });
         if (block.name === showImageToolName && block.id)
           imageToolUses.add(block.id);
       } else if (block.type === "tool_result" && msg.type === "user" && questionItems.has(block.tool_use_id ?? "")) {
@@ -158,13 +227,47 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
         const text = getResultText(block.content).trim();
         if (text)
           questionItems.get(block.tool_use_id!)!.html += `<p class="chat-question__answer">${renderUserText(text)}</p>`;
-      } else if (block.type === "tool_result" && msg.type === "user" && imageToolUses.has(block.tool_use_id ?? "")) {
-        const html = renderImageResult(block.content);
-        if (html)
-          items.push({ key, role: "image", html });
+      } else if (block.type === "tool_result" && msg.type === "user") {
+        const call = toolItems.get(block.tool_use_id ?? "");
+        const isImage = imageToolUses.has(block.tool_use_id ?? "");
+        if (call) {
+          const failed = block.is_error === true;
+          if (failed)
+            call.item.tool!.failed = true;
+          //show_image's result is shown as an image item. Its text is only the caption, shown there too
+          call.item.html = renderToolCall(call.line, { text: isImage && !failed ? "" : getResultText(block.content), failed });
+        }
+        if (isImage) {
+          const html = renderImageResult(block.content);
+          if (html)
+            items.push({ key, role: "image", html });
+        }
       }
-      //other tool results, thinking and other image blocks aren't shown
+      //thinking and other image blocks aren't shown
     });
-  }
+  });
   return items;
+}
+
+/** The text the user typed in a message, "" if none */
+function getUserText(msg: SessionMessage) {
+  const content = (msg.message as { content?: string | ContentBlock[] } | undefined)?.content;
+  if (typeof content === "string")
+    return content.trim();
+  return (content ?? []).filter(block => block.type === "text" && block.text?.trim()).map(block => block.text!.trim()).join("\n\n");
+}
+
+/** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`,
+    and the id of the transcript entry just before it (`previousId`, null if it is the first message: the fork then
+    starts without history). Throws if it isn't a message you typed in the session's current history */
+export async function findForkPoint(sessionId: string, cwd: string, messageId: string): Promise<{ text: string; previousId: string | null }> {
+  const messages = (await getSessionMessages(sessionId, { dir: cwd })).filter(msg => !msg.parent_tool_use_id);
+  const idx = messages.findIndex(msg => msg.uuid === messageId);
+  const msg = messages[idx];
+  if (!msg || msg.type !== "user" || isNotFromUser(msg))
+    throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
+  const text = getUserText(msg);
+  if (!text)
+    throw new Error("This message has no text to send again");
+  return { text, previousId: idx > 0 ? messages[idx - 1].uuid : null };
 }

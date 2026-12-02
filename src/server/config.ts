@@ -8,8 +8,10 @@
      token                            the access token, see auth.ts
      workspaces/<task id>/            the big things of one task
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
+       conversations/<conversation id>.files/ the files handed over with it (from its draft), see drafts.ts
        terminals/<conversation id>/   the log of one terminal, see terminals.ts
-       drafts.json                    the unsent texts in the message box, see drafts.ts */
+       drafts.json                    the unsent texts in the message box, see drafts.ts
+       drafts/<draft id>/             the files attached to a draft for a new conversation, see drafts.ts */
 
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename } from "node:fs/promises";
@@ -27,6 +29,19 @@ export interface Config {
 }
 
 export const defaultPort = 7775;
+
+let baseUrl = `http://127.0.0.1:${defaultPort}/`;
+
+/** The URL the backend is reached at, as printed at startup without the token, eg. "http://127.0.0.1:7775/". Links
+    to conversations for Claude are made with it (see shared/links.ts) */
+export function getBaseUrl() {
+  return baseUrl;
+}
+
+/** Set by main.ts once the host and port are known */
+export function setBaseUrl(host: string, port: number) {
+  baseUrl = `http://${host.includes(":") ? `[${host}]` : host}:${port}/`;
+}
 
 export const homeDir = path.resolve(process.env.HOOIVORK_HOME || path.join(os.homedir(), ".hooivork"));
 
@@ -52,6 +67,13 @@ export function isValidConversationId(id: unknown): id is string {
   return typeof id === "string" && conversationIdPattern.test(id);
 }
 
+/** The id of a draft for a new conversation: "new-" and 12 hex digits. Never a conversation id (those have no "-") */
+const newDraftIdPattern = /^new-[0-9a-f]{12}$/;
+
+export function isValidNewDraftId(id: unknown): id is string {
+  return typeof id === "string" && newDraftIdPattern.test(id);
+}
+
 /** The folder for the big things of a task */
 export function getTaskDir(taskId: string) {
   if (!isValidTaskId(taskId))
@@ -71,6 +93,40 @@ export function getConversationLogPath(taskId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
   return path.join(getTaskDir(taskId), "conversations", `${convId}.html`);
+}
+
+/** The files handed over with a conversation: those that came with the draft it was started from (see drafts.ts) */
+export function getConversationFilesDir(taskId: string, convId: string) {
+  if (!isValidConversationId(convId))
+    throw new Error(`Invalid conversation id '${convId}'`);
+  return path.join(getTaskDir(taskId), "conversations", `${convId}.files`);
+}
+
+/** The history of the checks of a conversation's blockers, a folder per blocker (see blockers.ts) */
+export function getBlockersDir(taskId: string, convId: string) {
+  if (!isValidConversationId(convId))
+    throw new Error(`Invalid conversation id '${convId}'`);
+  return path.join(getTaskDir(taskId), "conversations", `${convId}.blockers`);
+}
+
+const blockerIdPattern = /^[0-9a-f]{12}$/;
+
+export function isValidBlockerId(id: unknown): id is string {
+  return typeof id === "string" && blockerIdPattern.test(id);
+}
+
+/** The history of the checks of one blocker: a file per check */
+export function getBlockerDir(taskId: string, convId: string, blockerId: string) {
+  if (!isValidBlockerId(blockerId))
+    throw new Error(`Invalid blocker id '${blockerId}'`);
+  return path.join(getBlockersDir(taskId, convId), blockerId);
+}
+
+/** The files attached to a draft for a new conversation, see drafts.ts */
+export function getDraftFilesDir(taskId: string, draftId: string) {
+  if (!isValidNewDraftId(draftId))
+    throw new Error(`Invalid draft id '${draftId}'`);
+  return path.join(getTaskDir(taskId), "drafts", draftId);
 }
 
 /** The drafts of a task's messages, see drafts.ts */

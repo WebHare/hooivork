@@ -32,6 +32,8 @@ thing, so it doesn't notify you then.
 | A turn ended, and Claude waits for you (Has a question, see [conversations.md](conversations.md)) | Has a question: *what Claude wants* |
 | A turn ended otherwise | Done: *the start of Claude's final message* |
 | A turn failed | Error: *the error* |
+| A check found a blocker resolved, or its time came (see "Blockers" in [conversations.md](conversations.md)) | Unblocked: *the summary* (*what the check found*) |
+| A blocker stopped after the maximum number of checks | Blocker stopped after *n* checks: *the summary* |
 | A program in a terminal rang the bell or sent a notification while a command runs | Needs your input: *the command* |
 | A command in a terminal ended | Finished: *the command*, or Failed (exit *code*): *the command* |
 | A terminal's shell exited by itself | The shell exited |

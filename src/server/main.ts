@@ -20,8 +20,9 @@ import { WebSocketServer } from "ws";
 import { createAPI, type Services } from "./api.ts";
 import { Auth, loadToken } from "./auth.ts";
 import { writeChatLog } from "./chatlog.ts";
-import { ensureHomeDir, homeDir, loadConfig } from "./config.ts";
+import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl } from "./config.ts";
 import { ConversationRunner } from "./conversations.ts";
+import { BlockerRunner } from "./blockers.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
 import { UsageMonitor } from "./usage.ts";
@@ -71,10 +72,11 @@ async function main() {
   await ensureHomeDir();
   const config = await loadConfig();
   const port = Number(args.port) || Number(process.env.HOOIVORK_PORT) || config.port;
+  setBaseUrl(config.host, port);
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, blockers: new BlockerRunner };
   await services.terminals.recoverSessions();
   //Keep the readable log in the task's folder up to date
   services.conversations.on("turnEnded", (taskId: string, convId: string) => {
@@ -85,7 +87,9 @@ async function main() {
   services.usage!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
-  trackUnread([services.conversations, services.terminals], push);
+  trackUnread([services.conversations, services.terminals, services.blockers!], push);
+  //Checks that were due while the backend didn't run, run now
+  services.blockers!.start();
   //The time of the last message, shown in the conversation list
   for (const runner of [services.conversations, services.terminals])
     runner.on("turnEnded", (_taskId: string, convId: string) => {
@@ -164,6 +168,7 @@ async function main() {
     console.log("\nStopping Hooivork");
     services.terminals.close(); //writes the end markers to the terminal logs
     services.conversations.close();
+    services.blockers?.close();
     services.usage?.stop();
     vite?.stop();
     process.exit(0);
@@ -178,7 +183,7 @@ async function main() {
     process.exit(1);
   });
   server.listen(port, config.host, () => {
-    const url = `http://${config.host.includes(":") ? `[${config.host}]` : config.host}:${port}/`;
+    const url = getBaseUrl();
     const plugins = getLoadedPlugins().map(p => p.name).join(", ") || "none";
     console.log(`Hooivork is running${args.dev ? " (development: the UI is served by Vite)" : ""}`);
     console.log(`  Open:    ${url}?token=${encodeURIComponent(auth.getToken())}`);

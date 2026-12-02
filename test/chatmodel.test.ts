@@ -11,7 +11,7 @@ const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-chatmodel-"));
 after(() => rmSync(configDir, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded, as it may remember the folder
 
-const { getChatItems, renderNotice } = await import("../src/server/chatmodel.ts");
+const { getChatItems, renderMarkdown, renderNotice } = await import("../src/server/chatmodel.ts");
 
 const cwd = "/work/project";
 
@@ -81,4 +81,49 @@ test("Images the user sent along with a message are shown before its text", asyn
   assert.equal(items[0].html, `<figure class="chat-image"><img src="data:image/png;base64,iVBORw0KGgo=" alt=""></figure>`, "only the valid image");
   assert.equal(items[1].html, "What is this?");
   assert.equal(items[3].html, `<figure class="chat-image"><img src="data:image/gif;base64,R0lGODlh" alt=""></figure>`);
+});
+
+test("Tool calls get their result (shortened) and whether they failed, and the file an edit changed", async () => {
+  const longOutput = Array.from({ length: 25 }, (_, idx) => `line ${idx + 1}`).join("\n");
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "go" }, origin: { kind: "human" } },
+    {
+      type: "assistant", message: {
+        role: "assistant", content: [
+          { type: "tool_use", id: "toolu_a", name: "Bash", input: { command: "seq 25" } },
+          { type: "tool_use", id: "toolu_b", name: "Edit", input: { file_path: "/work/project/src/App.tsx", old_string: "a", new_string: "b" } },
+          { type: "tool_use", id: "toolu_c", name: "Read", input: { file_path: "/nope" } }
+        ]
+      }
+    },
+    {
+      type: "user", message: {
+        role: "user", content: [
+          { type: "tool_result", tool_use_id: "toolu_a", content: longOutput },
+          { type: "tool_result", tool_use_id: "toolu_b", content: [{ type: "text", text: "Edited <App>" }] },
+          { type: "tool_result", tool_use_id: "toolu_c", content: "File does not exist.", is_error: true }
+        ]
+      }
+    }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.tool), [undefined, { name: "Bash" }, { name: "Edit", file: "/work/project/src/App.tsx" }, { name: "Read", failed: true }]);
+  assert.match(items[1].html, /^<details class="tool__call"><summary><span class="tool__name">Bash<\/span> <code>seq 25<\/code><\/summary><pre class="tool__result">line 1\n/);
+  assert.match(items[1].html, /line 20<\/pre><div class="tool__more">5 more lines<\/div><\/details>$/);
+  assert.match(items[2].html, /<pre class="tool__result">Edited &#60;App&#62;<\/pre>/);
+  assert.match(items[3].html, /<summary><span class="tool__name">Read<\/span> <code>\/nope<\/code> <span class="tool__failed">failed<\/span><\/summary>/);
+});
+
+test("A tool call without a result yet is a plain line", async () => {
+  const sessionId = writeTranscript([
+    { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_x", name: "Bash", input: { command: "sleep 100" } }] } }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(({ html, tool }) => ({ html, tool })), [{ html: `<span class="tool__name">Bash</span> <code>sleep 100</code>`, tool: { name: "Bash" } }]);
+});
+
+test("web links in the chat open in a new tab, other links don't", () => {
+  assert.equal(renderMarkdown("See [the docs](https://example.com/docs)."), '<p>See <a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">the docs</a>.</p>\n');
+  assert.match(renderMarkdown("See http://example.com"), /<a href="http:\/\/example\.com" target="_blank" rel="noopener noreferrer">/);
+  assert.doesNotMatch(renderMarkdown("[mail](mailto:me@example.com) [here](#!/workspace/x)"), /target=/);
 });

@@ -6,6 +6,11 @@ The window has three columns: the workspaces, the conversations of the selected 
 list below them, and the selected conversation (a chat log or a terminal). The borders between the parts can be
 dragged; their sizes are remembered in the browser.
 
+Each workspace keeps its own selected conversation: switching to another workspace and back selects the
+conversation (or terminal) that was selected there before, also after reloading the page (it is remembered in the
+browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
+one went away when you left it. If the remembered conversation no longer exists, none is selected.
+
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
@@ -16,8 +21,9 @@ conversation" in [conversations.md](conversations.md).
 The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
 something needs you while you work in another tab.
 
-- **What counts.** A conversation that has to be resumed, needs your input (a permission request) or has a question,
-  and an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
+- **What counts.** A conversation that has to be resumed, needs your input (a permission request), has a question
+  or is Unblocked (a blocker was resolved or stopped, see "Blockers" in [conversations.md](conversations.md)), and
+  an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
   don't count. The backend reports the number per workspace (`waiting` in `listTasks`), the browser adds them up.
 - **The title** starts with the number, eg. "(3) Hooivork", and is just "Hooivork" when nothing waits. The number
   goes first so it stays visible when the tab is narrow.
@@ -48,10 +54,13 @@ The images are listed below the text, each with a small thumbnail and its name: 
 
 ### Drafts
 
-What you type in the message box is a draft that belongs to the selected conversation, or to the workspace's
-**(New)** row: the message that will start a new conversation in it (see "Starting a conversation" in
-[conversations.md](conversations.md)). Each has its own. A workspace has at most one (New) row, so one draft for a
-new conversation; the backend stores it under the conversation id `""`.
+What you type in the message box is a draft that belongs to the selected conversation, or to one of the
+workspace's **drafts for new conversations** (the rows Draft #1, Draft #2, …): the message that will start a new
+conversation in it (see "Starting a conversation" in [conversations.md](conversations.md)). Each has its own. A
+workspace can have any number of drafts for new conversations; the backend stores each under an id of its own,
+`new-` and 12 hex digits, with its number and when it was made. Those 12 hex digits are the id of the
+conversation it becomes when it is sent, so a link to the draft leads to the conversation afterwards (see "Links to
+conversations" below).
 
 - **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
   the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
@@ -62,10 +71,19 @@ new conversation; the backend stores it under the conversation id `""`.
   reloading it, also when Vite reloads it during development (browsers send at most 64 KB at that moment; a larger
   draft was saved at the previous pause). When Vite hot-replaces the code, the page keeps its
   drafts. If the backend can't be reached, the browser tries again every few seconds.
+- **Cancelling** a message you sent while Claude works (the ✕ on its queued bubble, see "Sending a message while
+  Claude works" in [conversations.md](conversations.md)) puts it back in that conversation's draft: its text below
+  what is there already (separated by an empty line), its images added to the attached ones, the cursor at the end.
+  If Claude has already read it, an error says so and the draft stays as it is.
 - **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
 - **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
   only the text is back.
+- **Files attached by Claude** (to a draft for a new conversation it made with `draft_new_conversation`, see
+  [conversations.md](conversations.md)) are listed below the text like images, as 📎 and their name and size. They
+  are kept by the backend (see [storage.md](storage.md)), so they are back after a reload. Hovering one tells what
+  happens with it; its × removes it from the draft (and deletes its copy). Such a draft stays while its text is
+  empty, and Send is enabled with only files. Discarding the draft asks first, and deletes the files with it.
 - A conversation that **moves** to another workspace takes its draft along; removing it, or deleting the
   workspace, deletes its drafts.
 - Drafts are per workspace on the backend, not per browser: a browser fetches a workspace's drafts the first time
@@ -82,6 +100,114 @@ toolbar buttons and the folder above the list are those of the conversation's wo
 showing all of them. Showing the workspaces column again (») goes back to the conversations of the selected
 workspace. Whether the column is collapsed, and whether the pulldown is on All workspaces, are remembered in the
 browser.
+
+### File references in the chat
+
+Claude refers to files as Markdown links with a path relative to the conversation's working folder (Hooivork's
+tool instructions ask it to, see `toolInstructions` in `tools.ts`), eg.
+`[siterequest.ts:269](whtree/jssdk/router/src/siterequest.ts#L269)`. The chat makes those clickable.
+
+**Resolving** (`src/server/filelinks.ts`, a markdown-it rule used for the chat items, the streaming text and the
+chat log):
+
+- A link without a scheme is a file reference. Its line may be given as `#L269` or `#L269-L280` (GitHub's style) or
+  as `:269` after the path.
+- A relative path is tried against the conversation's work folders in turn: the folder it runs in, then the
+  workspace's folders. An absolute path (or `~/…`) must be in one of them. Symlinks are followed, and the file they
+  lead to must be in a work folder too.
+- Found: the link gets the absolute path and line (`data-file`, `data-line`, `data-end-line`), the full path as its
+  tooltip, and as its href the editor's URL (`vscode://file/<path>:<line>`, for where the UI doesn't handle the
+  click, eg. the chat log).
+- Not found, or outside the work folders: it isn't a link anymore (no href, so it can't navigate the page or the VS
+  Code webview), and its tooltip says why.
+- Inline code that is the path of a file in the work folders (`src/main.ts`, `src/main.ts:12`, `README.md` in the
+  folder's root) becomes a link as well. A bare file name in a subfolder (`siterequest.ts`) isn't found that way:
+  that would need a search.
+
+**Clicking** a file link in the browser opens the **inline viewer** inside the message (`chat/fileviewer.ts`):
+
+- It appears right below the line with the link, at the message's width, with an arrow pointing at the link. The
+  rest of the paragraph continues below it, so the line isn't broken: the text after the link is measured to find
+  where the browser wraps the line, and the viewer is inserted there as a block (splitting the inline elements it
+  is in, so it takes over none of their style). A link in a table cell gets the viewer below the table.
+- Its bar has the path (relative to its work folder, the file name in bold, then the line), **File** / **Changes**,
+  **Open in editor** and ✕. The mode last chosen is used for the next viewer.
+- **File** shows the file with line numbers, the referenced line (or range) highlighted and scrolled to a third of
+  the height. **Changes** shows its uncommitted changes, or if it has none the last commit that changed it, or for a
+  file git doesn't track the whole file as new; the footer says which. The code has a maximum height and scrolls by
+  itself.
+- Esc (with the focus in the chat or the viewer), ✕, or clicking the link again closes it. One viewer is open at a
+  time: clicking another link moves it there. Closing puts the message's HTML back exactly as it was.
+- When the message gets narrower or wider the line wraps elsewhere, so the viewer is placed again (it keeps its
+  scroll position). When the message's HTML is replaced (eg. a fetched transcript changed it), the viewer is put back
+  at the same reference (the n-th file link of the same chat item).
+- Not in the text that is still streaming in (it changes ten times a second): a click there opens the editor.
+- Cmd/Ctrl+click opens the file in the editor instead.
+
+**The context menu** of a file link: **View here** (or **Close the viewer**), **Open in editor**, **Copy path**
+(with `:line`), and **Copy GitHub link** / **Copy GitLab link** when the file's repository has a remote (`origin`,
+else the first one): a permalink to the file at the current commit, with the line(s). Hosts other than github.com
+are assumed to be GitLab.
+
+**Open in editor** in the browser opens the `vscode://file/…` URL, which the operating system hands to VS Code. In
+the VS Code extension the extension opens the file itself (see [vscode-extension.md](vscode-extension.md)).
+
+**Reading files** goes through the API calls `getFileView`, `getFileDiff` and `getFileWebLink` (`api.ts`), which
+only read inside the conversation's work folders: anyone with the access token could otherwise read any file on the
+machine.
+
+- The path must be absolute; its real path (symlinks and `..` resolved) must be inside the real path of one of the
+  work folders, and be a file.
+- Files over 2 MB, and binary files (a NUL byte in the first 8000 bytes, as git decides), aren't shown. Of a file
+  with more than 5000 lines the 5000 around the referenced line are sent.
+- Diffs run `git` in the file's folder (without external diff tools or text conversion), and send at most 5000
+  lines.
+- The work folders are resolved once a minute at most (a plugin may run a command to resolve a folder).
+
+### Links to conversations
+
+Every workspace and conversation has a link of its own, which opens Hooivork with it selected. The address bar
+always shows the link of the selection, so you can copy it, bookmark it or paste it into a chat.
+
+- **The format** is a hash after Hooivork's own address (`src/shared/links.ts`):
+  `http://127.0.0.1:7775/#!/workspace/<workspace id>/conversation/<conversation id>`, or
+  `#!/workspace/<workspace id>` for a workspace without a selected conversation. The ids are Hooivork's own: the
+  workspace's UUID and the conversation's 12 hex digits in `workspaces.yml` (see [storage.md](storage.md)), not
+  Claude's session id. Terminals have links too.
+- **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
+  its draft id (see "Drafts" above). Before it's sent the link selects the draft; sending it starts the
+  conversation under that id, so the hash stays the same and the link now opens the conversation. Claude gets the
+  link of a draft it makes with `draft_new_conversation`, so it can link it right away. If another conversation
+  already has that id (the drafts of older versions all had the same one), the conversation gets a new id and the
+  draft's link leads only to its workspace.
+- **Opening a link**, or changing the hash while Hooivork is open (typing it, Back and Forward, a link in the
+  chat), selects that workspace and conversation, instead of the ones remembered in the browser. The backend
+  checks the link first (`resolveConversationLink`):
+  - An **archived** conversation opens read-only (see "Archiving conversations and terminals" below). It is listed,
+    greyed out, while it is selected, also when archived ones are hidden.
+  - A conversation that **moved** to another workspace opens there, and the hash is corrected.
+  - A conversation that **no longer exists** (nor a draft that becomes it) leaves its workspace selected, without a conversation; a workspace
+    that no longer exists leaves the selection as it was (on opening the page: the one remembered in the browser).
+    The error bar says what wasn't found, and the hash is corrected. Something after `#` that isn't such a link
+    is ignored.
+- **History.** Selecting another conversation, or another workspace, adds an entry to the browser's history
+  (`history.pushState`), so Back goes back to what you looked at before, like in a mail program. Only filling in
+  the hash replaces the current entry (`history.replaceState`): when the page is opened without one, when a
+  conversation gets selected in a workspace where none was, when no
+  workspace is selected anymore (it was deleted), and when a link is corrected. Following a link adds no entry of
+  its own beyond the one the browser made for the new hash.
+- **Logging in.** The URL Hooivork prints at startup (`/?token=…`) may get a hash too: the backend stores the
+  token in the cookie and redirects to `/`, and browsers keep the hash across that redirect, so
+  `/?token=…#!/workspace/…` logs in and opens the conversation.
+- **Links in the chat.** Clicking a link in a chat message (or the text streaming in) to this Hooivork with such a
+  hash selects the conversation in the same tab, instead of following the link. Hooivork's own address counts in
+  any of its loopback forms (`127.0.0.1`, `localhost`, `[::1]`) with the same port, and a bare `#!/…` link too.
+  With Cmd, Ctrl or Shift the browser opens it in a new tab or window as usual. A link to another Hooivork (another
+  port) is an ordinary link. Claude finds conversations and gets their links with its `list_conversations` tool
+  (see [conversations.md](conversations.md)), and is told to write them as Markdown links.
+- **The VS Code extension** shows one workspace and has no address bar: the hash isn't used there. A link in its
+  chat to a conversation of its own workspace selects it in the view; one to another workspace opens in the
+  browser (see [vscode-extension.md](vscode-extension.md)).
 
 ## Lists
 
@@ -123,7 +249,8 @@ exact local date and time of that message, and when the conversation started. Th
 terminal: when a command ended or the shell exited). A conversation from before Hooivork stored this counts from
 when it started, until its next message.
 
-The (New) row's menu: Discard… (removes the row and the message started in it, after asking if there is one).
+The menu of a draft for a new conversation: Discard… (removes the row and the message started in it, after asking if
+there is one).
 
 The workspace's menu: New conversation, New terminal, the items the enabled plugins add (eg. Open in VS Code, see
 [plugins.md](plugins.md)), Properties…, Delete…
@@ -148,7 +275,7 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
   newest update is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
-  Working, **Draft** (the workspace has a message started for a new conversation, its (New) row), Background task,
+  Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 
@@ -226,6 +353,8 @@ but its chat or terminal log stays, and you can get it back.
 - **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done, Dismissed or Shell ended,
   as it was.
 - It no longer counts for the workspace's status, and archiving marks it read.
+- **A link** to an archived conversation (see "Links to conversations" above) opens it read-only, listed while it
+  is selected even when archived ones are hidden.
 
 ## Workspace todo lists
 

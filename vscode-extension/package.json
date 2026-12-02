@@ -1,0 +1,58 @@
+{
+  "name": "hooivork-vscode",
+  "displayName": "Hooivork",
+  "description": "Shows the Hooivork workspace of this window: its Claude conversations, todo list and chat, on the same Hooivork backend as the browser",
+  "version": "0.0.1",
+  "publisher": "webhare",
+  "license": "GPL-2.0-only",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/WebHare/hooivork.git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["AI", "Other"],
+  "extensionKind": ["ui"],
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "hooivork", "title": "Hooivork", "icon": "resources/hooivork.svg" }
+      ]
+    },
+    "views": {
+      "hooivork": [
+        { "type": "webview", "id": "hooivork.workspace", "name": "Workspace" }
+      ]
+    },
+    "commands": [
+      { "command": "hooivork.chooseWorkspace", "title": "Choose Workspace…", "category": "Hooivork" },
+      { "command": "hooivork.reload", "title": "Reload", "category": "Hooivork", "icon": "$(refresh)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "hooivork.reload", "when": "view == hooivork.workspace", "group": "navigation" },
+        { "command": "hooivork.chooseWorkspace", "when": "view == hooivork.workspace" }
+      ]
+    },
+    "configuration": {
+      "title": "Hooivork",
+      "properties": {
+        "hooivork.home": {
+          "type": "string",
+          "default": "",
+          "description": "Hooivork's data folder, where it keeps its configuration and access token. Empty: $HOOIVORK_HOME, or else ~/.hooivork"
+        },
+        "hooivork.notifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when a conversation of this window's workspace wants you, while you aren't looking at the Hooivork view"
+        }
+      }
+    }
+  }
+}

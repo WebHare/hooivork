@@ -1,0 +1,4 @@
+# Built by npm run build:vscode
+/dist/
+/media/
+*.vsix

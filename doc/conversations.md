@@ -15,7 +15,7 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
 - `ConversationRunner` keeps per conversation: `running`, the `partial` text of the assistant message that is
   streaming in, the current `activity` (tool name), the last `error`, the `prompt` of the running turn and a
   `transcriptVersion`, and the `suggestion` for the next prompt (see below).
-- From the stream it uses: `system/init` (session id and cwd, written to `workspaces.yml`), `stream_event`
+- From the stream it uses: `system/init` (session id, and cwd for a new session, written to `workspaces.yml`), `stream_event`
   `text_delta`s (partial text) and `content_block_start` of a `tool_use` (activity), complete `assistant`
   messages (clear the partial, as it's in the transcript now), `result` (errors) and `prompt_suggestion`.
 - Stop interrupts the turn through its `AbortController`. If the turn is waiting for the user (see below), Stop
@@ -31,15 +31,18 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `show_image` shows an image file in the chat (see below).
   - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too).
-  - `list_workspaces` lists all workspaces: id, title, folders, number of (unarchived) conversations, and whether it
-    has a draft for a new conversation. The conversation's own workspace is marked.
+  - `list_workspaces` lists all workspaces: id, link, title, folders, number of (unarchived) conversations, and how
+    many drafts for new conversations it has. The conversation's own workspace is marked.
+  - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
-    conversation's own) with a `prompt`, see "Conversations drafted by Claude" below.
+    conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
+    drafted by Claude" below.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
-  change the task's todo list, which you see and can change right away, `list_workspaces` only reads,
-  `draft_new_conversation` only fills an empty draft, which you send or discard yourself, and archiving can be
+  change the task's todo list, which you see and can change right away, `list_workspaces` and
+  `list_conversations` only read,
+  `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, and archiving can be
   undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
@@ -77,6 +80,20 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
   run: one notification, one update of the log, one decision about what Claude wants.
 - A message sent while Claude waits for an answer to a question or permission request also waits: Claude only
   reads it after the request has been answered. It doesn't answer the request.
+- **Cancelling.** Until Claude Code takes it in, a queued message can be cancelled with the ✕ on its bubble. It
+  then never reaches Claude, and its text and images go back into the message box (see "Drafts" in
+  [ui.md](ui.md)): below what you typed there meanwhile, with its images added to the ones attached there.
+  - The backend asks Claude Code to drop it from its queue (`cancelQueued`, API `cancelQueuedMessage`): the SDK's
+    `cancelAsyncMessage(uuid)`, Claude Code's `cancel_async_message`. It isn't in the SDK's types, so
+    `QueryControls` declares it. Claude Code answers whether it dropped it: no once it has taken the message in
+    (into the running turn, or as the next turn), and then cancelling fails with "Claude has already read this
+    message" and the message runs as usual.
+  - The backend keeps the images of a queued message (not in the live state, which only has their number) to give
+    them back, until Claude Code takes it in or the turn ends.
+  - A cancelled message no longer keeps the conversation Working. When a result came in that left only cancelled
+    messages unanswered, no other result comes: the turn ends then (or at Claude Code's idle that follows).
+  - A `command_lifecycle` with state `cancelled` (Claude Code dropped the message itself) also removes it.
+  - The live state gives each queued message its `id` (the uuid), which is what the API call takes.
 - Stop also drops the messages Claude hasn't taken in yet: when Claude Code ends the stopped turn by itself with
   messages still unanswered, Hooivork aborts it, so it doesn't go on with them. A turn that fails drops them too.
   Text you sent is then not in the chat anymore: send it again.
@@ -126,8 +143,11 @@ its turn while it runs. When the task ends, Claude Code continues by itself in t
   its task stops a Claude Code process that only runs for its background tasks.
 - A new process is only started once the previous one has exited, so two never write to one transcript.
 
-A conversation starts in the primary folder of its workspace at that moment (`startFolder`). `cwd` is what
-Claude reports at the start of each turn, and what the next turn is started in. Every turn also gets the workspace's
+A conversation starts in the primary folder of its workspace at that moment (`startFolder`). `cwd` is the folder
+Claude reports when its session starts, and what every next turn is started in. Claude Code keeps a session's
+transcript under the folder the session started in, so `cwd` must not follow Claude when it `cd`s elsewhere during a
+turn: the `system/init` of a later turn reports that new folder, and storing it would make the transcript (the whole
+chat) disappear and the next turn fail to resume. Every turn also gets the workspace's
 other folders, as they are when the turn starts (and the primary folder, if the conversation runs elsewhere), as
 additional directories, with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` so Claude reads their `CLAUDE.md`
 files. See "Workspaces" in [ui.md](ui.md).
@@ -137,43 +157,86 @@ files. See "Workspaces" in [ui.md](ui.md).
 A new conversation is written in the message box, like a message to an existing one, so a prompt you're halfway
 through is never lost in a popup:
 
-- **New conversation** (in the toolbar, or the workspace's menu) adds a **(New)** row at the top of the workspace's
-  conversation list (status "Draft"), selects it and puts the focus in the message box. If the workspace
-  already has a (New) row, that one is selected.
-- The (New) row has the status **Draft**. While its message isn't empty, the workspace has the status Draft too,
-  unless one of its conversations waits for you or is working (see "The list" under "Workspaces" in [ui.md](ui.md)). An image
-  without text isn't saved by the backend, so it doesn't make the workspace a Draft.
-- **Typing** in the message box (or adding an image) while the workspace has no conversation selected does the same:
-  a (New) row appears, selected, and holds what you type.
-- The (New) row holds the workspace's draft for a new conversation (see "Drafts" in [ui.md](ui.md)). It stays in
-  the list as long as that draft isn't empty, also after a reload, so you can go elsewhere and come back to it.
-  Leaving an empty (New) row removes it. Discard… in its menu removes it with its draft (asking first if there is
-  text or an image). With All workspaces listed, each workspace's (New) row is shown.
+- **New conversation** (in the toolbar, or the workspace's menu) adds a draft for a new conversation: a row
+  **Draft #1** at the top of the workspace's conversation list (status "Draft"), selects it and puts the focus in
+  the message box. Each time it adds another one, so a workspace can have several: Draft #1, Draft #2, …. A new
+  draft gets the lowest number that none of the workspace's drafts has, so numbers are reused once a draft is sent
+  or discarded.
+- A draft's row has the status **Draft**. While the workspace has a draft that isn't empty, the workspace has the
+  status Draft too, unless one of its conversations waits for you or is working (see "The list" under "Workspaces"
+  in [ui.md](ui.md)). An image without text isn't saved by the backend, so it doesn't make the workspace a Draft.
+- **Typing** in the message box (or adding an image) while the workspace has no conversation or draft selected
+  does the same: a new draft appears, selected, and holds what you type.
+- Each draft row holds its own message (see "Drafts" in [ui.md](ui.md)). It stays in the list as long as that
+  message isn't empty, also after a reload, so you can go elsewhere and come back to it. Leaving an empty draft
+  (selecting something else, or clearing its text and then selecting something else) removes its row. Discard… in
+  its menu removes it with its message (asking first if there is text or an image). With All workspaces listed,
+  each workspace's drafts are shown.
+- **Sending** a draft starts the conversation with the id the draft already has: the hex digits of the draft's id
+  (`new-<hex>`), unless a conversation has that id already, then with a new one. So links to the draft lead to the
+  conversation (see "Links to conversations" in [ui.md](ui.md)).
 - Sending the message starts the conversation in the workspace with that message as its prompt, the defaults for
-  new conversations, and a name that follows Claude's title. The (New) row is replaced by the conversation, which
+  new conversations, and a name that follows Claude's title. The draft's row is replaced by the conversation, which
   is selected. A name of your own can be given afterwards in its Settings….
-- Sending with no conversation selected at all (eg. a draft from before, shown while its (New) row isn't
-  selected) starts a conversation in the same way.
+
+### Finding conversations
+
+Claude can look up conversations, eg. for "find my earlier conversation about X", and link to them, with the tool
+`list_conversations`. Before it had to grep Claude's transcripts in `~/.claude/projects` for a session id and then
+read `workspaces.yml` to find its workspace and conversation.
+
+- **Parameters**, all optional: `workspace_id` (only that workspace's conversations; default all workspaces, an
+  unknown id fails), `query`, `include_archived` (default no) and `limit` (default 30).
+- **The query** matches when every word of it occurs, in any case, in the conversation's name or first prompt, or
+  in its id or Claude session id. So a session id found by grepping the transcripts (the name of the `.jsonl`
+  file) leads to its conversation. A query that is exactly a conversation or session id also finds an archived
+  conversation.
+- **The result** lists Claude conversations (no terminals), the one with the latest message first, each with: its
+  name, `link`, id, workspace (title and id, its own marked), first prompt (on one line, cut off after 300
+  characters), when it started and had its last message, its folder (`cwd`), when it was archived (if it is) and
+  its session id. The conversation that calls the tool is marked "(this conversation)". When more match than the
+  limit, it says how many more.
+- **The link** is the full URL of the conversation (see "Links to conversations" in [ui.md](ui.md)), made with
+  the address the backend listens on (`host` in `config.yml` and the port, also when it was given with `--port`),
+  so Claude never builds one itself. `list_workspaces` gives each workspace's link, and `draft_new_conversation`
+  the link of the workspace it put the draft in and of the draft itself (which becomes the conversation's).
+- **The instructions** of Hooivork's MCP server tell Claude to use `list_conversations` to find conversations, that
+  a session id finds one too, and to write a conversation or workspace it refers to as a Markdown link with exactly
+  the link it got. They also give the conversation's own link and its workspace's (they're made for each Claude
+  Code process, so a conversation that moved since has its old workspace there: the link still leads to it).
 
 ### Conversations drafted by Claude
 
 Claude can prepare a new conversation, in its own workspace or another one, with the tool `draft_new_conversation`
 (eg. "make a conversation in the frontend workspace to fix the tests"). It can't start it:
 
-- The prompt becomes the workspace's draft for a new conversation, so the workspace gets a **(New)** row with the
-  status Draft, and the workspace itself the status Draft (see above). Open browsers show it right away (the
-  WebSocket message `draft`), also in the message box if that (New) row is selected.
+- The prompt becomes a new draft in the workspace, with the lowest free number, so the workspace gets a row
+  **Draft #<number>** with the status Draft, and the workspace itself the status Draft (see above). The tool tells
+  Claude the draft's number. Open browsers that have fetched the workspace's drafts show it right away (the
+  WebSocket message `draft`); others get it when they fetch them.
 - Nothing is sent: you read the prompt, change it if you like, and send it, or discard it.
-- It never replaces a draft that is there already, which may be a prompt you're writing: the tool then fails and
-  tells Claude to ask you to send or discard that one first. (A browser that has changes to that draft it hasn't
-  saved yet, in the ¾ s before it saves them, keeps its own text.)
+- It never touches a draft that is there already, which may be a prompt you're writing: each call adds a draft of
+  its own. (An empty draft you just added in a browser, that hasn't been saved yet, gets another number if Claude's
+  takes its number.) The tool's answer also gives the workspace's link, and the draft's own link: it selects the
+  draft, and once you send it the conversation, which gets the draft's conversation id (see "Links to
+  conversations" in [ui.md](ui.md)). So Claude can link the draft in its reply right away.
 - The new conversation starts like one you start yourself: in the workspace's primary folder, with the defaults for
   new conversations. It doesn't see the conversation that drafted it, so Claude is told to make the prompt complete
   on its own.
+- **Files** Claude wants to hand over (a mockup, a screenshot, notes) go in `attachments`: absolute paths of files,
+  which the backend checks and copies into the draft (the limits and where they are kept are in
+  [storage.md](storage.md)). If one is refused, the tool fails and nothing is added. The draft shows them (see
+  "Drafts" in [ui.md](ui.md)), and you can remove them before sending.
+- **Sending** a draft with files moves them to the new conversation, adds a paragraph to the prompt with the paths
+  of their copies ("Files handed over with this message …"), and sends the images among them (PNG, JPEG, GIF or
+  WebP, within the limits of images in a message) along as images. The folder with the files is added to the
+  conversation's additional directories on every turn, so Claude can read them without asking.
+- Hooivork's MCP server instructions tell Claude to hand over files this way, and never to put files of its own
+  anywhere in Hooivork's data folder.
 
 The permission mode and model come from the **defaults for new conversations**:
 
-- The defaults are what the footer pulldowns show while the (New) row, or no conversation, is selected. Changing
+- The defaults are what the footer pulldowns show while a draft for a new conversation, or no conversation, is selected. Changing
   them there changes the defaults, so the pulldowns keep their last value.
 - They are remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
   `hooivork.newConversation.model`), not in the backend. Initially both are Claude Code's own default.
@@ -210,7 +273,7 @@ Below the message box are two pulldowns, the permission mode and the model, next
 - With a Claude conversation selected, they show its permission mode and model as they are in effect, and choosing
   another one changes the conversation right away (only the setting you changed is sent). If the change is refused,
   the error is shown and the pulldown keeps showing the setting in effect.
-- With the (New) row or no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
+- With a draft for a new conversation or no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
   new conversations"). See "Starting a conversation" above.
 - A terminal has no message box, so no pulldowns either.
 
@@ -232,6 +295,31 @@ Changing them for a conversation:
   allowed them: Claude Code doesn't decide again on a request it already asked.
 - The permission modes and models you can choose are a fixed list (`src/shared/conversations.ts`), with "(default mode)"
   and "(default model)" for Claude Code's own default. The API also takes a full model id.
+
+## Forking a conversation
+
+To try a different direction from an earlier point, without losing what came after it, you fork the conversation at
+one of your messages: right click the message (your bubble in the chat) and choose **Fork from here**.
+
+- The fork is a new conversation in the same workspace, with the history *before* that message: Claude in the fork
+  knows nothing of the message or what came after it. The message itself is put in the fork's message box (its
+  draft), with the cursor at the end, so you can change it and send it. Nothing is sent until you do.
+- The fork is selected, with the focus in its message box. The original conversation stays as it is, and can go on
+  by itself (also while it is working, as the fork only copies what was written before that message).
+- It is named after the original with " (fork)" added. When the original's name is yours (`nameSetByUser`), the
+  fork's is too; otherwise it follows Claude's title, which starts as that same name. It gets the original's
+  permission mode, model, start folder and working folder.
+- How: `findForkPoint` (`chatmodel.ts`) looks up the message in the transcript and the entry just before it, and the
+  SDK's `forkSession()` copies the transcript up to and including that entry into a new session (new ids, in the same
+  project folder, so the next turn resumes it in the same working folder). The API call is `forkConversation`, with
+  the transcript id of the message, which the chat items of your messages carry (`messageId`).
+- Forking at the first message copies nothing: the fork has no session yet, and its first message starts a new one.
+- Only messages you typed can be forked from, not Claude's, notices (eg. background task notifications) or the
+  prompt of a turn that Claude hasn't written to its transcript yet. An archived conversation can be forked too.
+- With text selected in the message, right click shows the browser's own menu instead, so you can copy it.
+- Images you sent along with the message aren't put in the fork's message box: add them again. Undo history for
+  files (Claude Code's checkpoints) isn't copied, and the files in the folder aren't reset: the fork goes on with them
+  as they are now.
 
 ## Suggested next prompt
 
@@ -292,7 +380,28 @@ record of it). While its form is open the question itself isn't repeated in the 
 
 - The chat items come from the transcript through the SDK's `getSessionMessages()` (`chatmodel.ts`, API call
   `getChat`). Assistant text is rendered with `markdown-it` with raw HTML disabled, user text is escaped, and tool
-  calls are shown as one line (`Bash: npm test`). The browser inserts this HTML as is.
+  calls are shown as one line (`Bash: npm test`). The browser inserts this HTML as is. Links to files in the
+  conversation's work folders are resolved while rendering (see "File references in the chat" in [ui.md](ui.md)).
+  Web links (`http:` and `https:`) get `target="_blank"` and `rel="noopener noreferrer"`, so clicking one opens
+  it in a new tab instead of replacing Hooivork in its own. A link to a conversation of this Hooivork is the
+  exception: clicking it selects the conversation in the same tab (see "Links to conversations" in ui.md).
+- **Tool results.** Once a tool call has its result, its line can be expanded to show the start of that result:
+  at most 20 lines and 3000 characters, escaped, with a note on how many lines were left out. A call whose result
+  is an error is marked **failed** (also while collapsed). A call that is still running, or whose result has no
+  text (eg. `Read` of an image), is a plain line. For `show_image` only the image item is shown, not its result.
+- **Groups of tool calls.** With the setting `collapseToolCalls` (on by default, see
+  [settings.md](settings.md)), every run of 2 or more tool calls with nothing else between them (no text of
+  Claude's, question, image or notice) is shown as one line you can expand, with a summary of what they did, eg.
+  "Read 3 files, searched 2 times, edited App.tsx, chat.css, ran 1 command" (`src/shared/toolgroups.ts`):
+  - The kinds are named in the order they were first used. Edits name the files (their base names, at most 3,
+    then "and N more"). Tools without a description of their own (eg. MCP tools) are "used N other tools".
+  - If calls in the group failed, the summary says so in red ("· 1 failed"), so failures stay visible.
+  - A single tool call stays a line of its own. Expanded, a group shows its calls, each of which can be expanded
+    in turn to show its result.
+  - Groups are formed in the browser, from the items `getChat` returns (each tool item has a `tool` field with
+    the tool's name, the file it edits and whether it failed). A group's key is that of its first call, so a group
+    you opened stays open while Claude adds calls to it. Which groups are open is forgotten when you switch to
+    another conversation; they start closed.
 - Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
   background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
   `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification
@@ -322,7 +431,9 @@ After every turn (finished, failed or stopped) the conversation is written to
 
 - It is one self-contained HTML file: the styles are inline, there are no scripts and nothing is loaded from
   elsewhere. So it can be opened, mailed or archived by itself.
-- It shows the same as the chat: your messages, Claude's text, one line per tool call and the images shown with
+- It shows the same as the chat: your messages, Claude's text, one line per tool call (grouped and expandable as in
+  the chat, with native `<details>` elements, so no scripts are needed; it follows the setting `collapseToolCalls`
+  at the moment the log is written) and the images shown with
   `show_image` (as data URIs, so the file stays self-contained), below a header with the
   task, the working folder, the model, the Claude session id and when the log was written.
 - It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays
@@ -338,7 +449,9 @@ After every turn (finished, failed or stopped) the conversation is written to
 |---|---|
 | Working | A turn is running: Claude is thinking or using tools (also right after you answered a question or permission request) |
 | Needs your input | A turn waits for an answer to a question or permission request |
-| Has a question | The last turn ended, and its final message waits for you: Claude asked something or needs you to do something first (see below). Shown with what Claude wants, eg. "Has a question: Which config file to change" |
+| Has a question | The last turn ended, and its final message waits for you: Claude asked something or needs you to do something first (see below). Shown with what Claude wants, eg. "Has a question: Which config file to change". Also when Claude proposed a blocker that you haven't accepted or rejected yet: "Has a question: accept blocker wait for CI" |
+| Unblocked | A blocker of the conversation was resolved: a check found it resolved, or its time came (see "Blockers"). Shown with the blockers' summaries, eg. "Unblocked: wait for #3298". "Blocker stopped" when a blocker instead reached the maximum number of checks. It waits for you |
+| Blocked | No turn running, and the conversation waits for blockers that Hooivork checks (see "Blockers"). Shown with their summaries, eg. "Blocked: wait for #3298"; "2 blockers" when it has more. Nothing to do for you |
 | Background task | No turn running, but Claude Code still runs background tasks and continues by itself when one ends (see "Background tasks"). Shown with what they do, eg. "Background task: Wait for PR #96 to merge". "2 background tasks" when more run. You can send a message meanwhile |
 | Done | No turn running: the conversation waits for your next message |
 | Error | The last turn failed: Claude Code ended it with an error result (an API error it gave up retrying, `error_max_turns`, `error_max_budget_usd`, `error_during_execution`), or it couldn't start or crashed. Not when you stopped it. After a restart of the backend it is "Resume - Error". The next turn clears it |
@@ -395,8 +508,8 @@ turn failed. A turn that ends normally or that you stopped clears it.
 ### Dismissing
 
 Dismiss, in the conversation's context menu, is for when you don't want to act on what a conversation wants from
-you. It is available for Has a question, Needs your input and the Resume statuses, not for others (also not for
-terminals).
+you. It is available for Has a question, Needs your input, Unblocked and the Resume statuses, not for others (also
+not for terminals). For blockers, see "Blockers".
 
 - It clears the question and the stored turn state, and the status becomes Dismissed (`dismissed` in
   `workspaces.yml`), which is shown separately from Done but counts as Done for the task's status.
@@ -429,13 +542,120 @@ Unarchiving removes `archived`, and it is Done or Dismissed again.
 ### A task's status
 
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
-Resume statuses), Needs your input, Has a question, Unread, Working (a turn or a command running), Background task, Error (also a
-terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt), Not started, Shell ended.
+Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Background
+task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
+Not started, Shell ended. For Blocked and Unblocked the task's status has the blockers' summaries too, eg.
+"Blocked: wait for #3298".
 Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab shows how many conversations
 and terminals wait for you, see "The waiting count" in [ui.md](ui.md).
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
 see [settings.md](settings.md).
+
+## Blockers
+
+A conversation often has to wait for something outside it: a reply on an issue, a pipeline, a deploy, a certain
+time. A **blocker** is such a thing, checked by Hooivork on a schedule. When it's resolved the conversation becomes
+Unblocked and you continue it: Claude never continues by itself, so you see what it does (and no prompt cache is
+spent on a turn you didn't watch).
+
+### Marking a conversation blocked
+
+Send `/blocked <what it waits for>` to a conversation that has started, eg.
+
+```
+/blocked waiting for a reply on https://gitlab.webhare.com/utwente/utwente_base/-/work_items/3298#note_293310
+/blocked waiting for the pipeline of the PR to succeed
+/blocked wait until 9:00 to update the UT server
+```
+
+- The backend recognizes the command (`/blocked` at the start of the message, `parseBlockedCommand` in
+  `blockers.ts`) and sends Claude the message with instructions to call its `register_blocker` tool (see
+  `tools.ts`). Claude has the conversation's context, so it can write:
+  - **summary**: a few words for the status, eg. "wait for #3298" (at most 60 characters, cut off after that);
+  - **kind**: `check` (a check finds out whether it's resolved) or `time` (it is resolved at a time, eg. 9:00);
+  - **check_prompt**, for a check: instructions that stand on their own, since the check doesn't see the
+    conversation: what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved;
+  - when to check first (`first_check_at` as a date and time, or `first_check_in_minutes`; for a time blocker the
+    time it waits for), `interval_minutes` (at least 5, default 15) and `max_interval_minutes`.
+- A blocker registered in the turn of `/blocked` is checked right away (the first one only: more in the same turn
+  are proposals). Claude ends its turn after registering it.
+- `/blocked` without a reason is refused. It can't start a new conversation.
+
+### Proposals from Claude
+
+Claude may call `register_blocker` by itself when it can't go on until something outside its control happens. That
+is a **proposal**: it isn't checked until you accept it. The conversation shows "Has a question: accept blocker
+...", with **Accept** and **Reject** at the blocker. Rejecting (or dismissing the conversation) removes it.
+
+### Checking
+
+- A check is a separate `query()` of the Agent SDK, without the conversation's context or a saved session
+  (`persistSession: false`), with the model of the setting `blockerModel` (Haiku by default, see
+  [settings.md](settings.md)) and a system prompt of its own: find out by reading only, never change anything, and
+  answer `RESOLVED`, `BLOCKED` or `UNKNOWN` on a line of its own, followed by what it found in at most 3 sentences.
+  An answer without one of those counts as unknown.
+- It runs in the conversation's folder, with the workspace's other folders as additional directories, and loads the
+  user's settings (`settingSources` user, project and local), so it has their MCP servers (eg. GitLab) and what
+  they allowed without asking. It runs in permission mode `dontAsk`: what isn't allowed is denied, nobody is asked.
+  `Read`, `Grep`, `Glob`, `WebFetch` and `WebSearch` are always allowed, `Write`, `Edit`, `MultiEdit`,
+  `NotebookEdit`, `Task` and `Agent` never. A Bash command only runs when the user's settings allow it.
+- A check may take 10 minutes and 40 steps; after that it counts as failed.
+- A time blocker has no check: when its time comes it's resolved, with "It is <time>" as what was found.
+- The `BlockerRunner` keeps one timer for the earliest check that is due. A check that was due while the backend
+  didn't run, runs once when it starts. Archived conversations aren't checked.
+
+### The schedule
+
+- The first check is at the time Claude gave, or else one interval after the blocker was registered.
+- After each scheduled check that finds it still blocked (or couldn't find out, or failed), the next check is one
+  interval later, and the interval doubles, up to the blocker's longest interval (at most the setting
+  `blockerMaxInterval`, 4 hours by default). Equal intervals mean no backoff.
+- After `blockerMaxChecks` checks (50 by default) since it was accepted or last resumed, the blocker **stops**: the
+  conversation shows "Blocker stopped", and you get a notification. **Resume checks** starts again: right away, from
+  its first interval, with as many checks as at the start.
+- **Check now** runs a check outside the schedule, eg. when you know something changed. It counts as a check (also
+  toward the maximum), but doesn't change the schedule. Not for a time blocker, and not while it's being checked.
+
+### When it's resolved
+
+- The blocker is resolved, the conversation becomes **Unblocked** and unread (unless you are looking at it), and you
+  get a notification.
+- The blocker shows what the check found, with:
+  - **Continue**: sends "The blocker "<summary>" is resolved: <what was found>. Continue where you left off." to
+    Claude;
+  - **Edit message**: puts that text in the message box, to change it before you send it;
+  - **Dismiss**: you don't continue; the conversation becomes Dismissed.
+- Any message you send to the conversation (Continue or your own) makes its resolved and stopped blockers
+  **handled**: they're over. Dismissing does that too, and also rejects the proposals. The blockers that are still
+  checked stay.
+
+### Showing them
+
+- The blockers of the selected conversation are listed above its message box (`BlockerBar.tsx`): what each waits
+  for, when it's checked next, how often it was checked, what the last check found, and its buttons (Accept and
+  Reject; Check now and Remove; Continue, Edit message and Dismiss; Resume checks and Remove). The handled ones are
+  behind "Show earlier blockers".
+- **Details…** opens a blocker's properties (`BlockerDialog.tsx`): its state, kind and dates, the number of checks
+  (all, and since it was accepted or resumed), the tokens (input, output, cache read, cache write) and the cost of
+  all its checks together (what the API would charge; on a subscription it counts toward the plan's usage), and what
+  the last check found. You can change its summary, the instructions of its check and its intervals.
+- Below that is the **history**: the checks, newest first, with when they ran, their outcome, what they found, their
+  tokens, cost and duration. Clicking one shows everything it did as a chat (the instructions, Claude's text and
+  tool calls with their results, and the outcome), for debugging. The history keeps the newest `blockerMaxChecks`
+  checks; the totals count all of them.
+- **Remove** deletes a blocker with its history.
+
+### Storage
+
+The blockers are stored with their conversation in `workspaces.yml` (`blockers`, see [storage.md](storage.md)), also
+the handled ones. Every check writes a file `<task folder>/conversations/<conversation id>.blockers/<blocker
+id>/<time>.jsonl`: a first line with when it started, the model and its prompt, every message the SDK sent (but not
+the streaming events), and a last line with the outcome, what it found, the tokens, the cost and the duration.
+Moving the conversation to another workspace moves these along; removing it deletes them.
+
+A conversation with blockers that aren't handled can't be archived (by you or by Claude): Blocked, Unblocked and
+Has a question aren't Done.
 
 ## Limitations
 
@@ -451,5 +671,8 @@ see [settings.md](settings.md).
   tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
-- Messages sent while Claude works can't be taken back or edited before Claude reads them, and Stop drops them
-  instead of putting them back in the message box.
+- A blocker check can do whatever the user's own Claude Code settings allow without asking. Its instructions tell it
+  to only read, and the tools that edit files are never allowed, but a Bash command or MCP tool that the user
+  allowed and that changes something isn't stopped by Hooivork.
+- Stop drops the messages sent while Claude works that it hasn't read yet, instead of putting them back in the
+  message box (cancelling one first does put it back).

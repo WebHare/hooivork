@@ -8,31 +8,38 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
-import { getConversationLogPath, getTaskDir, getTerminalDir } from "./config.ts";
+import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
+import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
-import { describeWorkFolder, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
+import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
+import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Blocker, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { getDrafts, hasNewConversationDraft, moveDraft, removeDraft, saveDraft, type Draft, type Drafts } from "./drafts.ts";
+import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
+import { existsSync } from "node:fs";
 import type { RequestAnswer } from "./toolrequests.ts";
+import { acceptBlocker, expandBlockedCommand, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, parseBlockedCommand, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
-export type StatusKey = "resume" | "working" | "input" | "question" | "unread" | "background" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
+export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
 
 const statusLabels: Record<StatusKey, string> = {
   resume: "Resume",
   working: "Working",
   input: "Needs your input",
   question: "Has a question",
+  unblocked: "Unblocked",
   unread: "Unread",
   background: "Background task",
+  blocked: "Blocked",
   done: "Done",
   dismissed: "Dismissed",
   error: "Error",
@@ -46,6 +53,8 @@ const statusLabels: Record<StatusKey, string> = {
 export interface Services {
   conversations: ConversationRunner;
   terminals: TerminalRunner;
+  /** Checks the blockers. Not in most tests */
+  blockers?: BlockerRunner;
   /** Claude's plan usage limits, for the usage meter. Not in the tests: it would start the real Claude Code */
   usage?: UsageMonitor;
 }
@@ -74,6 +83,9 @@ const resumeLabels: Record<TurnState, string> = {
   error: "Error"
 };
 
+/** A resolved or stopped blocker that waits for you */
+const isEnded = (blocker: Blocker) => blocker.state === "resolved" || blocker.state === "stopped";
+
 function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): StatusKey {
   if (live.requests.length)
     return "input";
@@ -85,25 +97,58 @@ function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): Status
     return "resume";
   if (conv.question)
     return "question";
+  const blockers = openBlockers(conv);
+  if (blockers.some(isEnded))
+    return "unblocked";
+  if (blockers.some(b => b.state === "proposed")) //you have to accept or reject it
+    return "question";
   if (live.background.length)
     return "background";
+  if (blockers.some(b => b.state === "active"))
+    return "blocked";
   if (conv.dismissed)
     return "dismissed";
   return conv.sessionId ? "done" : "new";
 }
 
-/** The status of a Claude conversation, with its label */
+/** The status of a Claude conversation, with its label and detail: what Claude wants, what the background tasks do,
+    or the summaries of the blockers */
 function getClaudeStatus(conv: Conversation, conversations: ConversationRunner) {
   const live = conversations.getLive(conv.id);
   const status = getStatus(conv, live, conversations.hasRun(conv.id));
+  const blockers = openBlockers(conv);
+  const active = blockers.filter(b => b.state === "active");
   const label = status === "resume" ? `Resume - ${resumeLabels[conv.turnState!]}`
     : status === "background" && live.background.length > 1 ? `${live.background.length} background tasks`
+    : status === "unblocked" && !blockers.some(b => b.state === "resolved") ? "Blocker stopped"
+    : status === "blocked" && active.length > 1 ? `${active.length} blockers`
     : statusLabels[status];
-  return { status, label, live };
+  const detail = status === "question" ? conv.question ?? `accept blocker ${blockers.find(b => b.state === "proposed")?.summary ?? ""}`
+    : status === "background" ? live.background.join("; ")
+    : status === "unblocked" ? blockers.filter(isEnded).map(b => b.summary).join("; ")
+    : status === "blocked" ? active.map(b => b.summary).join("; ")
+    : "";
+  return { status, label, detail, live };
 }
 
-/** You can dismiss what a conversation wants from you: a question, a request or a turn to resume */
-const dismissable: StatusKey[] = ["resume", "input", "question"];
+/** A blocker as the UI gets it: also whether it's being checked now, and the message that continues the
+    conversation once it's resolved */
+function toBlockerRow(blocker: Blocker, blockers: BlockerRunner | undefined) {
+  return {
+    ...blocker,
+    lastCheck: blocker.lastCheck ?? "",
+    lastOutcome: blocker.lastOutcome ?? "",
+    lastFinding: blocker.lastFinding ?? "",
+    ended: blocker.ended ?? "",
+    handled: blocker.handled ?? "",
+    checking: blockers?.isChecking(blocker.id) ?? false,
+    continueMessage: blocker.state === "resolved" ? getContinueMessage(blocker) : ""
+  };
+}
+
+/** You can dismiss what a conversation wants from you: a question, a request, a turn to resume, or a resolved or
+    stopped blocker */
+const dismissable: StatusKey[] = ["resume", "input", "question", "unblocked"];
 
 /** You can archive a Claude conversation that is done (also when dismissed), and a terminal whose shell has ended */
 const archivable: StatusKey[] = ["done", "dismissed", "ended"];
@@ -134,20 +179,20 @@ function getTerminalStatus(term: TerminalStatus): { status: StatusKey; label: st
 async function getConversationStatus(taskId: string, conv: Conversation, { conversations, terminals }: Services) {
   if (isTerminal(conv)) {
     const term = await terminals.getStatus({ taskId, convId: conv.id });
-    return { ...getTerminalStatus(term), term };
+    return { ...getTerminalStatus(term), detail: "", term };
   }
   return { ...getClaudeStatus(conv, conversations), term: null };
 }
 
 /** A task's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
     as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
-/* "draft": the task has a draft for a new conversation. Below what waits for you and what Claude is working on:
+/* "draft": the task has drafts for new conversations. Below what waits for you and what Claude is working on:
    it's yours to finish, but doesn't count as waiting */
-const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unread", "working", "draft", "background", "error", "done", "shell", "new", "ended"];
+const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "unread", "working", "draft", "background", "blocked", "error", "done", "shell", "new", "ended"];
 const taskStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
 
 /** The statuses with which a conversation waits for you: a turn to resume, a permission request or a question */
-const waitingStatuses: StatusKey[] = ["resume", "input", "question"];
+const waitingStatuses: StatusKey[] = ["resume", "input", "question", "unblocked"];
 
 /** A conversation waits for you when it has one of those statuses, or when it is unread and not working */
 function isWaiting(status: StatusKey, unread: boolean) {
@@ -157,7 +202,7 @@ function isWaiting(status: StatusKey, unread: boolean) {
 function rankStatus(status: StatusKey, unread: boolean) {
   if (status === "dismissed")
     status = "done";
-  return taskStatusOrder.indexOf(unread && !["resume", "input", "question", "working"].includes(status) ? "unread" : status);
+  return taskStatusOrder.indexOf(unread && !["resume", "input", "question", "unblocked", "working"].includes(status) ? "unread" : status);
 }
 
 function checkWorkFolder(workFolder: WorkFolder): WorkFolder {
@@ -202,9 +247,9 @@ async function describeFolders(folders: WorkFolder[]) {
 
 /** The folders of the task that a conversation running in `cwd` gets as additional directories: all of them (the
     primary one too, if the conversation started elsewhere) except `cwd`. Folders that can't be resolved are left out */
-async function getAdditionalFolders(taskId: string, cwd: string): Promise<string[]> {
+async function getAdditionalFolders(taskId: string, convId: string, cwd: string): Promise<string[]> {
   const task = getTask(await readState(), taskId);
-  const folders: string[] = [];
+  const folders: string[] = withHandedOverFiles(taskId, convId, []);
   for (const folder of task.folders) {
     try {
       const resolved = await resolveWorkFolder(folder);
@@ -215,6 +260,19 @@ async function getAdditionalFolders(taskId: string, cwd: string): Promise<string
     }
   }
   return folders;
+}
+
+/** The work folders of a conversation, the only folders the file viewer may read from */
+async function getChatFolders(taskId: string, convId: string) {
+  const state = await readState();
+  return await getConversationFolders(getTask(state, taskId), getConversation(state, taskId, convId));
+}
+
+/** The folders, and the folder with the files handed over with the conversation if it has one (see takeDraftFiles in
+    drafts.ts): Claude may read those without asking, like the workspace's folders */
+function withHandedOverFiles(taskId: string, convId: string, folders: string[]) {
+  const files = getConversationFilesDir(taskId, convId);
+  return existsSync(files) ? [...folders, files] : folders;
 }
 
 export function createAPI(services: Services) {
@@ -230,10 +288,14 @@ export function createAPI(services: Services) {
         const unread = active.filter(conv => conv.unread).length;
         const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
         const ranks = active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread)));
-        if (await hasNewConversationDraft(task.id))
+        if (await countNewConversationDrafts(task.id))
           ranks.push(taskStatusOrder.indexOf("draft"));
         const best = Math.min(...ranks);
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
+        /** For a blocked or unblocked task: the summaries of the blockers, of the conversations with that status */
+        const statusDetail = status === "blocked" || status === "unblocked"
+          ? statuses.filter(s => s.status === status).map(s => s.detail).filter(Boolean).join("; ")
+          : "";
         return {
           id: task.id,
           title: task.title,
@@ -252,7 +314,8 @@ export function createAPI(services: Services) {
           waiting,
           /** The most urgent status of its conversations and terminals, "" if it has none */
           status,
-          statusLabel: status ? taskStatusLabels[status] ?? statusLabels[status] : ""
+          statusLabel: status ? taskStatusLabels[status] ?? statusLabels[status] : "",
+          statusDetail
         };
       }));
     },
@@ -323,6 +386,29 @@ export function createAPI(services: Services) {
         folders: await describeFolders(task.folders),
         workFolderPath, workFolderError, additionalFolders, additionalFolderErrors
       };
+    },
+
+    /** Where a link to a workspace or conversation (see shared/links.ts) leads: the workspace and conversation to
+        select, and `problem` when that isn't exactly what the link says. A conversation that moved to another
+        workspace is found there. A draft for a new conversation that will become it (see shared/links.ts) is found
+        too: convId is then the draft's id. A conversation that doesn't exist leaves only its workspace (convId ""),
+        an unknown workspace leaves nothing (taskId ""). `archived`: the conversation is archived (it opens read-only) */
+    async resolveConversationLink({ taskId, convId }: { taskId: string; convId?: string }) {
+      const state = await readState();
+      const task = state.tasks.find(t => t.id === taskId);
+      if (convId) {
+        const owner = task?.conversations.some(c => c.id === convId) ? task : findConversationTask(state, convId);
+        const conv = owner?.conversations.find(c => c.id === convId);
+        if (owner && conv)
+          return { taskId: owner.id, convId, archived: Boolean(conv.archived), problem: "" };
+        const draftId = draftIdOfConversation(convId);
+        if (task && isValidNewDraftId(draftId) && Object.hasOwn(await getDrafts(task.id), draftId))
+          return { taskId, convId: draftId, archived: false, problem: "" };
+        if (task)
+          return { taskId, convId: "", archived: false, problem: `The conversation of this link (${convId}) no longer exists in workspace '${task.title}', nor a draft for it` };
+      } else if (task)
+        return { taskId, convId: "", archived: false, problem: "" };
+      return { taskId: "", convId: "", archived: false, problem: `The workspace of this link (${taskId}) no longer exists` };
     },
 
     /** What folders resolve to, or why they can't be resolved. For folders that aren't stored yet (the workspace dialog) */
@@ -438,18 +524,20 @@ export function createAPI(services: Services) {
             /** Its shell has ended: see archiveConversation */
             canArchive: !conv.archived && archivable.includes(status),
             /** A command ended, or the shell exited, since you last looked at it */
-            unread: Boolean(conv.unread)
+            unread: Boolean(conv.unread),
+            blockers: [] as Array<ReturnType<typeof toBlockerRow>>
           };
         }
-        const { status, label, live } = getClaudeStatus(conv, conversations);
+        const { status, label, detail, live } = getClaudeStatus(conv, conversations);
         return {
           id: conv.id,
           name: conv.name,
           type: "claude" as const,
           status: conv.archived ? "archived" as const : status,
           statusLabel: conv.archived ? statusLabels.archived : label,
-          /** For "question": what Claude wants, in a few words. For "background": what the background tasks do */
-          statusDetail: conv.archived ? "" : status === "question" ? conv.question ?? "" : status === "background" ? live.background.join("; ") : "",
+          /** For "question": what Claude wants, in a few words. For "background": what the background tasks do. For
+              "blocked" and "unblocked": the summaries of the blockers */
+          statusDetail: conv.archived ? "" : detail,
           cwd: conv.cwd,
           started: conv.started,
           lastMessage: conv.lastMessage ?? conv.started,
@@ -471,7 +559,9 @@ export function createAPI(services: Services) {
           /** "" is Claude Code's default */
           model: conv.model ?? "",
           /** A turn ended since you last looked at it */
-          unread: Boolean(conv.unread)
+          unread: Boolean(conv.unread),
+          /** What it waits for (see blockers.ts), also those that are over (`handled`) */
+          blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers))
         };
       }));
     },
@@ -479,9 +569,11 @@ export function createAPI(services: Services) {
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
     async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[] }> {
-      const conv = getConversation(await readState(), taskId, convId);
+      const state = await readState();
+      const conv = getConversation(state, taskId, convId);
+      const folders = await getConversationFolders(getTask(state, taskId), conv);
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
-      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)));
+      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)), folders);
       //Show the prompt of a running turn until Claude has written it to the transcript
       const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
       if (pending) {
@@ -492,16 +584,53 @@ export function createAPI(services: Services) {
       return { convId, transcriptVersion: live.transcriptVersion, items };
     },
 
-    /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any */
-    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string }) {
+    /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is
+        long. Only files in the conversation's work folders */
+    async getFileView({ taskId, convId, path: file, line }: { taskId: string; convId: string; path: string; line?: number }): Promise<FileView> {
+      return await readFileView(await getChatFolders(taskId, convId), file, typeof line === "number" ? line : undefined);
+    },
+
+    /** The changes to a file a chat message links to: uncommitted, or else the last commit that changed it */
+    async getFileDiff({ taskId, convId, path: file }: { taskId: string; convId: string; path: string }): Promise<FileDiff> {
+      return await getFileDiff(await getChatFolders(taskId, convId), file);
+    },
+
+    /** A GitHub or GitLab link to a file a chat message links to, at the current commit. null if its repository has no
+        remote */
+    async getFileWebLink({ taskId, convId, path: file, line, endLine }: { taskId: string; convId: string; path: string; line?: number; endLine?: number }) {
+      const num = (value: unknown) => typeof value === "number" && value > 0 ? value : undefined;
+      return await getFileWebLink(await getChatFolders(taskId, convId), file, num(line), num(endLine));
+    },
+
+    /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any.
+        `draftId`: the draft for a new conversation it is started from. That draft is removed, and its files go to the
+        conversation: their paths are added to the prompt, the images among them are sent along too */
+    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
       const images = checkPromptImages(data.images);
-      if (!data.prompt.trim() && !images.length)
+      let prompt = data.prompt;
+      if (parseBlockedCommand(prompt) !== null)
+        throw new Error("/blocked marks a conversation that has started as blocked: send it to that conversation");
+      if (!prompt.trim() && !images.length && !data.draftId)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
       checkModel(data.model);
-      const convId = newConversationId();
       const startState = await readState();
-      const { primary: startFolder, additional } = await resolveTaskFolders(getTask(startState, data.taskId));
+      //A draft for a new conversation has its conversation id already (see shared/links.ts), so links to it lead here.
+      //Unless another conversation has it: eg. every task's draft from older versions had the same id
+      const draftConvId = data.draftId ? conversationIdOfDraft(data.draftId) : "";
+      const convId = draftConvId && !findConversation(startState, draftConvId) ? draftConvId : newConversationId();
+      const { primary: startFolder, additional: folders } = await resolveTaskFolders(getTask(startState, data.taskId));
+      if (data.draftId) {
+        const files = await takeDraftFiles(data.taskId, data.draftId, convId);
+        if (files.length) {
+          const handedOver = await describeHandedOverFiles(files, images.length);
+          prompt = prompt.trim() ? `${prompt}\n\n${handedOver.text}` : handedOver.text;
+          images.push(...handedOver.images);
+        }
+      }
+      if (!prompt.trim() && !images.length)
+        throw new Error("A conversation needs a prompt");
+      const additional = withHandedOverFiles(data.taskId, convId, folders);
       await updateState(state => {
         const task = getTask(state, data.taskId);
         task.conversations.push({
@@ -510,7 +639,7 @@ export function createAPI(services: Services) {
           //Until Claude has a title for it, without a name of yours
           name: data.name?.trim() || `${task.title} #${task.conversations.length + 1}`,
           ...(data.name?.trim() ? { nameSetByUser: true } : {}),
-          prompt: data.prompt,
+          prompt,
           started: new Date().toISOString(),
           startFolder,
           cwd: startFolder,
@@ -519,8 +648,41 @@ export function createAPI(services: Services) {
         });
         touchTask(task);
       });
-      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt: data.prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
       return convId;
+    },
+
+    /** Fork a Claude conversation at one of your messages: a new conversation in the same task with the history
+        before that message (a copy of the transcript, see the SDK's forkSession), and the message in its message
+        box, to change and send again. The original stays as it is. Returns the new conversation's id */
+    async forkConversation({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
+      const conv = getConversation(await readState(), taskId, convId);
+      if (isTerminal(conv) || !conv.sessionId)
+        throw new Error("Only a Claude conversation that has started can be forked");
+      const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId);
+      const name = `${conv.name} (fork)`;
+      //Forking from the first message: there is no history to copy, the fork starts a new session when you send
+      const sessionId = previousId ? (await forkSession(conv.sessionId, { dir: conv.cwd, upToMessageId: previousId, title: name })).sessionId : "";
+
+      const newConvId = newConversationId();
+      await updateState(state => {
+        const task = getTask(state, taskId);
+        task.conversations.push({
+          id: newConvId,
+          sessionId,
+          name,
+          ...(conv.nameSetByUser ? { nameSetByUser: true } : {}),
+          prompt: sessionId ? conv.prompt : "",
+          started: new Date().toISOString(),
+          startFolder: conv.startFolder,
+          cwd: conv.cwd,
+          ...(conv.permissionMode ? { permissionMode: conv.permissionMode } : {}),
+          ...(conv.model ? { model: conv.model } : {})
+        });
+        touchTask(task);
+      });
+      await setConversationDraft(taskId, newConvId, text);
+      return newConvId;
     },
 
     /** Start a terminal conversation: a bash shell in the task's primary folder */
@@ -551,6 +713,10 @@ export function createAPI(services: Services) {
       const images = checkPromptImages(sentImages);
       if (!text.trim() && !images.length)
         return;
+      //"/blocked <what>": Claude registers the blocker (see blockers.ts)
+      const blockedReason = parseBlockedCommand(text);
+      if (blockedReason !== null)
+        text = expandBlockedCommand(blockedReason);
       const conv = await updateState(state => {
         const found = getConversation(state, taskId, convId);
         if (isTerminal(found))
@@ -563,8 +729,11 @@ export function createAPI(services: Services) {
       });
       //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
       //task's other folders as they are now
-      const additional = await getAdditionalFolders(taskId, conv.cwd);
-      conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
+      const additional = await getAdditionalFolders(taskId, convId, conv.cwd);
+      //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
+      //must go to Claude right away
+      await handleBlockers(convId, false);
+      conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "", blockerCommand: blockedReason !== null });
     },
 
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
@@ -615,6 +784,13 @@ export function createAPI(services: Services) {
       conversations.answerRequest(convId, String(requestId), { allow: answer.allow === true, answers: answer.answers, message: answer.message, always: answer.always === true });
     },
 
+    /** Cancel a message sent while Claude works, that Claude hasn't read yet (one of `queued` in the live state).
+        Returns its text and images, to put them back in the message box. Fails once Claude has read it */
+    async cancelQueuedMessage({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
+      checkNotArchived(getConversation(await readState(), taskId, convId)); //also checks that it exists in this task
+      return await conversations.cancelQueued(convId, String(messageId));
+    },
+
     /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */
     async stopConversation({ taskId, convId }: { taskId: string; convId: string }) {
       const conv = getConversation(await readState(), taskId, convId);
@@ -632,6 +808,8 @@ export function createAPI(services: Services) {
       checkNotArchived(conv);
       if (isTerminal(conv) || !dismissable.includes(getClaudeStatus(conv, conversations).status))
         throw new Error("This conversation doesn't wait for you");
+      //Resolved and stopped blockers are over, proposals are rejected
+      await handleBlockers(convId, true);
       await conversations.dismiss(convId);
     },
 
@@ -662,7 +840,7 @@ export function createAPI(services: Services) {
     async openConversationInTerminal({ taskId, convId }: { taskId: string; convId: string }) {
       const conv = getConversation(await readState(), taskId, convId);
       checkNotArchived(conv); //it would continue the conversation
-      const command = getResumeCommand(conv, await getAdditionalFolders(taskId, conv.cwd));
+      const command = getResumeCommand(conv, await getAdditionalFolders(taskId, convId, conv.cwd));
       if (!command)
         throw new Error("This conversation hasn't started yet");
       await openInTerminal(command);
@@ -681,8 +859,11 @@ export function createAPI(services: Services) {
         task.conversations = task.conversations.filter(c => c.id !== convId);
         touchTask(task);
       });
-      if (!isTerminal(conv))
+      if (!isTerminal(conv)) {
         await removeChatLog(taskId, convId);
+        await rm(getConversationFilesDir(taskId, convId), { recursive: true, force: true });
+        await removeBlockerHistory(taskId, convId);
+      }
       await removeDraft(taskId, convId);
     },
 
@@ -721,19 +902,86 @@ export function createAPI(services: Services) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
           throw e;
       }
+      if (!isTerminal(conv)) { //and the files handed over with it, and the history of its blockers
+        for (const dir of [getConversationFilesDir, getBlockersDir]) {
+          const [dirFrom, dirTo] = [dir(taskId, convId), dir(targetTaskId, convId)];
+          if (existsSync(dirFrom)) {
+            await rm(dirTo, { recursive: true, force: true });
+            await rename(dirFrom, dirTo);
+          }
+        }
+      }
       await moveDraft(taskId, convId, targetTaskId);
       if (!isTerminal(conv)) //its header names the task
         await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
     },
 
-    /** The unsent texts in the task's message box, by conversation id ("": for a new conversation). See drafts.ts */
+    /* Blockers (see blockers.ts). The conversation's blockers come with listConversations */
+
+    /** Accept a blocker Claude proposed: it is checked from now on */
+    async acceptBlocker({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
+      checkNotArchived(getConversation(await readState(), taskId, convId));
+      await acceptBlocker(taskId, convId, String(blockerId));
+    },
+
+    /** Remove a blocker with the history of its checks. Rejecting a proposal removes it too */
+    async removeBlocker({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
+      await removeBlocker(taskId, convId, String(blockerId));
+    },
+
+    /** Check a stopped blocker again, as often as at the start */
+    async resumeBlocker({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
+      checkNotArchived(getConversation(await readState(), taskId, convId));
+      await resumeBlocker(taskId, convId, String(blockerId));
+    },
+
+    /** Change a blocker's summary, the instructions of its check or its intervals (minutes). What's left out stays */
+    async updateBlocker({ taskId, convId, blockerId, summary, checkPrompt, intervalMinutes, maxIntervalMinutes }: { taskId: string; convId: string; blockerId: string; summary?: string; checkPrompt?: string; intervalMinutes?: number; maxIntervalMinutes?: number }) {
+      await updateBlocker(taskId, convId, String(blockerId), {
+        ...typeof summary === "string" ? { summary } : {},
+        ...typeof checkPrompt === "string" ? { checkPrompt } : {},
+        ...intervalMinutes !== undefined ? { intervalMinutes: Number(intervalMinutes) } : {},
+        ...maxIntervalMinutes !== undefined ? { maxIntervalMinutes: Number(maxIntervalMinutes) } : {}
+      });
+    },
+
+    /** Check a blocker now, outside its schedule. It runs in the background */
+    async checkBlockerNow({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
+      if (!services.blockers)
+        throw new Error("Blockers aren't checked here");
+      await services.blockers.checkNow(taskId, convId, String(blockerId));
+    },
+
+    /** The checks in a blocker's history, newest first, with their outcome, tokens and cost */
+    async listBlockerChecks({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
+      findBlocker(await readState(), taskId, convId, String(blockerId));
+      return await listChecks(taskId, convId, String(blockerId));
+    },
+
+    /** One check of a blocker as chat items: its instructions, what it did, and its outcome */
+    async getBlockerCheck({ taskId, convId, blockerId, checkId }: { taskId: string; convId: string; blockerId: string; checkId: string }): Promise<ChatItem[]> {
+      findBlocker(await readState(), taskId, convId, String(blockerId));
+      return await readCheck(taskId, convId, String(blockerId), String(checkId), await getChatFolders(taskId, convId));
+    },
+
+    /** The unsent texts in the task's message box, by conversation id, and the drafts for new conversations by their draft id ("new-<hex>"). See drafts.ts */
     async getDrafts({ taskId }: { taskId: string }): Promise<Drafts> {
       return await getDrafts(taskId);
     },
 
-    /** Save (or with an empty text or null: remove) the draft for a conversation, or with convId "" for a new one */
+    /** Save (or with an empty text or null: remove) the draft for a conversation, or with a draft id ("new-<hex>") a draft for a new conversation */
     async saveDraft({ taskId, convId, draft }: { taskId: string; convId: string; draft: Draft | null }) {
       await saveDraft(taskId, convId, draft);
+    },
+
+    /** Throw away a draft for a new conversation, with the files attached to it */
+    async discardDraft({ taskId, draftId }: { taskId: string; draftId: string }) {
+      await discardDraft(taskId, draftId);
+    },
+
+    /** Remove a file attached to a draft for a new conversation */
+    async removeDraftFile({ taskId, draftId, name }: { taskId: string; draftId: string; name: string }) {
+      await removeDraftFile(taskId, draftId, name);
     },
 
     /** Claude's plan usage limits as last fetched (see usage.ts), null if not (yet) known. Every browser gets them

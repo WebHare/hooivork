@@ -13,6 +13,8 @@ export interface ConversationListProps {
   showWorkspace: boolean;
   /** Above the list, eg. a pulldown to choose the workspace */
   header?: ReactNode;
+  /** Leave out the buttons below the list (their actions are in the context menu too), eg. in a narrow view */
+  compact?: boolean;
   /** The line above the list, eg. the workspace's folder */
   hint: string;
   /** The archived conversations in the workspace, and whether to show them */
@@ -67,13 +69,13 @@ export function ConversationList(props: ConversationListProps) {
           ]} />
       </div>
       <div className="pane__bar pane__bar--bottom">
-        <div className="buttons">
+        {!props.compact && <div className="buttons">
           <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ taskId: conversation.taskId, convId: conversation.id }))}>Open in Terminal</button>
           <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }))}>Stop</button>
           <button disabled={!conversation} onClick={props.onSettings}>Settings…</button>
           <button disabled={!conversation} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>
-        </div>
-        {conversation && <div className="hint">Working in {conversation.cwd}</div>}
+        </div>}
+        {conversation && !props.compact && <div className="hint">Working in {conversation.cwd}</div>}
         <label className="checkbox">
           <input type="checkbox" checked={props.showArchived} onChange={e => props.onShowArchivedChange(e.target.checked)} />
           Show archived conversations{props.archivedCount > 0 && ` (${props.archivedCount})`}

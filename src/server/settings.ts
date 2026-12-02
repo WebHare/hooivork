@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { defaultSettings, sendKeys, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, sendKeys, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 
 export { defaultSettings, type Settings };
@@ -14,10 +14,19 @@ export { defaultSettings, type Settings };
 /** Emits "changed" (the new Settings) after the settings file was written */
 export const settingsEvents = new EventEmitter;
 
+/** A whole number in the range, or undefined */
+function inRange(value: unknown, [min, max]: readonly [number, number]): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+}
+
 /** Keep the known settings with a valid value, use the default for the others */
 function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
   return {
-    sendKey: sendKeys.includes(input.sendKey as Settings["sendKey"]) ? input.sendKey as Settings["sendKey"] : defaultSettings.sendKey
+    sendKey: sendKeys.includes(input.sendKey as Settings["sendKey"]) ? input.sendKey as Settings["sendKey"] : defaultSettings.sendKey,
+    collapseToolCalls: typeof input.collapseToolCalls === "boolean" ? input.collapseToolCalls : defaultSettings.collapseToolCalls,
+    blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
+    blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
+    blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel
   };
 }
 

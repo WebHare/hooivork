@@ -9,6 +9,7 @@ The dialog works like macOS Settings:
 
 - A sidebar on the left lists its pages; clicking one shows it on the right. It always opens on **General**.
   - **General**: the settings below, and whether this browser shows notifications.
+  - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
   - Below that a page for each enabled plugin that has settings (eg. **WebHare**), built from what the plugin
     describes. When the plugin is disabled (here or in another browser) while its page is shown, the dialog goes
@@ -48,3 +49,35 @@ Which key sends what you typed in the message box below a Claude conversation:
 - When the message can't be sent (eg. Claude is still working on a turn), the send key does nothing; with `enter` it
   doesn't add a new line either.
 - The Send button always sends.
+
+## Blockers (`blockerMaxChecks`, `blockerMaxInterval`, `blockerModel`)
+
+How the blockers of conversations are checked (see "Blockers" in [conversations.md](conversations.md)), on the
+**Blockers** page of the dialog.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `blockerMaxChecks` | 50 | A blocker stops after this many checks since it was accepted or last resumed (1 to 1000). Check now counts too. It is also how many checks of a blocker keep their full history: older files are deleted, the totals of the blocker keep counting them |
+| `blockerMaxInterval` | 240 | The longest time between two checks, in minutes (5 to 10080, a week): the backoff stops growing there. Also the default and the maximum for the longest interval that Claude gives a blocker. A lower value applies to the intervals scheduled from then on |
+| `blockerModel` | `haiku` | The model of the checks: `haiku`, `sonnet` or `opus` |
+
+- The numbers are saved when the field loses the focus or on Enter; a value outside the range is refused with an
+  error.
+- With the defaults and an interval of 10 minutes, a blocker is checked after 10, 20, 40, 80 and 160 minutes and
+  then every 4 hours: it reaches 50 checks after about 8 days.
+
+## Collapsing tool calls (`collapseToolCalls`)
+
+Whether a run of 2 or more consecutive tool calls in a chat is shown as one line with a summary that you can expand,
+eg. "Read 3 files, ran 2 commands" (see "Showing it" in [conversations.md](conversations.md)).
+
+| Value | Effect |
+|---|---|
+| `true` (default) | Runs of tool calls are collapsed into one line |
+| `false` | Every tool call is a line of its own |
+
+- It's the checkbox under **Chat** on the General page.
+- Open chats switch right away. A conversation's log follows the setting the next time it's written (at the end
+  of its next turn).
+- With either value, each tool call's own result can be expanded.
+

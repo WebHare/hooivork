@@ -7,8 +7,11 @@
 
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { groupToolCalls, isToolGroup, type ToolGroup } from "../shared/toolgroups.ts";
 import { escapeHTML, getChatItems, type ChatItem } from "./chatmodel.ts";
 import { getConversationLogPath, getTaskDir } from "./config.ts";
+import { getConversationFolders } from "./filelinks.ts";
+import { readSettings } from "./settings.ts";
 import { readState, type Conversation, type Task } from "./state.ts";
 
 const style = `
@@ -27,6 +30,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .notice { align-self: center; padding: 2px 10px; font-size: 12px; font-style: italic; color: #666; }
 .tool { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .tool__name { font-weight: 600; }
+.tool__call > summary, .toolgroup > summary { cursor: pointer; }
+.tool__result { margin: 4px 0 0; max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; color: #333; }
+.tool__more { font-style: italic; }
+.tool__failed { color: #b00020; font-weight: 600; }
+.toolgroup { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
+.toolgroup > summary { font-weight: 600; }
+.toolgroup__items { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; }
+.toolgroup__items .tool { border-left: none; padding: 0 0 0 12px; }
 .image { align-self: flex-start; max-width: 100%; }
 .userimage { align-self: flex-end; max-width: 80%; }
 .userimage .chat-image { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
@@ -48,8 +59,20 @@ th, td { border: 1px solid #ddd; padding: 4px 8px; }
 @media print { body { background: #fff; } .assistant { box-shadow: none; border: 1px solid #ddd; } }
 `;
 
-/** The log as an HTML document. Item HTML is already safe to insert (see chatmodel.ts), everything else is escaped here */
-export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, items: ChatItem[], generated: Date): string {
+function renderItem(item: ChatItem) {
+  return `<div class="item ${item.role}">${item.html}</div>`;
+}
+
+/** A run of tool calls as one line you can expand, like in the chat */
+function renderGroup(group: ToolGroup<ChatItem>) {
+  const failed = group.failed ? `<span class="tool__failed"> · ${group.failed} failed</span>` : "";
+  return `<details class="item toolgroup"><summary>${escapeHTML(group.summary)}${failed}</summary>`
+    + `<div class="toolgroup__items">${group.items.map(renderItem).join("\n")}</div></details>`;
+}
+
+/** The log as an HTML document. Item HTML is already safe to insert (see chatmodel.ts), everything else is escaped
+    here. With `collapseToolCalls`, runs of tool calls are grouped as in the chat */
+export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, items: ChatItem[], generated: Date, { collapseToolCalls = true } = {}): string {
   const facts: Array<[string, string]> = [
     ["Workspace", task.title],
     ["Started", new Date(conv.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })],
@@ -75,7 +98,7 @@ export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, ite
 ${facts.filter(([, value]) => value).map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("\n")}
 </dl>
 </header>
-${items.map(item => `<div class="item ${item.role}">${item.html}</div>`).join("\n")}
+${(collapseToolCalls ? groupToolCalls(items) : items).map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry)).join("\n")}
 </main>
 </body>
 </html>
@@ -90,13 +113,14 @@ export async function writeChatLog(taskId: string, convId: string): Promise<stri
   const conv = task?.conversations.find(c => c.id === convId);
   if (!task || !conv || conv.type === "terminal")
     return null;
-  const items = await getChatItems(conv.sessionId, conv.cwd);
+  const items = await getChatItems(conv.sessionId, conv.cwd, new Set, await getConversationFolders(task, conv));
   if (!items.length)
     return null; //no transcript (yet). Don't replace an earlier log by an empty one
 
   const file = getConversationLogPath(taskId, convId);
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file + ".tmp", renderChatLog(task, conv, items, new Date));
+  const { collapseToolCalls } = await readSettings();
+  await writeFile(file + ".tmp", renderChatLog(task, conv, items, new Date, { collapseToolCalls }));
   await rename(file + ".tmp", file);
 
   /* The task or conversation may have been removed while we were writing. deleteTask and removeConversation update

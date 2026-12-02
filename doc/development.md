@@ -35,6 +35,9 @@ Vite dev process for this project") unless it gets that flag.
 Hot-reloading the terminal's or the chat's own code creates that pane again: a terminal replays its log, a chat
 fetches its items. Editing `src/client/socket.ts` reconnects the WebSocket.
 
+The VS Code extension isn't part of this: build it with `npm run build:vscode` and reload its window, see
+[vscode-extension.md](vscode-extension.md).
+
 ## Checks
 
 ```sh
@@ -73,7 +76,7 @@ const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50 });
 A message sent while a turn runs waits in the fake until the script takes it into the turn with
 `yield* turn.takeQueued()` (as Claude Code does when it gets tool results; `await turn.messageArrived()` waits for
 one), or else starts the next run. The fake sends the `command_lifecycle` and `user_message_uuids` Claude Code sends
-for it.
+for it. Its `cancelAsyncMessage()` drops a message no run took yet, like Claude Code's `cancel_async_message`.
 
 `until(runner, convId, live => ...)` in `test/helpers.ts` waits for a live state.
 
@@ -148,7 +151,7 @@ GitHub Actions (`.github/workflows/build.yml`) runs `./test.sh` on Linux and mac
 (the `build` job is the one check to require for merging), and publishes to npm when a tag `v<version>` is pushed:
 
 ```sh
-npm version <patch|minor|major>   # updates package.json and package-lock.json, commits and tags v<version>
+npm version <patch|minor|major>   # updates package.json, package-lock.json and the VS Code extension's version, commits and tags v<version>
 git push github main --follow-tags
 ```
 

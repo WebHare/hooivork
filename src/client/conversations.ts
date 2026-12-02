@@ -1,9 +1,11 @@
-/* What the views of conversations share: the rows of the conversation list (including the (New) rows), fetching
+/* What the views of conversations share: the rows of the conversation list (including the drafts for new
+   conversations), fetching
    them, keeping up with the backend's changes, and telling it what you look at. Used by App.tsx, which shows all
    workspaces, and by views that show a single workspace. */
 
 import { useCallback, useEffect, useState } from "react";
 import { api, type ConversationRow, type TaskDetails, type TaskRow } from "./api.ts";
+import { isNewDraftId, type NewDraftRow } from "./drafts.ts";
 import { closeNotification } from "./notifications.ts";
 import { socket } from "./socket.ts";
 
@@ -13,20 +15,17 @@ export type ConversationItem = ConversationRow & { taskId: string; workspace: st
 /** The drag type of a conversation that can move to another workspace. Its data: `{ taskId, convId }` as JSON */
 export const conversationDragType = "application/x-hooivork-conversation";
 
-/** The key of a workspace's (New) row in the conversation list: the conversation you're writing the first message
-    for. It isn't a conversation yet, its message is the workspace's draft for a new conversation (see drafts.ts) */
-const newRowPrefix = "*new*/";
-export const newRowId = (taskId: string) => newRowPrefix + taskId;
-export const isNewRow = (c: { id: string }) => c.id.startsWith(newRowPrefix);
-/** The workspace of a row's id, if it is a (New) row */
-export const newRowTaskId = (id: string) => id.startsWith(newRowPrefix) ? id.slice(newRowPrefix.length) : undefined;
+/** Whether a row in the conversation list is a draft for a new conversation: the conversation you're writing the
+    first message for. It isn't a conversation yet; its key is the draft's id (see drafts.ts) */
+export const isNewRow = (c: { id: string }) => isNewDraftId(c.id);
 
-/** The (New) row of a workspace */
-export function makeNewRow(task: Pick<TaskRow, "id" | "title">, startedAt: string): ConversationItem {
+/** The row of a draft for a new conversation. `startedAt`: when the list was shown, so drafts sort above the
+    conversations by age */
+export function makeNewRow(task: Pick<TaskRow, "id" | "title">, draft: NewDraftRow, startedAt: string): ConversationItem {
   return {
-    id: newRowId(task.id), taskId: task.id, workspace: task.title, name: "(New)", type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
+    id: draft.id, taskId: task.id, workspace: task.title, name: `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, archived: "",
-    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false
+    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false, blockers: []
   };
 }
 

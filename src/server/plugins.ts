@@ -64,8 +64,10 @@ export interface PluginSettingField {
   key: string;
   title: string;
   /** "text": a string. "command": a command with its arguments, stored as an array of strings and edited as one
-      line (arguments with spaces in quotes) */
-  type: "text" | "command";
+      line (arguments with spaces in quotes). "checkbox": a boolean, with `title` as the checkbox's label */
+  type: "text" | "command" | "checkbox";
+  /** "checkbox": its value while the setting isn't stored */
+  default?: boolean;
   /** Shown below the field, eg. what happens when it is empty */
   hint?: string;
   placeholder?: string;
