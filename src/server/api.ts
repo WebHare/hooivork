@@ -24,7 +24,7 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
+import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
 import { addWorkLocation, listWorkLocations, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
@@ -112,6 +112,16 @@ function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): Status
   if (conv.dismissed)
     return "dismissed";
   return conv.sessionId ? "done" : "new";
+}
+
+/** The statuses that a message you started typing in the conversation's message box (its draft) turns into Draft:
+    the conversation waits for that message. It goes back when you send it or clear the message box */
+const draftable: StatusKey[] = ["done", "dismissed", "new"];
+
+/** The status as the lists show it: Draft instead of Done, Dismissed or Not started when the conversation's draft
+    has text. Not used for what you can do with it (dismiss, archive) */
+function withDraft<T extends { status: StatusKey; label: string; detail: string }>(status: T, hasDraft: boolean): T {
+  return hasDraft && draftable.includes(status.status) ? { ...status, status: "draft", label: statusLabels.draft, detail: "" } : status;
 }
 
 /** The status of a Claude conversation, with its label and detail: what Claude wants, what the background tasks do,
@@ -286,12 +296,13 @@ export function createAPI(services: Services) {
       return await Promise.all(state.tasks.map(async task => {
         //Archived conversations and terminals are done with: they don't count
         const active = task.conversations.filter(conv => !conv.archived);
-        const statuses = await Promise.all(active.map(conv => getConversationStatus(task.id, conv, services)));
+        const drafts = await getDraftSummary(task.id);
+        const statuses = await Promise.all(active.map(async conv => withDraft(await getConversationStatus(task.id, conv, services), drafts.withText.has(conv.id))));
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
         const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
         const ranks = active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread)));
-        if (await countNewConversationDrafts(task.id))
+        if (drafts.newDrafts)
           ranks.push(taskStatusOrder.indexOf("draft"));
         const best = Math.min(...ranks);
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
@@ -558,6 +569,7 @@ export function createAPI(services: Services) {
 
     async listConversations({ taskId }: { taskId: string }) {
       const task = getTask(await readState(), taskId);
+      const drafts = await getDraftSummary(taskId);
       return await Promise.all(task.conversations.map(async conv => {
         if (isTerminal(conv)) {
           const { status, label, term } = await getConversationStatus(taskId, conv, services);
@@ -586,7 +598,9 @@ export function createAPI(services: Services) {
             blockers: [] as Array<ReturnType<typeof toBlockerRow>>
           };
         }
-        const { status, label, detail, live } = getClaudeStatus(conv, conversations);
+        const claudeStatus = getClaudeStatus(conv, conversations);
+        const { live, status: baseStatus } = claudeStatus; //what you can do with it ignores the draft, see withDraft
+        const { status, label, detail } = withDraft(claudeStatus, drafts.withText.has(conv.id));
         return {
           id: conv.id,
           name: conv.name,
@@ -603,13 +617,13 @@ export function createAPI(services: Services) {
           /** It can move to another workspace: only while Claude Code doesn't run for it, see moveConversation */
           canMove: !conversations.isActive(conv.id),
           /** It has a question, needs input or has to be resumed: see dismissConversation */
-          canDismiss: !conv.archived && dismissable.includes(status),
+          canDismiss: !conv.archived && dismissable.includes(baseStatus),
           //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
           canSend: !conv.archived,
           /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
           archived: conv.archived ?? "",
-          /** It is Done or Dismissed: see archiveConversation */
-          canArchive: !conv.archived && archivable.includes(status),
+          /** It is Done or Dismissed (also with a draft): see archiveConversation */
+          canArchive: !conv.archived && archivable.includes(baseStatus),
           /** "" is Claude Code's default */
           /** The name follows Claude's title of the conversation */
           nameFromClaude: !conv.nameSetByUser,

@@ -79,6 +79,10 @@ conversations" below).
   Claude works" in [conversations.md](conversations.md)) puts it back in that conversation's draft: its text below
   what is there already (separated by an empty line), its images added to the attached ones, the cursor at the end.
   If Claude has already read it, an error says so and the draft stays as it is.
+- **Status**: while the draft of a conversation that is Done, Dismissed or Not started has text (not only
+  whitespace), the conversation's status is **Draft**, like a Draft #<number> row, and so is its workspace's (unless
+  something more urgent). Sending the message, or clearing the message box, makes it Done, Dismissed or Not started
+  again. The backend goes by the saved draft, so the status follows a moment (¾ s) after you type.
 - **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
 - **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
@@ -342,7 +346,8 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
   newest update is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
-  Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row), Background task,
+  Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
+  conversation that is Done, Dismissed or Not started), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 

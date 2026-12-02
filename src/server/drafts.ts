@@ -197,14 +197,28 @@ async function copyAttachments(dir: string, files: Awaited<ReturnType<typeof che
   }
 }
 
-/** Emits "changed" (the task id) when a draft for a new conversation appears or goes away: they show in the
-    task's status (see listTasks in api.ts). Emits "set" (task id, conversation or draft id, Draft) when a draft was
+/** Emits "changed" (the task id) when a draft for a new conversation appears or goes away, or the draft of a
+    conversation gets text or loses it: they show in the statuses (see listTasks and listConversations in api.ts). Emits "set" (task id, conversation or draft id, Draft) when a draft was
     written by something else than a browser (Claude's draft_new_conversation, a fork), so the browsers show it */
 export const draftEvents = new EventEmitter;
 
 /** How many drafts for new conversations the task has (their rows in the browser) */
 export async function countNewConversationDrafts(taskId: string) {
   return newDrafts(await enqueue(taskId, () => readDrafts(taskId))).length;
+}
+
+/** Whether a conversation's draft has text: a message you started typing but haven't sent (its status is then Draft
+    instead of Done, see listConversations in api.ts). Only whitespace doesn't count */
+const hasText = (draft: Draft | undefined) => Boolean(draft?.text.trim());
+
+/** What the task's drafts mean for its statuses: how many drafts for new conversations it has, and the ids of the
+    conversations whose draft has text */
+export async function getDraftSummary(taskId: string) {
+  const drafts = await enqueue(taskId, () => readDrafts(taskId));
+  return {
+    newDrafts: newDrafts(drafts).length,
+    withText: new Set(Object.entries(drafts).filter(([id, draft]) => !isValidNewDraftId(id) && hasText(draft)).map(([id]) => id))
+  };
 }
 
 /** The drafts of the task, after the writes that are still pending (eg. the one a page sent while reloading) */
@@ -241,7 +255,7 @@ export async function saveDraft(taskId: string, convId: string, draft: Draft | n
     else
       return;
     await writeDrafts(taskId, drafts);
-    if (isNew && existed !== Boolean(checked))
+    if (isNew ? existed !== Boolean(checked) : hasText(stored) !== hasText(checked ?? undefined))
       draftEvents.emit("changed", taskId);
   });
 }
@@ -345,13 +359,17 @@ export async function takeDraftFiles(taskId: string, draftId: string, convId: st
     at its end, and show it in the browsers */
 export async function setConversationDraft(taskId: string, convId: string, text: string) {
   const draft = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
-  await enqueue(taskId, async () => {
+  const hadText = await enqueue(taskId, async () => {
     getConversation(await readState(), taskId, convId);
     const drafts = await readDrafts(taskId);
+    const had = hasText(drafts[convId]);
     drafts[convId] = draft;
     await writeDrafts(taskId, drafts);
+    return had;
   });
   draftEvents.emit("set", taskId, convId, draft);
+  if (hadText !== hasText(draft))
+    draftEvents.emit("changed", taskId);
 }
 
 /** Remove the draft of a conversation that is removed from the task */
@@ -376,12 +394,15 @@ export async function moveDraft(taskId: string, convId: string, targetTaskId: st
     }
     return moving;
   });
-  if (draft)
+  if (draft) {
     await enqueue(targetTaskId, async () => {
       const drafts = await readDrafts(targetTaskId);
       drafts[convId] = draft;
       await writeDrafts(targetTaskId, drafts);
     });
+    if (hasText(draft))
+      draftEvents.emit("changed", targetTaskId);
+  }
 }
 
 /** What goes along with the first message of a conversation started from a draft with files: a paragraph with their

@@ -466,6 +466,7 @@ After every turn (finished, failed or stopped) the conversation is written to
 | Resume - Working, Resume - Needed input, Resume - Error | The backend was restarted while the conversation was Working, Needed your input or had an Error (see below) |
 | Dismissed | You dismissed what the conversation wanted from you (see below). Otherwise the same as Done |
 | Not started | No session id yet |
+| Draft | Done, Dismissed or Not started, but you started typing a message in its message box and haven't sent it (its draft has text other than whitespace, see "Drafts" in [ui.md](ui.md)). It goes back to Done, Dismissed or Not started when you send the message or clear the message box. The more urgent statuses above come first. What you can do with it (eg. archive it) goes by the status without the draft |
 | Archived | You archived it, or Claude did when you asked it to (see "Archiving"). Read-only, and hidden unless archived conversations are shown |
 
 ### What Claude wants after a turn
@@ -550,8 +551,8 @@ Unarchiving removes `archived`, and it is Done or Dismissed again.
 ### A task's status
 
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
-Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Background
-task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
+Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Draft (a
+draft for a new conversation, or a conversation with a message started in its message box), Background task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
 Not started, Shell ended. For Blocked and Unblocked the task's status has the blockers' summaries too, eg.
 "Blocked: wait for #3298".
 Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab shows how many conversations
