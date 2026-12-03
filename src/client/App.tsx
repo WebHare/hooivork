@@ -349,9 +349,9 @@ export function App() {
       render: t => <>{t.statusLabel}{t.statusDetail && <span className="status__detail">: {t.statusDetail}</span>}</>
     },
     {
-      key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone, cellClass: t => t.todos && t.todosDone === t.todos ? "todos--done" : undefined,
-      title: t => t.todos ? `${t.todosDone} of ${t.todos} todo items done` : undefined,
-      render: t => t.todos ? `${t.todosDone}/${t.todos}` : ""
+      key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone,
+      title: t => t.todos ? `${t.todos - t.todosDone} of ${t.todos} todo items still to do` : undefined,
+      render: t => t.todos - t.todosDone || ""
     }
   ], []);
 

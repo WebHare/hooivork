@@ -551,10 +551,6 @@ textarea {
   white-space: nowrap;
 }
 
-.grid .todos--done {
-  color: var(--muted);
-}
-
 /* The context menu (components/ContextMenu.tsx) */
 
 .contextmenu {

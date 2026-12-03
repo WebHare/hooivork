@@ -353,8 +353,8 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   workspace. Nothing is stored until OK, Cancel or Esc leaves everything as it was.
 - **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
-- **The list** shows the title, the status of its most urgent conversation and its todos. The workspace updated
-  last is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
+- **The list** shows the title, the status of its most urgent conversation and its open todos. The workspace
+  updated last is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
   Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
   conversation that is Done, Dismissed or Not started), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
@@ -473,8 +473,8 @@ conversations; the two share that column half and half, and the border between t
 - **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
   isn't saved.
 - **Deleting** an item is in its context menu, after confirming.
-- **In the workspace list**, the Todos column shows how many items are done of how many there are (`2/5`), in both
-  views. It is empty for a task without todo items, and greyed out when all are done.
+- **In the workspace list**, the Todos column shows how many items are still to do (`3`), in both views. It is
+  empty when there are none left (or no items at all). Its tooltip says how many are left of how many there are.
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its
   place in the workspace list.
 - **Claude** can add items, read the list and complete or reopen items, with the tools `add_todo`, `list_todos` and
