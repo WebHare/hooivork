@@ -343,9 +343,10 @@ export function App() {
   });
 
   const taskColumns = useMemo((): GridColumn<TaskRow>[] => [
-    { key: "title", name: "Workspace", width: 260, render: t => t.title, sortValue: t => t.title, cellClass: t => t.unread ? "unread" : undefined },
+    { key: "title", name: "Workspace", width: 260, render: t => t.title, title: t => t.title, sortValue: t => t.title, cellClass: t => t.unread ? "unread" : undefined },
     {
-      key: "status", name: "Status", width: 140, sortValue: t => t.statusLabel, cellClass: t => `status status--${t.status}`, title: t => t.statusDetail || undefined,
+      key: "status", name: "Status", width: 140, sortValue: t => t.statusLabel, cellClass: t => `status status--${t.status}`,
+      title: t => t.statusDetail ? `${t.statusLabel}: ${t.statusDetail}` : t.statusLabel,
       render: t => <>{t.statusLabel}{t.statusDetail && <span className="status__detail">: {t.statusDetail}</span>}</>
     },
     {
