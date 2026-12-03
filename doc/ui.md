@@ -19,6 +19,9 @@ prompt cache" in [conversations.md](conversations.md)). Once that cache has expi
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
+The message box grows with what you type, from its four lines up to 30% of the height of the conversation pane, and
+then scrolls (`autogrow.ts`). Dragging its corner sizes it by hand until you type again.
+
 **Escape** in the message box stops the conversation's running turn, the same as Stop in the conversation list (see
 "Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog, a menu
 or the terminal is unchanged: the terminal gets it, for the shell.
@@ -457,7 +460,9 @@ but its chat or terminal log stays, and you can get it back.
 Every workspace has its own todo list, for the things you still have to do for it. It sits below the workspace's
 conversations; the two share that column half and half, and the border between them can be dragged.
 
-- **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list.
+- **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list. A long title
+  wraps: the field grows with it, up to 30% of the todo list's height, and then scrolls. An item is one line, so a line
+  break (eg. in pasted text) becomes a space.
 - **Completing.** Tick the item's checkbox, or press Space on it. A completed item disappears from the list, and
   the selection moves to the item that takes its place. Unticking it makes it to do again.
 - **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The

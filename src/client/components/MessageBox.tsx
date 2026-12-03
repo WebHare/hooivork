@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 import { api } from "../api.ts";
+import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
 import { useSettings } from "../settings.ts";
@@ -60,6 +61,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   const { text: message, attachments } = draft;
   /** The files Claude attached to the selected draft for a new conversation */
   const files = !conversation && draftId ? draft.files ?? [] : [];
+  useAutoGrow(draft.textareaRef, message);
   /** The prompt cache of the selected Claude conversation expired: an overlay covers the message box until you
       dismiss it (CacheExpiredOverlay.tsx) */
   const cacheExpired = useCacheExpiredOverlay(conversation?.id ?? "", conversation?.type === "claude" ? context : null);
