@@ -15,6 +15,7 @@ import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
 import { getResultContextWindow } from "./contextstats.ts";
+import { recordContextWindows } from "./models.ts";
 
 export interface LiveState {
   convId: string;
@@ -926,6 +927,7 @@ export class ConversationRunner extends EventEmitter {
         break;
       case "result":
         live.finalText = msg.subtype === "success" && !msg.is_error ? msg.result : "";
+        await recordContextWindows(msg.modelUsage);
         await this.recordContextWindow(live.convId, getResultContextWindow(msg.modelUsage));
         this.changed(live, msg.is_error && !live.stopped ? { error: msg.subtype === "success" ? "Error" : msg.subtype } : {}, true);
         break;

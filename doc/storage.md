@@ -19,6 +19,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   config.yml                         configuration (you edit this)
   settings.yml                       the settings changed in the UI (the backend writes this)
   plugins.yml                        the enabled plugins and their settings (the backend writes this)
+  models.json                        the context window Claude Code last reported per model (the backend writes this)
   workspaces.yml                     the workspaces (tasks in the code) and their conversations
   token                              the access token
   workspaces/
@@ -91,6 +92,17 @@ host: 127.0.0.1       # see "Access control" in architecture.md before changing 
 plugins:              # only until plugins.yml exists: the plugins to enable, with their settings. See plugins.md
   webhare:
     command: [/path/to/runkit, "@myserver", wh]
+```
+
+## models.json
+
+The context window Claude Code last reported for each model it ran (in the `modelUsage` of a turn's result), by model
+id without what Claude Code adds to it (eg. `[1m]`). The context meter uses it for a conversation that hasn't reported
+a window of its own yet (see "Context and prompt cache" in [conversations.md](conversations.md)). Only the backend
+writes it; deleting it only makes the meter fall back to the table in `src/server/models.ts` until the next turn.
+
+```json
+{ "contextWindows": { "claude-haiku-4-5-20251001": 200000, "claude-opus-5-5": 1000000 } }
 ```
 
 ## settings.yml

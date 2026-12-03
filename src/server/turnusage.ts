@@ -3,12 +3,12 @@
 
    Worked out from the usage Claude Code writes into the transcript with every response, like the context meter
    (contextstats.ts), but this also counts the responses of subagents: they have transcripts of their own, and each
-   of their responses counts for the turn that ran when it came in. The costs come from pricing.ts */
+   of their responses counts for the turn that ran when it came in. The costs come from models.ts */
 
 import { getSubagentMessages, listSubagents } from "@anthropic-ai/claude-agent-sdk";
 import { isNotFromUser } from "./chatmodel.ts";
 import { emptyCounts, toCounts, type TokenCounts, type Usage, type UsageMessage } from "./contextstats.ts";
-import { getResponseCost } from "./pricing.ts";
+import { getResponseCost } from "./models.ts";
 
 /** Tokens and cost of some responses together */
 export interface UsageAmount extends TokenCounts {

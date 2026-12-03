@@ -1,9 +1,9 @@
-/* Tests for the usage per turn (turnusage.ts) and the prices (pricing.ts) */
+/* Tests for the usage per turn (turnusage.ts) and the prices (models.ts) */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UsageMessage } from "../src/server/contextstats.ts";
-import { getModelPrices, getResponseCost } from "../src/server/pricing.ts";
+import { getModelPrices, getResponseCost } from "../src/server/models.ts";
 import { getTurnUsage } from "../src/server/turnusage.ts";
 
 type Message = UsageMessage & { uuid?: string };

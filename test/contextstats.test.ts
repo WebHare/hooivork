@@ -1,8 +1,23 @@
 /* Tests for the context and prompt cache stats from a transcript (contextstats.ts) */
 
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { getContextStats, getResultContextWindow, type UsageMessage } from "../src/server/contextstats.ts";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { after, beforeEach, test } from "node:test";
+import type { UsageMessage } from "../src/server/contextstats.ts";
+
+const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
+process.env.HOOIVORK_HOME = home; //before config.ts is loaded
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const { getContextStats, getResultContextWindow } = await import("../src/server/contextstats.ts");
+const { getContextWindow, loadModels, recordContextWindows, resetLearnedModels } = await import("../src/server/models.ts");
+
+beforeEach(() => {
+  rmSync(path.join(home, "models.json"), { force: true });
+  resetLearnedModels();
+});
 
 function response(id: string, timestamp: string, usage: object, extra: Partial<UsageMessage> = {}): UsageMessage {
   return { type: "assistant", timestamp, message: { id, model: "claude-opus-5-5", usage }, ...extra };
@@ -34,17 +49,43 @@ test("The context is the last response's input and output, the cache lives as lo
   assert.equal(stats.last.cacheRead, 20_060);
 });
 
-test("Without a 1-hour cache write the cache lives 5 minutes, and the context window is guessed", () => {
+test("Without a 1-hour cache write the cache lives 5 minutes", () => {
   const stats = getContextStats([
     response("msg1", "2026-12-02T10:00:00.000Z", { input_tokens: 10, output_tokens: 50, cache_creation_input_tokens: 300, cache_creation: { ephemeral_5m_input_tokens: 300, ephemeral_1h_input_tokens: 0 } })
   ])!;
   assert.equal(stats.cacheTtlSeconds, 300);
   assert.equal(stats.cacheExpires, "2026-12-02T10:05:00.000Z");
-  assert.equal(stats.contextWindow, 200_000);
+});
 
-  //More than 200k tokens can only fit in a 1M window, whatever was stored
-  const big = getContextStats([response("msg1", "2026-12-02T10:00:00.000Z", { input_tokens: 250_000, output_tokens: 1 })], 200_000)!;
-  assert.equal(big.contextWindow, 1_000_000);
+test("Without a window reported for the conversation, the model's counts: learned, else from the table", async () => {
+  const opus = [response("msg1", "2026-12-02T10:00:00.000Z", { input_tokens: 57_000, output_tokens: 500 })];
+  assert.equal(getContextStats(opus)!.contextWindow, 1_000_000, "from the table");
+  assert.equal(getContextWindow("claude-haiku-4-5-20251001"), 200_000, "from the table, by prefix");
+  assert.equal(getContextWindow("claude-unknown-9"), 200_000, "a model not in the table");
+  assert.equal(getContextWindow("claude-unknown-9[1m]"), 1_000_000, "a [1m] model");
+
+  await recordContextWindows({ "claude-opus-5-5[1m]": { contextWindow: 2_000_000 }, "claude-unknown-9": { contextWindow: 400_000 } });
+  assert.equal(getContextStats(opus)!.contextWindow, 2_000_000, "learned wins over the table");
+  assert.equal(getContextWindow("claude-unknown-9"), 400_000);
+  assert.equal(getContextStats(opus, 1_000_000)!.contextWindow, 1_000_000, "the conversation's own wins over the model's");
+
+  //Kept across a restart
+  assert.deepEqual(JSON.parse(readFileSync(path.join(home, "models.json"), "utf8")), { contextWindows: { "claude-opus-5-5": 2_000_000, "claude-unknown-9": 400_000 } });
+  resetLearnedModels();
+  assert.equal(getContextWindow("claude-unknown-9"), 200_000);
+  await loadModels();
+  assert.equal(getContextWindow("claude-unknown-9"), 400_000);
+});
+
+test("A window too small for what is in use gives way to the next size that fits", () => {
+  const big = [{ type: "assistant", timestamp: "2026-12-02T10:00:00.000Z", message: { id: "m", model: "claude-haiku-4-5", usage: { input_tokens: 250_000, output_tokens: 1 } } }];
+  assert.equal(getContextStats(big, 200_000)!.contextWindow, 1_000_000);
+});
+
+test("A broken models.json is ignored", async () => {
+  writeFileSync(path.join(home, "models.json"), "{ not json");
+  await loadModels();
+  assert.equal(getContextWindow("claude-unknown-9"), 200_000);
 });
 
 test("The context window of a result is that of its largest model", () => {
