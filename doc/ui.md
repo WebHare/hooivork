@@ -163,7 +163,9 @@ chat log):
 else the first one): a permalink to the file at the current commit, with the line(s). Hosts other than github.com
 are assumed to be GitLab.
 
-**Open in editor** in the browser opens the `vscode://file/…` URL, which the operating system hands to VS Code. In
+**Open in editor** in the browser opens the URL of the editor chosen in the settings (VS Code's `vscode://file/…` by
+default, or Nova's, see `editor` in [settings.md](settings.md)), which the operating system hands to that
+editor. In
 the VS Code extension the extension opens the file itself (see [vscode-extension.md](vscode-extension.md)).
 
 **Reading files** goes through the API calls `getFileView`, `getFileDiff` and `getFileWebLink` (`api.ts`), which

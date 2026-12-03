@@ -1,7 +1,7 @@
 /* The global settings (see shared/settings.ts and doc/settings.md) */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, type Settings } from "../../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, editors, type Settings } from "../../shared/settings.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
 import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
@@ -104,6 +104,11 @@ function GeneralSettings() {
     saveSettings({ collapseToolCalls }).catch((e: Error) => setError(e.message));
   }
 
+  function changeEditor(editor: Settings["editor"]) {
+    setError("");
+    saveSettings({ editor }).catch((e: Error) => setError(e.message));
+  }
+
   return <>
     <fieldset className="field">
       <legend className="field__label">Sending a message</legend>
@@ -120,6 +125,16 @@ function GeneralSettings() {
         <input type="checkbox" checked={settings.collapseToolCalls} onChange={e => changeCollapseToolCalls(e.target.checked)} />
         Collapse consecutive tool calls into one line with a summary, eg. "Read 3 files, ran 2 commands"
       </label>
+    </fieldset>
+    <fieldset className="field">
+      <legend className="field__label">Open in editor</legend>
+      {editors.map(([value, label]) => (
+        <label key={value} className="radio">
+          <input type="radio" name="editor" checked={settings.editor === value} onChange={() => changeEditor(value)} />
+          {label}
+        </label>
+      ))}
+      <div className="hint">The editor that opens a file you open from the chat (Open in editor, or Cmd/Ctrl+click on a file link). In the VS Code extension the file always opens in VS Code itself.</div>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">Notifications</legend>

@@ -13,6 +13,8 @@ export interface Settings {
   blockerMaxInterval: number;
   /** The model that checks blockers */
   blockerModel: "haiku" | "sonnet" | "opus";
+  /** The editor that Open in editor opens a file in (in the browser, through the editor's URL scheme) */
+  editor: "vscode" | "nova";
 }
 
 export const defaultSettings: Settings = {
@@ -20,12 +22,22 @@ export const defaultSettings: Settings = {
   collapseToolCalls: true,
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
-  blockerModel: "haiku"
+  blockerModel: "haiku",
+  editor: "vscode"
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
 
 export const blockerModels: ReadonlyArray<readonly [Settings["blockerModel"], string]> = [["haiku", "Haiku"], ["sonnet", "Sonnet"], ["opus", "Opus"]];
+
+export const editors: ReadonlyArray<readonly [Settings["editor"], string]> = [["vscode", "VS Code"], ["nova", "Nova"]];
+
+/** The URL that opens `file` (an absolute path) at `line` in the editor. The operating system hands it to the editor */
+export function editorUrl(editor: Settings["editor"], file: string, line?: number) {
+  if (editor === "nova")
+    return `nova://open?path=${encodeURIComponent(file)}${line ? `&line=${line}` : ""}`;
+  return `vscode://file${encodeURI(file)}${line ? `:${line}` : ""}`;
+}
 
 /** The ranges of the number settings: [minimum, maximum] */
 export const blockerMaxChecksRange = [1, 1000] as const;

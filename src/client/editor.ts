@@ -1,6 +1,10 @@
 /* Opening a file in the user's editor, for the file references in the chat (see "File references" in doc/ui.md).
-   In the browser that is the editor's URL (vscode://file/...), which the operating system hands to VS Code. A host
+   In the browser that is the URL of the editor chosen in the settings (eg. vscode://file/...), which the operating
+   system hands to that editor. A host
    that can open files itself (the VS Code extension, see vscode/host.ts) installs its own opener */
+
+import { editorUrl } from "../shared/settings.ts";
+import { getSettings } from "./settings.ts";
 
 export type FileOpener = (file: string, line?: number) => void;
 
@@ -16,10 +20,6 @@ export function hostOpensFiles() {
   return opener !== null;
 }
 
-/** The editor's URL for a file */
-export function editorUrl(file: string, line?: number) {
-  return `vscode://file${encodeURI(file)}${line ? `:${line}` : ""}`;
-}
 
 export function openInEditor(file: string, line?: number) {
   if (opener) {
@@ -28,6 +28,6 @@ export function openInEditor(file: string, line?: number) {
   }
   //Not location.href: an external URL handler leaves the page as it is, but a failing one may show an error page
   const link = document.createElement("a");
-  link.href = editorUrl(file, line);
+  link.href = editorUrl(getSettings().editor, file, line);
   link.click();
 }

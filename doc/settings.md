@@ -23,7 +23,8 @@ The dialog works like macOS Settings:
   `config.yml`, you don't edit it yourself.
 - A change applies right away, without a restart. The backend pushes the new settings to every connected browser
   (the `settings` WebSocket message), so other open browser tabs switch along.
-- A setting that is missing from the file, or has an unknown value, has its default. Saving an invalid value is
+- A setting that is missing from the file, or has an unknown value, has its default. The UI also uses the default
+  for a setting the backend doesn't send (a backend that is older than the UI, eg. not restarted after an update). Saving an invalid value is
   refused with an error.
 
 The dialog also has one setting that is kept per browser instead: whether this browser shows desktop
@@ -49,6 +50,21 @@ Which key sends what you typed in the message box below a Claude conversation:
 - When the message can't be sent (eg. Claude is still working on a turn), the send key does nothing; with `enter` it
   doesn't add a new line either.
 - The Send button always sends.
+
+## Open in editor (`editor`)
+
+The editor that **Open in editor** (and Cmd/Ctrl+click on a file link in the chat) opens a file in, see "File
+references" in [ui.md](ui.md). The browser opens the editor's URL, which the operating system hands to the editor:
+
+| Value | Editor | URL |
+|---|---|---|
+| `vscode` (default) | VS Code | `vscode://file/<path>:<line>` |
+| `nova` | Nova | `nova://open?path=<path>&line=<line>` |
+
+- Without a line the URL has none either.
+- In the VS Code extension the file always opens in that VS Code window, whatever this setting says.
+- The href of a file link in the rendered chat stays VS Code's URL: it is only used where the UI doesn't handle the
+  click (eg. the chat log), and the rendered HTML isn't redone when the setting changes.
 
 ## Blockers (`blockerMaxChecks`, `blockerMaxInterval`, `blockerModel`)
 

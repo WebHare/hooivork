@@ -10,7 +10,9 @@ let current: Settings = defaultSettings;
 const listeners = new Set<() => void>();
 
 function set(settings: Settings) {
-  current = settings;
+  //A backend that is older than the UI (eg. not restarted yet after an update) doesn't send the newer settings: they
+  //have their default
+  current = { ...defaultSettings, ...settings };
   for (const listener of [...listeners])
     listener();
 }
@@ -33,6 +35,11 @@ function subscribe(listener: () => void) {
 
 export function useSettings(): Settings {
   return useSyncExternalStore(subscribe, () => current);
+}
+
+/** The settings as they are now, outside React */
+export function getSettings(): Settings {
+  return current;
 }
 
 /** Change settings. Resolves when the backend has stored them */
