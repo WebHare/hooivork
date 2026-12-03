@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, sendKeys, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editors, sendKeys, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 
 export { defaultSettings, type Settings };
@@ -26,7 +26,8 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     collapseToolCalls: typeof input.collapseToolCalls === "boolean" ? input.collapseToolCalls : defaultSettings.collapseToolCalls,
     blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
     blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
-    blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel
+    blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,
+    editor: editors.some(([editor]) => editor === input.editor) ? input.editor as Settings["editor"] : defaultSettings.editor
   };
 }
 

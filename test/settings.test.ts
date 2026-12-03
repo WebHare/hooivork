@@ -11,6 +11,7 @@ process.env.HOOIVORK_HOME = home; //before config.ts is loaded
 after(() => rmSync(home, { recursive: true, force: true }));
 
 const { readSettings, updateSettings, settingsEvents, defaultSettings } = await import("../src/server/settings.ts");
+const { editorUrl } = await import("../src/shared/settings.ts");
 
 test("settings default when there is no settings file", async () => {
   assert.deepEqual(await readSettings(), defaultSettings);
@@ -43,4 +44,16 @@ test("the blocker settings are whole numbers in their range, and a known model",
   await assert.rejects(updateSettings({ blockerMaxChecks: 2.5 }), /Invalid value/);
   await assert.rejects(updateSettings({ blockerMaxInterval: 4 }), /Invalid value for setting 'blockerMaxInterval'/);
   await assert.rejects(updateSettings({ blockerModel: "gpt" as "haiku" }), /Invalid value for setting 'blockerModel'/);
+});
+
+test("the editor setting is a known editor, and gives that editor's URL", async () => {
+  assert.equal(defaultSettings.editor, "vscode");
+  assert.equal((await updateSettings({ editor: "nova" })).editor, "nova");
+  assert.equal((await readSettings()).editor, "nova");
+  await assert.rejects(updateSettings({ editor: "emacs" as "nova" }), /Invalid value for setting 'editor'/);
+
+  assert.equal(editorUrl("vscode", "/a b/c.ts", 12), "vscode://file/a%20b/c.ts:12");
+  assert.equal(editorUrl("vscode", "/a/c.ts"), "vscode://file/a/c.ts");
+  assert.equal(editorUrl("nova", "/a b/c&d.ts", 12), "nova://open?path=%2Fa%20b%2Fc%26d.ts&line=12");
+  assert.equal(editorUrl("nova", "/a/c.ts"), "nova://open?path=%2Fa%2Fc.ts");
 });
