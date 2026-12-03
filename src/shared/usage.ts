@@ -39,3 +39,18 @@ export interface UsageReport {
 export function severityOf(percent: number): UsageSeverity {
   return percent >= 90 ? "critical" : percent >= 75 ? "warning" : "normal";
 }
+
+/** How long the windows of a group last. The server doesn't say, so only the groups we know */
+const windowLengthsMs: Record<string, number> = { session: 5 * 60 * 60_000, weekly: 7 * 24 * 60 * 60_000 };
+
+/** How far into its window `now` is, 0-100: where the usage would be if it were spread evenly over the window. The
+    start is estimated as the reset time minus the window's length. null if that's unknown (a group of unknown
+    length, no reset time) or `now` is outside the window */
+export function windowPace(window: UsageWindow, now: number): number | null {
+  const length = windowLengthsMs[window.group];
+  const resetsAt = Date.parse(window.resetsAt);
+  if (!length || Number.isNaN(resetsAt))
+    return null;
+  const elapsed = now - (resetsAt - length);
+  return elapsed < 0 || elapsed > length ? null : elapsed / length * 100;
+}

@@ -49,6 +49,7 @@ export const paths = {
   config: path.join(homeDir, "config.yml"),
   settings: path.join(homeDir, "settings.yml"),
   plugins: path.join(homeDir, "plugins.yml"),
+  models: path.join(homeDir, "models.json"),
   tasksFile: path.join(homeDir, "workspaces.yml"),
   token: path.join(homeDir, "token"),
   tasksDir: path.join(homeDir, "workspaces")

@@ -316,11 +316,16 @@ conversation, see "Moving a conversation" below.
   minimum), making it narrower first undoes the sideways scrolling and then gives the space to that column, so the
   drag always has a visible effect. Pressing the edge without moving changes nothing. Columns with short numbers or times (Todos in the
   workspace list, Last in the conversation list) are right-aligned, header included.
+- **Full text on hover.** A name or status that doesn't fit its column is cut off; hovering it shows the whole text
+  (the name of the conversation, workspace or the workspace column, and the status with its detail, eg.
+  "Has a question: Which …").
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
   Actions that don't apply to the row are greyed out.
 - **Context menu of the white space.** Right click below the rows (not on the header) of the workspace list shows
   **New workspace**, and in the conversation list **New conversation** (not while there is no workspace to add it to).
+- **The browser's own menu.** A right click with Ctrl+Shift held always shows the browser's own context menu instead
+  of Hooivork's (on rows, the white space of the lists, messages and file links alike), eg. to inspect an element when debugging.
 
 The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
 workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),

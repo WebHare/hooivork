@@ -468,10 +468,18 @@ so they are fetched again whenever the transcript changes and survive a restart:
 - The cache's lifetime (5 minutes or 1 hour, eg. with a subscription) is that of the last response that wrote to the
   cache (`cache_creation.ephemeral_1h_input_tokens` or `ephemeral_5m_input_tokens`); 5 minutes if none tells.
   Reading the cache refreshes it, so it expires that long after the last response's `timestamp`.
-- The context window is the one Claude Code reports in a turn's `result` (`modelUsage[...].contextWindow`, the largest
-  one, as it uses smaller models on the side). The runner stores it as the conversation's `contextWindow` in
-  `workspaces.yml` when it changes. Until then it is guessed: a million tokens for a `[1m]` model, or when more than
-  200,000 are in use, 200,000 otherwise.
+- The context window is, in this order:
+  1. The one Claude Code reported for the conversation in a turn's `result` (`modelUsage[...].contextWindow`, the
+     largest one, as it uses smaller models on the side). The runner stores it as the conversation's
+     `contextWindow` in `workspaces.yml` when it changes. This is the most precise, as the same model can run with
+     different windows (eg. `opus` and `opus[1m]` write the same model id into the transcript).
+  2. The one Claude Code last reported for the model of the last response, in any conversation: the runner
+     remembers every model of a `result` in `~/.hooivork/models.json` (see [storage.md](storage.md)). So a new
+     conversation on a model seen before has the right window from its first response.
+  3. For a model never reported: a million tokens for a `[1m]` model, else the window in the table of models in
+     `src/server/models.ts` (which also has their prices, kept up to date by hand), else 200,000 tokens.
+
+  Whichever it is, it is never less than what is in use: then it is the next size that holds it (1M, 2M).
 
 ### Usage per turn
 
@@ -501,7 +509,7 @@ the context meter's, so they survive a restart:
   responses counts for the last turn that had started when it came in.
 - The chat starts again after a compaction, and so does "so far".
 - Claude Code doesn't write costs into the transcript, so they are estimated from the token counts at Anthropic's API
-  prices (`src/server/pricing.ts`, kept up to date by hand): input, output and cache reads at the model's own
+  prices (the table of models in `src/server/models.ts`, kept up to date by hand): input, output and cache reads at the model's own
   prices, cache writes at 1.25× the input price for 5 minutes and 2× for an hour (writes that don't tell their
   lifetime count as 5 minutes), twice as much in fast mode, and a model's higher prices above a prompt size where it
   has them (Claude Haiku 5.5 above 100K tokens). Models are matched by the longest id prefix. Claude Code's own

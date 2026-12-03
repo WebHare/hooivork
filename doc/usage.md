@@ -14,6 +14,12 @@ The meter sits in the footer below the message box, left of Send (`components/Us
 - **Colours**, per bar: green while normal, amber for a warning, red when critical. The red bar pulses from 98%.
   The colour follows the severity the server gives each window; for a window without one: a warning from 75%,
   critical from 90%.
+- **The pace line**: a thin red line (1px wide, sticking out 1px above and below the bar, 2px in the popup) marks
+  how much of the window has passed: where the usage would be if it were spread evenly over the window. A bar that
+  runs past its line is likely to hit the limit before the window resets. The server only says when a window
+  resets, so its start is estimated as the reset time minus its length: 5 hours for the session group, 7 days for
+  the weekly group. Windows of another group, or without a reset time, get no line. Hovering the line in the popup
+  shows the percentage of the window that has passed.
 - **Hovering** shows every window with its percentage.
 - **Clicking** (or Enter/Space) opens a popup above the meter with:
   - every window the server reports, grouped (session, weekly), each with its percentage, a bar, and when it

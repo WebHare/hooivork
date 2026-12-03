@@ -10,6 +10,7 @@ import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
 import { findForkPoint, messagesToChatItems, readTranscript, renderUserText, type ChatItem } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
+import { loadModels } from "./models.ts";
 import { getTurnUsage, readSubagentTranscripts, type TurnUsage } from "./turnusage.ts";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
@@ -676,6 +677,7 @@ export function createAPI(services: Services) {
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
       const [messages, subagents] = await Promise.all([readTranscript(conv.sessionId, conv.cwd), readSubagentTranscripts(conv.sessionId, conv.cwd)]);
       const items = messagesToChatItems(messages, new Set(live.requests.map(request => request.id)), folders);
+      await loadModels();
       const context = getContextStats(messages, conv.contextWindow);
       const turns = getTurnUsage(messages, subagents);
       //Show the prompt of a running turn until Claude has written it to the transcript

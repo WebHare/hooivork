@@ -41,10 +41,11 @@ export function ConversationList(props: ConversationListProps) {
   const conversation = rows.find(c => c.id === selected && !isNewRow(c));
 
   const columns = useMemo((): GridColumn<ConversationItem>[] => [
-    { key: "name", name: "Conversation", width: 200, render: c => `${c.type === "terminal" ? "❯ " : ""}${c.name}`, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
-    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: 140, render: (c: ConversationItem) => c.workspace, sortValue: (c: ConversationItem) => c.workspace }] : [],
+    { key: "name", name: "Conversation", width: 200, render: c => `${c.type === "terminal" ? "❯ " : ""}${c.name}`, title: c => c.name, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
+    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: 140, render: (c: ConversationItem) => c.workspace, title: (c: ConversationItem) => c.workspace, sortValue: (c: ConversationItem) => c.workspace }] : [],
     {
-      key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`, title: c => c.statusDetail || undefined,
+      key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`,
+      title: c => c.statusDetail ? `${c.statusLabel}: ${c.statusDetail}` : c.statusLabel,
       render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
     },
     { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }

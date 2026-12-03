@@ -1,10 +1,10 @@
 /* The usage meter left of the Send button: Claude's plan usage limits (see server/usage.ts and doc/usage.md). A
    compact pill with two micro-bars (the 5-hour session window on top, the weekly window below) and the highest
    percentage of all windows. Clicking it opens a popup with every window, when each resets, and the model-specific
-   ones. Hidden when plan limits don't apply (eg. Claude Code uses an API key) or aren't known yet */
+   ones. A thin red line on each bar shows how much of the window has passed (the pace). Hidden when plan limits don't apply (eg. Claude Code uses an API key) or aren't known yet */
 
 import { useEffect, useRef, useState } from "react";
-import type { UsageReport, UsageSeverity, UsageWindow } from "../../shared/usage.ts";
+import { windowPace, type UsageReport, type UsageSeverity, type UsageWindow } from "../../shared/usage.ts";
 import { refreshUsage, useUsage } from "../usage.ts";
 
 const severityRank: Record<UsageSeverity, number> = { normal: 0, warning: 1, critical: 2 };
@@ -36,11 +36,16 @@ function formatAgo(iso: string, now: number) {
   return minutes < 1 ? "just now" : minutes < 60 ? `${minutes}m ago` : `${Math.floor(minutes / 60)}h ago`;
 }
 
-function Bar({ window, className }: { window: UsageWindow | undefined; className: string }) {
+/** A usage bar, with a red line where the usage would be if it were spread evenly over the window, when we can tell */
+function Bar({ window, large, now }: { window: UsageWindow | undefined; large?: boolean; now: number }) {
   const percent = window?.percent ?? 0;
+  const pace = window ? windowPace(window, now) : null;
   return (
-    <span className={className}>
-      <span className={`usage__fill usage__fill--${window?.severity ?? "normal"} ${percent >= 98 ? "usage__fill--pulse" : ""}`} style={{ width: `${percent}%` }} />
+    <span className={`usage__bar ${large ? "usage__bar--large" : ""}`}>
+      <span className={`usage__track ${large ? "usage__track--large" : ""}`}>
+        <span className={`usage__fill usage__fill--${window?.severity ?? "normal"} ${percent >= 98 ? "usage__fill--pulse" : ""}`} style={{ width: `${percent}%` }} />
+      </span>
+      {pace !== null && <span className="usage__pace" style={{ left: `${pace}%` }} title={`${Math.round(pace)}% of the window has passed`} />}
     </span>
   );
 }
@@ -83,7 +88,7 @@ function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
                 <span className="usage__label">{w.label}</span>
                 <span className={`usage__percent usage__percent--${w.severity}`}>{Math.round(w.percent)}%</span>
               </div>
-              <Bar window={w} className="usage__track usage__track--large" />
+              <Bar window={w} large now={now} />
               {w.resetsAt && <div className="usage__reset" title={formatExact(w.resetsAt)}>{formatReset(w.resetsAt, now)} · {formatExact(w.resetsAt)}</div>}
             </div>
           ))}
@@ -159,8 +164,8 @@ export function UsageMeter() {
         }}>
         <span className={`usage__dot usage__fill--${severity}`} />
         <span className="usage__bars">
-          <Bar window={session} className="usage__track" />
-          <Bar window={weekly} className="usage__track" />
+          <Bar window={session} now={now} />
+          <Bar window={weekly} now={now} />
         </span>
         <span className={`usage__value usage__percent--${highest.severity}`}>{Math.round(highest.percent)}%</span>
       </button>

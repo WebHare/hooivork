@@ -13,6 +13,11 @@ export interface MenuPosition {
   y: number;
 }
 
+/** Whether a right click should show the browser's own menu instead of ours: with Ctrl+Shift held, eg. to inspect an element */
+export function wantsBrowserMenu(event: { ctrlKey: boolean; shiftKey: boolean }): boolean {
+  return event.ctrlKey && event.shiftKey;
+}
+
 export function ContextMenu({ items, position, onClose }: { items: MenuItem[]; position: MenuPosition; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState(position);
