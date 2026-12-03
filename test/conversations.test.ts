@@ -407,7 +407,7 @@ test("When Claude continues after a background task, its question reaches the us
   let release = () => {};
   const taskEnded = new Promise<void>(resolve => release = resolve);
   let answer: PermissionResult | undefined;
-  const { claude, runner, taskId, convId, api, status, task } = await setup(async function* (turn) {
+  const { claude, runner, taskId, convId, api, status, task, viewers } = await setup(async function* (turn) {
     yield init("fake-session-bg1", home);
     yield sessionState("running");
     yield backgroundTasks("sleep");
@@ -431,7 +431,9 @@ test("When Claude continues after a background task, its question reaches the us
   assert.equal((await status()).status, "background", "not Done: Claude will come back");
   assert.equal((await status()).statusLabel, "Background task");
   assert.equal((await status()).statusDetail, "sleep");
-  assert.equal((await task()).status, "background");
+  //Nobody looked when the turn ended, so it is unread, which counts above a background task. Once read: background
+  viewers.look(convId);
+  await eventually(async () => assert.equal((await task()).status, "background"));
 
   release();
   const asking = await until(runner, convId, l => l.requests.length > 0, "the question");

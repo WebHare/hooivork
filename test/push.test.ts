@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { after, test } from "node:test";
 import type { ClientMessage, ServerMessage } from "../src/shared/protocol.ts";
 import { fakeClaude, init, resultMessage } from "./fakeclaude.ts";
-import { until } from "./helpers.ts";
+import { eventually, until } from "./helpers.ts";
 
 const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
 process.env.HOOIVORK_HOME = home; //before config.ts is loaded
@@ -124,9 +124,7 @@ test("Unread follows what the browsers show", async () => {
   const hidden = await api.startConversation({ taskId, prompt: "hidden" });
   tab.receive({ type: "view", convId: hidden, visible: false });
   await until(runner, hidden, live => !live.running);
-  await settle();
-  assert.equal(await unreadOf(hidden), true);
+  await eventually(async () => assert.equal(await unreadOf(hidden), true));
   tab.receive({ type: "view", convId: hidden, visible: true });
-  await settle();
-  assert.equal(await unreadOf(hidden), false);
+  await eventually(async () => assert.equal(await unreadOf(hidden), false));
 });
