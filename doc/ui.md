@@ -325,7 +325,7 @@ conversation, see "Moving a conversation" below.
 - **Context menu of the white space.** Right click below the rows (not on the header) of the workspace list shows
   **New workspace**, and in the conversation list **New conversation** (not while there is no workspace to add it to).
 - **The browser's own menu.** A right click with Ctrl+Shift held always shows the browser's own context menu instead
-  of Hooivork's (on rows, the white space of the lists, messages and file links alike), eg. to inspect an element when debugging.
+  of Hooivork's, anywhere in Hooivork (also in the VS Code extension), eg. to inspect an element when debugging.
 
 The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
 workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),

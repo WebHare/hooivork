@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, useDragAndDrop, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
 import { readStoredJSON, storeJSON } from "../storedstate.ts";
-import { ContextMenu, wantsBrowserMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
+import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 
 type ColumnSize = NonNullable<ColumnProps["width"]>;
 
@@ -291,7 +291,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
     <div className="grid" onKeyDownCapture={onKeyDownCapture} onContextMenu={event => {
       //A row has handled its own
       const target = event.target as HTMLElement;
-      if (event.defaultPrevented || !emptyMenu || wantsBrowserMenu(event) || target.closest("tr, thead"))
+      if (event.defaultPrevented || !emptyMenu || target.closest("tr, thead"))
         return;
       const items = emptyMenu();
       if (!items.length)
@@ -351,7 +351,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
             {({ id: key, row }) => (
               <Row id={key} className={["grid__row", rowClass?.(row) ?? ""].join(" ").trim()} columns={columns}
                 onContextMenu={event => {
-                  if (!menu || wantsBrowserMenu(event))
+                  if (!menu)
                     return;
                   event.preventDefault();
                   onSelect(key);

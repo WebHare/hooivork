@@ -15,7 +15,7 @@ import { hostOpensFiles, openInEditor } from "../editor.ts";
 import { getConversationLink, hostOpensLinks, openConversationLink } from "../links.ts";
 import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
-import { ContextMenu, wantsBrowserMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
+import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 import { RequestCard } from "./RequestCard.tsx";
 import { TurnUsageBadge } from "./TurnUsageBadge.tsx";
 
@@ -255,7 +255,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
 
   function onContentContextMenu(event: React.MouseEvent) {
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a.file-link[data-file]");
-    if (!link || (event.target as HTMLElement).closest(".fileview") || wantsBrowserMenu(event))
+    if (!link || (event.target as HTMLElement).closest(".fileview"))
       return;
     event.preventDefault();
     event.stopPropagation();
@@ -266,7 +266,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   function onItemContextMenu(event: React.MouseEvent, item: ChatItem) {
     const selection = window.getSelection();
     const messageId = item.messageId;
-    if (!messageId || !onFork || wantsBrowserMenu(event) || (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)))
+    if (!messageId || !onFork || (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)))
       return;
     event.preventDefault();
     setMenu({ items: [{ label: "Fork from here", action: () => onFork(messageId) }], position: { x: event.clientX, y: event.clientY } });

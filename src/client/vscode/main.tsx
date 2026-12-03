@@ -1,6 +1,7 @@
 /* The entry point of the UI in a VS Code webview (built by vite.vscode.config.ts). host.ts goes first: it installs
    the transport through the extension before anything talks to the backend */
 import "./host.ts";
+import "../browsermenu.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceView } from "./WorkspaceView.tsx";
