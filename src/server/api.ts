@@ -321,6 +321,17 @@ function withHandedOverFiles(taskId: string, convId: string, folders: string[]) 
   return existsSync(files) ? [...folders, files] : folders;
 }
 
+/** Starts of conversations (see startConversation) run one after another. Two starts from the same draft would otherwise
+    both see its conversation id as free and both take it */
+let startTail: Promise<void> = Promise.resolve();
+async function startLock(): Promise<{ [Symbol.dispose]: () => void }> {
+  const previous = startTail;
+  let release = () => {};
+  startTail = new Promise<void>(resolve => release = resolve);
+  await previous;
+  return { [Symbol.dispose]: release };
+}
+
 export function createAPI(services: Services) {
   const { conversations, terminals } = services;
   return {
@@ -712,6 +723,8 @@ export function createAPI(services: Services) {
         `draftId`: the draft for a new conversation it is started from. That draft is removed, and its files go to the
         conversation: their paths are added to the prompt, the images among them are sent along too */
     async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
+      using lock = await startLock();
+      void lock;
       const images = checkPromptImages(data.images);
       let prompt = data.prompt;
       if (parseBlockedCommand(prompt) !== null)
