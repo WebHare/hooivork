@@ -42,6 +42,8 @@ turns, stops Vite and exits.
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
 | `contextstats.ts` | How full a conversation's context is and when its prompt cache expires, from its transcript |
+| `turnusage.ts` | The tokens and estimated cost of each turn of a conversation and of all turns up to it, subagents included |
+| `pricing.ts` | Anthropic's API prices per model, to estimate what a response costs |
 | `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
