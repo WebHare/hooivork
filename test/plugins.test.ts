@@ -197,3 +197,34 @@ test("Open in Terminal needs a primary folder that resolves (the folder itself i
   await assert.rejects(api.openTaskInTerminal({ taskId: gone }), /'wh getmoduledir gone' failed/);
   await plugins.updatePlugin("webhare", { enabled: false });
 });
+
+test("the YAML settings of a VS Code workspace are merged into its file, and only valid YAML is applied", async () => {
+  const { parseSettingsYaml } = await import("../src/shared/settingsyaml.ts");
+  assert.deepEqual(parseSettingsYaml("editor.tabSize: 2\nfiles.autoSave: afterDelay"), { settings: { "editor.tabSize": 2, "files.autoSave": "afterDelay" } });
+  assert.deepEqual(parseSettingsYaml("  \n# only a comment\n"), { settings: {} });
+  assert.match(parseSettingsYaml("editor.tabSize: [").error ?? "", /^Not valid YAML: /);
+  assert.match(parseSettingsYaml("- one\n- two").error ?? "", /^Not valid settings/);
+
+  //Merged: each setting replaces the same one in the file, the others stay
+  const dir = path.join(home, "yaml-merge");
+  mkdirSync(dir);
+  const file = await writeWorkspaceFile(dir, "Merged", ["/a"], {});
+  writeFileSync(file, JSON.stringify({ folders: [{ path: "/a" }], settings: { "editor.tabSize": 4, "workbench.colorTheme": "Dark" } }));
+  await writeWorkspaceFile(dir, "Merged", ["/a"], { "editor.tabSize": 2, "files.autoSave": "afterDelay" });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).settings, { "editor.tabSize": 2, "workbench.colorTheme": "Dark", "files.autoSave": "afterDelay" });
+
+  //Opening: invalid YAML warns and doesn't touch the settings, valid YAML is applied
+  const project = path.join(home, "yaml-project");
+  mkdirSync(project);
+  const opened = path.join(home, "yaml-opened.txt");
+  await plugins.updatePlugin("vscode", { enabled: true, settings: { command: ["/bin/sh", "-c", `printf %s "$0" > '${opened}'`], installExtension: false, workspaceSettings: "editor.tabSize: [" } });
+  const id = await api.addTask({ title: "Yaml settings", folders: [{ type: "folder", value: project }] });
+  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /Opened in VS Code, but the settings weren't applied\. Not valid YAML/);
+  const workspaceFile = readFileSync(opened, "utf8");
+  assert.equal(JSON.parse(readFileSync(workspaceFile, "utf8")).settings, undefined, "invalid: nothing applied");
+  assert.deepEqual(JSON.parse(readFileSync(workspaceFile, "utf8")).folders, [{ path: project }], "the folders are still written");
+
+  await plugins.updatePlugin("vscode", { settings: { command: ["/bin/sh", "-c", `printf %s "$0" > '${opened}'`], installExtension: false, workspaceSettings: "editor.tabSize: 2" } });
+  await api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" });
+  assert.deepEqual(JSON.parse(readFileSync(workspaceFile, "utf8")).settings, { "editor.tabSize": 2 }, "valid: applied");
+});

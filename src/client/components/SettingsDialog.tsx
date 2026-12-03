@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, editors, type Settings } from "../../shared/settings.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
+import { parseSettingsYaml } from "../../shared/settingsyaml.ts";
 import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
@@ -261,6 +262,13 @@ function PluginSettings({ name }: { name: string }) {
             {field.hint && <div className="hint">{field.hint}</div>}
           </div>
         );
+      if (field.type === "yaml")
+      if (field.type === "yaml") {
+        const storedText = typeof stored === "string" ? stored : "";
+        //keyed by the stored text: a change elsewhere (another browser) shows up
+        return <YamlField key={`${field.key}\n${storedText}`} id={`plugin-${name}-${field.key}`} title={field.title} placeholder={field.placeholder} hint={field.hint}
+          stored={storedText} onSave={text => save(field.key, text)} />;
+      }
       const text = field.type === "command"
         ? (Array.isArray(stored) ? formatCommand(stored.map(String)) : "")
         : (typeof stored === "string" ? stored : "");
@@ -284,6 +292,43 @@ function PluginSettings({ name }: { name: string }) {
     {plugin.error && <div className="error">Cannot load {plugin.title} with these settings: {plugin.error}</div>}
     {error && <div className="error">{error}</div>}
   </>;
+}
+
+/** A field of several lines of YAML (a settings field of type "yaml"). Saved when it loses the focus, but only when it
+    is valid: otherwise it warns, and keeps the text as it is for correcting it */
+function YamlField({ id, title, placeholder, hint, stored, onSave }: {
+  id: string; title: string; placeholder?: string; hint?: string;
+  /** The stored text: the box shows it again when it changes elsewhere */
+  stored: string;
+  onSave: (text: string) => void;
+}) {
+  const [text, setText] = useState(stored);
+  const [warning, setWarning] = useState("");
+
+  function commit() {
+    const parsed = parseSettingsYaml(text);
+    if (parsed.error) {
+      setWarning(`${parsed.error}. Not saved.`);
+      return;
+    }
+    setWarning("");
+    if (text.trim() !== stored.trim())
+      onSave(text.trim());
+  }
+
+  return (
+    <div className="field">
+      <label className="field__label" htmlFor={id}>{title}</label>
+      <textarea id={id} rows={6} spellCheck={false} placeholder={placeholder} value={text} className="yaml-field"
+        onChange={e => {
+          setText(e.target.value);
+          setWarning("");
+        }}
+        onBlur={commit} />
+      {warning && <div className="error">{warning}</div>}
+      {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
 }
 
 /** A button a plugin puts on its settings page (a settings action), with what came of the last click */

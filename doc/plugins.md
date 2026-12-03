@@ -73,9 +73,13 @@ A plugin module exports `settingFields`, the fields of its settings page (`Plugi
 |---|---|
 | `key` | The key in the plugin's settings |
 | `title` | The field's label |
-| `type` | `text` (a string), `command` (an array of strings: a command and its arguments, edited as one line in which an argument with spaces goes in quotes) or `checkbox` (a boolean, with `title` as the checkbox's label) |
+| `type` | `text` (a string), `command` (an array of strings: a command and its arguments, edited as one line in which an argument with spaces goes in quotes), `checkbox` (a boolean, with `title` as the checkbox's label) or `yaml` (a YAML document in a box of several lines, stored as its text; see below) |
 | `default` | `checkbox`: whether it is checked while the setting isn't stored |
 | `placeholder`, `hint` | Shown in and below the field, eg. the default |
+
+A `yaml` field is saved when it loses the focus, and only while it is valid YAML that is a mapping (eg. `editor.tabSize: 2`,
+one setting per line): otherwise the field warns and keeps the text, and nothing is saved. The plugin still has to
+check what it gets, since `plugins.yml` can be edited by hand.
 
 The settings arrive in `createPlugin(settings)`. A plugin must handle missing or wrongly typed settings itself
 (using its default), and throw if they're unusable.
@@ -142,8 +146,12 @@ workspace is selected. It opens the workspace's folders as one VS Code workspace
 - The file's `folders` lists the workspace's folders in their order (the primary folder first), with their absolute
   paths (so the file keeps working wherever `~/.hooivork` is). A folder that can't be resolved is left out; if none
   can be, it fails with an error.
-- It is written again every time you open it. Only `folders` is
-  replaced: whatever else VS Code (or you) put in the file, eg. `settings`, stays. A file that isn't plain JSON (eg.
+- The settings of its **Settings for the workspace (YAML)** field (`workspaceSettings`) are merged into the file's
+  `settings`: each one replaces the same setting in the file, and the other settings stay. Only valid YAML is applied.
+  If it isn't, the workspace still opens, without these settings, and the error bar says why. A setting removed from
+  the field stays in the file, since the file also holds what you changed in VS Code.
+- It is written again every time you open it. Only `folders` and the settings from the field are replaced: whatever
+  else VS Code (or you) put in the file stays. A file that isn't plain JSON (eg.
   you added comments) isn't overwritten: opening fails with an error until you fix or remove it.
 - When the workspace was renamed, the file of the old title is renamed to the new one (keeping its contents), so
   there is only ever one.

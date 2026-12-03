@@ -1220,3 +1220,12 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The YAML settings of a plugin (SettingsDialog.tsx, YamlField) */
+.yaml-field {
+  width: 100%;
+  font: 12px/1.45 ui-monospace, Menlo, monospace;
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+}

@@ -83,8 +83,10 @@ export interface PluginSettingField {
   key: string;
   title: string;
   /** "text": a string. "command": a command with its arguments, stored as an array of strings and edited as one
-      line (arguments with spaces in quotes). "checkbox": a boolean, with `title` as the checkbox's label */
-  type: "text" | "command" | "checkbox";
+      line (arguments with spaces in quotes). "checkbox": a boolean, with `title` as the checkbox's label. "yaml": a
+      YAML document of several lines (a mapping, see shared/settingsyaml.ts), stored as its text: the Settings dialog
+      doesn't save it while it isn't valid */
+  type: "text" | "command" | "checkbox" | "yaml";
   /** "checkbox": its value while the setting isn't stored */
   default?: boolean;
   /** Shown below the field, eg. what happens when it is empty */
