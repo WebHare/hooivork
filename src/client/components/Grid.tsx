@@ -2,7 +2,7 @@
    - one selected row, which follows the keyboard and the mouse
    - columns you can resize, remembered in this browser per list
    - one column (the first with an "fr" width, otherwise the first) stretches so the list fills its width; the width
-     you give it is its minimum
+     you give it is its minimum. Resizing it moves the border with the column after it
    - fixed column widths, so they don't move when the content changes
    - sorting by clicking a column header, remembered per list
    - the selection is dimmed while the list doesn't have the focus (in app.css)
@@ -89,11 +89,14 @@ function isColumnSize(value: unknown): value is ColumnSize {
 }
 
 /** The width and minimum width of a column. The stretching column takes the space left, at least the width you gave
-    it (`stored`) or its default width */
-function getColumnSize(column: { width: ColumnSize; minWidth?: number }, stored: ColumnSize | undefined, stretch: boolean): { width: ColumnSize; minWidth: number } {
+    it (`stored`) or its default width. While you resize it, it has the width you're dragging it to (`resizingTo`),
+    starting at the width it had, so it doesn't jump to the space left when you press its edge */
+function getColumnSize(column: { width: ColumnSize; minWidth?: number }, stored: ColumnSize | undefined, stretch: boolean, resizingTo?: number): { width: ColumnSize; minWidth: number } {
   const minWidth = column.minWidth ?? 40;
   if (!stretch)
     return { width: stored ?? column.width, minWidth };
+  if (resizingTo !== undefined)
+    return { width: resizingTo, minWidth };
   const given = typeof stored === "number" ? stored : typeof column.width === "number" ? column.width : 0;
   return { width: "1fr", minWidth: Math.max(minWidth, given) };
 }
@@ -110,9 +113,14 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
   const [contextMenu, setContextMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   /** The cell being edited */
   const [editing, setEditing] = useState<{ row: string; column: string } | null>(null);
-  /** The column whose edge you're dragging (or resizing with the keyboard) */
-  const resizingColumn = useRef<string | null>(null);
-  const stretchKey = (columns.find(c => typeof c.width === "string") ?? columns[0])?.key;
+  /** The column whose edge you're dragging (or resizing with the keyboard). For the stretching column also its
+      width and the one of the column after it when you started, how far the list was wider than its container, and
+      the width you're dragging it to.
+      State, so the stretching column is fixed at its width (getColumnSize) before React Aria starts resizing it */
+  const [resizing, setResizing] = useState<{ key: string; stretchStart?: number; nextStart?: number; overflow?: number; stretchNow?: number } | null>(null);
+  const stretchIdx = Math.max(0, columns.findIndex(c => typeof c.width === "string"));
+  const stretchKey = columns[stretchIdx]?.key;
+  const nextColumn = columns[stretchIdx + 1];
 
   const updateLayout = useCallback((update: StoredLayout) => {
     setLayout(current => {
@@ -143,23 +151,61 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
       updateLayout({ sort: null });
   }
 
+  /** Starts resizing a column (pointer down on, or focus of, the edge of its header) */
+  function startResizing(key: string, header: HTMLElement) {
+    if (resizing?.key === key)
+      return;
+    if (key !== stretchKey) {
+      setResizing({ key });
+      return;
+    }
+    const headers = [...header.closest("tr")?.children ?? []] as HTMLElement[];
+    const total = headers.reduce((sum, th) => sum + th.offsetWidth, 0);
+    setResizing({
+      key, stretchStart: headers[stretchIdx]?.offsetWidth, nextStart: headers[stretchIdx + 1]?.offsetWidth,
+      overflow: Math.max(0, total - (container.current?.clientWidth ?? total))
+    });
+  }
+
   /** React Aria reports the widths of all columns while you resize one, the stretching column in pixels. Keep its
-      minimum unless you're resizing that column itself, so resizing another one doesn't fix it at its current width */
+      minimum unless you're resizing that column itself, so resizing another one doesn't fix it at its current width.
+      Resizing the stretching column moves the border with the column after it: that column gives the space the
+      stretching column takes (down to its minimum), and gets the space it gives up once the list no longer scrolls
+      sideways. Otherwise the stretching column would just take the space back */
   function keepStretchWidth(newWidths: Map<Key, ColumnSize>) {
     const result = new Map(newWidths);
-    if (stretchKey && resizingColumn.current !== stretchKey) {
+    if (!stretchKey)
+      return result;
+    if (resizing?.key !== stretchKey) {
       const current = widths.get(stretchKey);
       if (current === undefined)
         result.delete(stretchKey);
       else
         result.set(stretchKey, current);
+      return result;
+    }
+    const newStretch = result.get(stretchKey);
+    const { stretchStart, nextStart, overflow = 0 } = resizing;
+    if (nextColumn && typeof newStretch === "number" && stretchStart !== undefined && nextStart !== undefined) {
+      const given = stretchStart - newStretch;
+      const nextWidth = given > 0 ? nextStart + Math.max(0, given - overflow) : nextStart + given;
+      result.set(nextColumn.key, Math.max(nextColumn.minWidth ?? 40, Math.round(nextWidth)));
     }
     return result;
   }
 
+  //A pointer up without dragging resizes nothing, so React Aria doesn't call onResizeEnd
+  useEffect(() => {
+    if (!resizing)
+      return;
+    const onPointerUp = () => setTimeout(() => setResizing(null));
+    window.addEventListener("pointerup", onPointerUp);
+    return () => window.removeEventListener("pointerup", onPointerUp);
+  }, [resizing]);
+
   function saveWidths(reported: Map<Key, ColumnSize>) {
     const newWidths = keepStretchWidth(reported);
-    resizingColumn.current = null;
+    setResizing(null);
     setWidths(newWidths);
     updateLayout({ widths: Object.fromEntries([...newWidths].filter(([, width]) => isColumnSize(width)).map(([key, width]) => [String(key), width])) });
   }
@@ -241,7 +287,12 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
 
   return (
     <div className="grid" onKeyDownCapture={onKeyDownCapture}>
-      <ResizableTableContainer ref={container} className="grid__scroll" onResize={reported => setWidths(keepStretchWidth(reported))} onResizeEnd={saveWidths}>
+      <ResizableTableContainer ref={container} className="grid__scroll" onResize={reported => {
+        setWidths(keepStretchWidth(reported));
+        const stretchNow = stretchKey && resizing?.key === stretchKey ? reported.get(stretchKey) : undefined;
+        if (typeof stretchNow === "number")
+          setResizing(current => current && { ...current, stretchNow });
+      }} onResizeEnd={saveWidths}>
         <Table aria-label={id} selectionMode="single" selectionBehavior="replace" disallowEmptySelection
           dragAndDropHooks={drag || drop ? dragAndDropHooks : undefined}
           selectedKeys={selectedRow ? [selected] : []}
@@ -260,16 +311,20 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
           <TableHeader>
             {columns.map((c, idx) => (
               <Column key={c.key} id={c.key} isRowHeader={idx === 0} allowsSorting={Boolean(c.sortValue)} textValue={c.name}
-                {...getColumnSize(c, widths.get(c.key), c.key === stretchKey)}>
+                {...getColumnSize(c, widths.get(c.key), c.key === stretchKey, resizing?.key === c.key ? resizing.stretchNow ?? resizing.stretchStart : undefined)}>
                 {({ sortDirection }) => (
                   <div className={c.align === "end" ? "grid__header grid__header--end" : "grid__header"}
                     onPointerDownCapture={event => {
                       if ((event.target as HTMLElement).closest(".grid__resizer"))
-                        resizingColumn.current = c.key;
+                        startResizing(c.key, event.currentTarget);
                     }}
-                    onKeyDownCapture={event => {
+                    onFocusCapture={event => {
                       if ((event.target as HTMLElement).closest(".grid__resizer"))
-                        resizingColumn.current = c.key;
+                        startResizing(c.key, event.currentTarget);
+                    }}
+                    onBlurCapture={event => {
+                      if ((event.target as HTMLElement).closest(".grid__resizer"))
+                        setResizing(null);
                     }}>
                     <span className="grid__headertitle">{c.name}</span>
                     {sortDirection && <span className="grid__sort" aria-hidden>{sortDirection === "ascending" ? "▲" : "▼"}</span>}

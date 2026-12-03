@@ -319,8 +319,31 @@ textarea {
   }
 }
 
+/* The message box, with the overlay that covers it once the prompt cache expired (components/CacheExpiredOverlay.tsx) */
+.message__input {
+  position: relative;
+}
+
+.cache-expired {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #fef3c7 92%, transparent);
+  color: #78350f;
+  font-size: 13px;
+  text-align: center;
+  overflow: auto;
+}
+
 /* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
 .message__footer {
+  position: relative; /* the context meter's popup is placed against it */
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -519,12 +542,13 @@ textarea {
   text-decoration: line-through;
 }
 
-.todo__add .checkbox {
-  white-space: nowrap;
+/* It grows with its text (autogrow.ts) */
+.todo__add textarea {
+  resize: none;
 }
 
-.grid .todos--done {
-  color: var(--muted);
+.todo__add .checkbox {
+  white-space: nowrap;
 }
 
 /* The context menu (components/ContextMenu.tsx) */
@@ -979,6 +1003,55 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+/* The context meter left of the usage meter (components/ContextMeter.tsx). It uses the usage meter's classes. Its
+   popup is aligned with the right of the footer, as the meter isn't at the right end */
+.context {
+  position: static;
+
+  & + .usage {
+    margin-left: 0;
+  }
+}
+
+.context__cache {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 5ch;
+  font: 600 11px/1 ui-monospace, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.context__popup {
+  width: min(320px, 100%);
+  max-height: 70vh;
+  overflow: auto;
+}
+
+.context__table {
+  display: grid;
+  grid-template-columns: 1fr max-content max-content;
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font-size: 12px;
+
+  & dt {
+    white-space: pre;
+    color: var(--muted);
+  }
+
+  & dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.context__colhead {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 /* The blockers of a conversation, above its message box (components/BlockerBar.tsx) */

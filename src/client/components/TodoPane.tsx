@@ -1,8 +1,9 @@
 /* The selected task's todo list (see doc/ui.md): tick an item to complete it, click its title to edit it, type
    below the list to add one. Completed items are hidden unless "Show completed" is ticked */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type TodoRow } from "../api.ts";
+import { useAutoGrow } from "../autogrow.ts";
 import { useStoredState } from "../storedstate.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 
@@ -16,6 +17,8 @@ export function TodoPane({ taskId, refresh, run }: {
   const [todos, setTodos] = useState<TodoRow[]>([]);
   const [selected, setSelected] = useState("");
   const [newTitle, setNewTitle] = useState("");
+  const newTitleRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(newTitleRef, newTitle);
   const [showCompleted, setShowCompleted] = useStoredState("todos.showCompleted", "");
 
   useEffect(() => {
@@ -108,7 +111,14 @@ export function TodoPane({ taskId, refresh, run }: {
         e.preventDefault();
         void add();
       }}>
-        <input type="text" value={newTitle} disabled={!taskId} placeholder="Add a todo item… (Enter)" onChange={e => setNewTitle(e.target.value)} />
+        <textarea ref={newTitleRef} rows={1} value={newTitle} disabled={!taskId} placeholder="Add a todo item… (Enter)"
+          onChange={e => setNewTitle(e.target.value.replace(/\s*\n\s*/g, " "))} //a todo item is one line, which wraps
+          onKeyDown={e => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void add();
+            }
+          }} />
         <label className="checkbox">
           <input type="checkbox" checked={Boolean(showCompleted)} onChange={e => setShowCompleted(e.target.checked ? "1" : "")} />
           Show completed{todos.some(t => t.done) && ` (${todos.filter(t => t.done).length})`}

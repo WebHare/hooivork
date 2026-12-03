@@ -12,9 +12,15 @@ browser). A remembered draft for a new conversation is only selected again if it
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
-right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
+right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). For a Claude conversation the
+context meter comes before that: how full its context is and how long its prompt cache stays warm (see "Context and
+prompt cache" in [conversations.md](conversations.md)). Once that cache has expired, an overlay covers the message box
+(not its footer) until you dismiss it, so you don't send a message that writes the whole context to the cache again. With a Claude conversation selected they are that conversation's settings and change it right away; with no
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
+
+The message box grows with what you type, from its four lines up to 30% of the height of the conversation pane, and
+then scrolls (`autogrow.ts`). Dragging its corner sizes it by hand until you type again.
 
 **Escape** in the message box stops the conversation's running turn, the same as Stop in the conversation list (see
 "Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog, a menu
@@ -79,6 +85,10 @@ conversations" below).
   Claude works" in [conversations.md](conversations.md)) puts it back in that conversation's draft: its text below
   what is there already (separated by an empty line), its images added to the attached ones, the cursor at the end.
   If Claude has already read it, an error says so and the draft stays as it is.
+- **Status**: while the draft of a conversation that is Done, Dismissed or Not started has text (not only
+  whitespace), the conversation's status is **Draft**, like a Draft #<number> row, and so is its workspace's (unless
+  something more urgent). Sending the message, or clearing the message box, makes it Done, Dismissed or Not started
+  again. The backend goes by the saved draft, so the status follows a moment (¾ s) after you type.
 - **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
 - **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
@@ -289,16 +299,19 @@ conversation, see "Moving a conversation" below.
   column headers, where Enter sorts and the arrow keys move between them.
 - **Sorting.** Clicking a column header sorts the list on that column, ascending (▲). Clicking it again sorts
   descending (▼), and a third click goes back to the list's own order: the workspaces and conversations newest
-  first, the todo items in the order they were added. The workspaces start sorted on Last update (newest
-  first) and the conversations in their own order (newest started first). Each list remembers its sorting in the
-  browser.
+  first, the todo items in the order they were added. The workspaces and the conversations start in their own
+  order (the workspaces last updated first, the conversations newest started first). Each list remembers its
+  sorting in the browser.
 - **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
   content changes; only you change it. Columns can't be moved.
 - **Filling the width.** A list always fills the width of its column: one column stretches to take the space the
   others leave (Workspace, Conversation, and Todo in the todo list). The width you give that column is its minimum:
   when the list is narrower than all columns together, it scrolls sideways instead of shrinking it further. Resizing
-  another column takes its space from, or gives it to, the stretching column. Columns with short numbers or times (Todos in the
+  another column takes its space from, or gives it to, the stretching column. Resizing the stretching column itself
+  moves the border with the column after it: making it wider takes the space from that column (down to its
+  minimum), making it narrower first undoes the sideways scrolling and then gives the space to that column, so the
+  drag always has a visible effect. Pressing the edge without moving changes nothing. Columns with short numbers or times (Todos in the
   workspace list, Last in the conversation list) are right-aligned, header included.
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
@@ -340,9 +353,10 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   workspace. Nothing is stored until OK, Cancel or Esc leaves everything as it was.
 - **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
-- **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
-  newest update is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
-  Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row), Background task,
+- **The list** shows the title, the status of its most urgent conversation and its open todos. The workspace
+  updated last is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
+  Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
+  conversation that is Done, Dismissed or Not started), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 
@@ -412,7 +426,7 @@ work split off.
 - What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
   question it has), and its log or the terminal's folder (`workspaces/<task id>/...`, see [storage.md](storage.md)). The
   log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
-  an update ("Last update").
+  an update (it moves to the top of the workspace list).
 - It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
   its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
   on the new workspace's todo list. A terminal's next shell starts in its last working directory, as before.
@@ -449,7 +463,9 @@ but its chat or terminal log stays, and you can get it back.
 Every workspace has its own todo list, for the things you still have to do for it. It sits below the workspace's
 conversations; the two share that column half and half, and the border between them can be dragged.
 
-- **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list.
+- **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list. A long title
+  wraps: the field grows with it, up to 30% of the todo list's height, and then scrolls. An item is one line, so a line
+  break (eg. in pasted text) becomes a space.
 - **Completing.** Tick the item's checkbox, or press Space on it. A completed item disappears from the list, and
   the selection moves to the item that takes its place. Unticking it makes it to do again.
 - **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The
@@ -457,9 +473,9 @@ conversations; the two share that column half and half, and the border between t
 - **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
   isn't saved.
 - **Deleting** an item is in its context menu, after confirming.
-- **In the workspace list**, the Todos column shows how many items are done of how many there are (`2/5`), in both
-  views. It is empty for a task without todo items, and greyed out when all are done.
-- Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
+- **In the workspace list**, the Todos column shows how many items are still to do (`3`), in both views. It is
+  empty when there are none left (or no items at all). Its tooltip says how many are left of how many there are.
+- Changing the todo list doesn't count as updating the workspace: it doesn't change its
   place in the workspace list.
 - **Claude** can add items, read the list and complete or reopen items, with the tools `add_todo`, `list_todos` and
   `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.

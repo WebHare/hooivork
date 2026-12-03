@@ -1,7 +1,7 @@
 /* Tests for running conversations, with a scripted fake Claude (see fakeclaude.ts): questions, permission requests,
    stopping and the statuses the API reports. They run against a temporary data folder */
 
-import type { PermissionResult, PermissionUpdate } from "@anthropic-ai/claude-agent-sdk";
+import type { PermissionResult, PermissionUpdate, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
@@ -407,7 +407,7 @@ test("When Claude continues after a background task, its question reaches the us
   let release = () => {};
   const taskEnded = new Promise<void>(resolve => release = resolve);
   let answer: PermissionResult | undefined;
-  const { claude, runner, taskId, convId, api, status, task } = await setup(async function* (turn) {
+  const { claude, runner, taskId, convId, api, status, task, viewers } = await setup(async function* (turn) {
     yield init("fake-session-bg1", home);
     yield sessionState("running");
     yield backgroundTasks("sleep");
@@ -431,7 +431,9 @@ test("When Claude continues after a background task, its question reaches the us
   assert.equal((await status()).status, "background", "not Done: Claude will come back");
   assert.equal((await status()).statusLabel, "Background task");
   assert.equal((await status()).statusDetail, "sleep");
-  assert.equal((await task()).status, "background");
+  //Nobody looked when the turn ended, so it is unread, which counts above a background task. Once read: background
+  viewers.look(convId);
+  await eventually(async () => assert.equal((await task()).status, "background"));
 
   release();
   const asking = await until(runner, convId, l => l.requests.length > 0, "the question");
@@ -1210,4 +1212,14 @@ test("Claude's archive_this_conversation archives the conversation after the tur
   assert.equal(text(refused), "Not archived: because.");
   assert.ok(allowedTools.has("mcp__hooivork__archive_this_conversation"));
   assert.match(toolInstructions, /explicitly asks you to archive/);
+});
+
+test("The context window Claude Code reports is stored for the context meter", async () => {
+  const { runner, convId } = await setup(async function* () {
+    yield init("fake-session-context", home);
+    yield { ...resultMessage(), modelUsage: { "claude-haiku": { contextWindow: 200_000 }, "claude-opus": { contextWindow: 1_000_000 } } } as unknown as SDKMessage;
+  });
+  await until(runner, convId, ended);
+  const { readState, findConversation } = await import("../src/server/state.ts");
+  await eventually(async () => assert.equal(findConversation(await readState(), convId)?.contextWindow, 1_000_000));
 });

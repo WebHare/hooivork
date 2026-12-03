@@ -137,11 +137,60 @@ test("drafts for new conversations show in the task's status, below what waits f
     });
     assert.equal((await statusOf()).status, "draft"); //above "new"
 
-    //A draft for an existing conversation doesn't count
     await api.saveDraft({ taskId, convId: newId(1), draft: null });
-    await api.saveDraft({ taskId, convId, draft: draft("For the conversation") });
     assert.deepEqual(changes, [taskId, taskId, taskId, taskId]);
     assert.equal((await statusOf()).status, "new");
+  } finally {
+    draftEvents.off("changed", listener);
+  }
+});
+
+test("a conversation with a message started in its draft is a Draft until the message box is cleared", async () => {
+  const { draftEvents } = await import("../src/server/drafts.ts");
+  const taskId = await api.addTask({ title: "Conversation draft status", folders: [{ type: "folder", value: home }] });
+  const convId = await addConversation(taskId);
+  await updateState(state => {
+    getTask(state, taskId).conversations.find(c => c.id === convId)!.sessionId = "session";
+  });
+  const taskStatus = async () => (await api.listTasks()).find(t => t.id === taskId)!;
+  const convStatus = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+  assert.equal((await convStatus()).status, "done");
+
+  const changes: string[] = [];
+  const listener = (id: string) => changes.push(id);
+  draftEvents.on("changed", listener);
+  try {
+    await api.saveDraft({ taskId, convId, draft: draft("  ") }); //only whitespace doesn't count
+    assert.equal((await convStatus()).status, "done");
+    assert.deepEqual(changes, []);
+
+    await api.saveDraft({ taskId, convId, draft: draft("Half a") });
+    await api.saveDraft({ taskId, convId, draft: draft("Half a prompt") }); //still text: no change
+    assert.deepEqual(changes, [taskId]);
+    const row = await convStatus();
+    assert.deepEqual([row.status, row.statusLabel, row.canArchive], ["draft", "Draft", true]); //archiving goes by Done
+    assert.deepEqual([(await taskStatus()).status, (await taskStatus()).waiting], ["draft", 0]);
+
+    //Dismissed too
+    await updateState(state => {
+      getTask(state, taskId).conversations.find(c => c.id === convId)!.dismissed = true;
+    });
+    assert.equal((await convStatus()).status, "draft");
+
+    //What waits for you still comes first
+    await updateState(state => {
+      getTask(state, taskId).conversations.find(c => c.id === convId)!.question = "Which one?";
+    });
+    assert.equal((await convStatus()).status, "question");
+    await updateState(state => {
+      delete getTask(state, taskId).conversations.find(c => c.id === convId)!.question;
+    });
+
+    //Clearing the message box makes it Dismissed (or Done) again
+    await api.saveDraft({ taskId, convId, draft: draft("") });
+    assert.deepEqual(changes, [taskId, taskId]);
+    assert.equal((await convStatus()).status, "dismissed");
+    assert.equal((await taskStatus()).status, "done");
   } finally {
     draftEvents.off("changed", listener);
   }

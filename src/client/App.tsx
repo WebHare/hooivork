@@ -18,7 +18,7 @@ import { TodoPane } from "./components/TodoPane.tsx";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
-import { conversationDragType, formatDate, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
+import { conversationDragType, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
@@ -349,11 +349,10 @@ export function App() {
       render: t => <>{t.statusLabel}{t.statusDetail && <span className="status__detail">: {t.statusDetail}</span>}</>
     },
     {
-      key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone, cellClass: t => t.todos && t.todosDone === t.todos ? "todos--done" : undefined,
-      title: t => t.todos ? `${t.todosDone} of ${t.todos} todo items done` : undefined,
-      render: t => t.todos ? `${t.todosDone}/${t.todos}` : ""
-    },
-    { key: "updated", name: "Last update", width: 150, render: t => formatDate(t.updated), sortValue: t => t.updated }
+      key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone,
+      title: t => t.todos ? `${t.todos - t.todosDone} of ${t.todos} todo items still to do` : undefined,
+      render: t => t.todos - t.todosDone || ""
+    }
   ], []);
 
   const tasksPanel = (
@@ -363,7 +362,7 @@ export function App() {
         <button className="pane__collapse" title="Collapse the workspaces column" onClick={() => setWorkspacesCollapsed("1")}>«</button>
       </div>
       <div className="list">
-        <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} defaultSort={{ column: "updated", direction: "descending" }} selected={taskId} onSelect={selectTask}
+        <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} selected={taskId} onSelect={selectTask}
           onOpen={() => setDialog("task")} empty="No workspaces yet. Add one with New workspace."
           drop={{
             type: conversationDragType,

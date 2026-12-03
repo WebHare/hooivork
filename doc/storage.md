@@ -153,6 +153,7 @@ tasks:
         cwd: /Users/.../x               # where its Claude session started (and keeps its transcript), as reported by Claude
         permissionMode: auto            # optional, otherwise the user's Claude Code settings decide
         model: haiku                    # optional
+        contextWindow: 1000000          # optional: its model's context window, as Claude Code last reported it
         unread: true                    # optional: a turn ended while nobody was looking at it
         question: Which config file     # optional: what Claude wants after its last turn
         turnState: working              # optional: working, input or error, see "Resume" in conversations.md

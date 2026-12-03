@@ -432,6 +432,47 @@ record of it). While its form is open the question itself isn't repeated in the 
 - The prompt of a running turn is shown as a user bubble until Claude has written it to the transcript.
 - The chat keeps scrolling to the bottom if you were at the bottom.
 
+### Context and prompt cache
+
+The footer below a Claude conversation's message box has a **context meter**, left of the usage meter
+(`components/ContextMeter.tsx`). It shows how full the conversation's context is and how long until its prompt cache
+expires, so you can tell whether a message now is cheap (the context is read from the cache) or not (it is written to
+the cache again, which is slower and costs more). It is hidden before the conversation's first response.
+
+- **Context**: a micro-bar and the percentage of the context window used. Green, amber from 70%, red from 85% (Claude
+  Code compacts the conversation when it gets nearly full).
+- **Cache countdown**: the time until the prompt cache expires, "m:ss" (or "h:mm:ss"), ticking every second. Its colour
+  goes smoothly from green (the whole lifetime left) through yellow (half of it) to red (about to expire). Once
+  expired it stays red and shows how long ago, eg. "−12m". While a turn runs it shows "active": every response
+  uses the cache again.
+- Clicking it opens a popup with the tokens in use of the context window and the model, when the cache expires and
+  its lifetime, a warning when it has expired, and a table of the token counts (input, cache read, cache write and
+  of that for 1 hour or 5 minutes, output) of the last response and of all responses.
+- **Expired cache overlay** (`components/CacheExpiredOverlay.tsx`): once the cache has expired and no turn runs, an
+  overlay covers the message box (only the text area with its attachments, not the footer: the permission mode, model,
+  meters stay usable) so you don't send the conversation a message by accident. It says how long ago the cache expired
+  and how many tokens the next message writes to the cache again. The message box is inert under it and Send is
+  disabled. "Write a message anyway" dismisses it and puts the focus in the message box; a focus request (eg.
+  selecting the conversation) puts it on that button instead. A dismissal holds for that expiry of that conversation
+  (until a reload of the page): after the next response the cache can expire again, and then the overlay comes back.
+  It appears the moment the cache expires, also while you look at the conversation.
+
+The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),
+so they are fetched again whenever the transcript changes and survive a restart:
+
+- Only the main conversation's responses count: not those of subagents (they have contexts of their own), nor
+  Claude Code's own `<synthetic>` messages. A response written as several messages (one per content block, with the
+  same message id) counts once. The transcript starts again after a compaction, and so do the totals.
+- The context in use is what the next request sends again: the last response's input, cache read, cache write and
+  output tokens.
+- The cache's lifetime (5 minutes or 1 hour, eg. with a subscription) is that of the last response that wrote to the
+  cache (`cache_creation.ephemeral_1h_input_tokens` or `ephemeral_5m_input_tokens`); 5 minutes if none tells.
+  Reading the cache refreshes it, so it expires that long after the last response's `timestamp`.
+- The context window is the one Claude Code reports in a turn's `result` (`modelUsage[...].contextWindow`, the largest
+  one, as it uses smaller models on the side). The runner stores it as the conversation's `contextWindow` in
+  `workspaces.yml` when it changes. Until then it is guessed: a million tokens for a `[1m]` model, or when more than
+  200,000 are in use, 200,000 otherwise.
+
 ## The log in the task's folder
 
 After every turn (finished, failed or stopped) the conversation is written to
@@ -466,6 +507,7 @@ After every turn (finished, failed or stopped) the conversation is written to
 | Resume - Working, Resume - Needed input, Resume - Error | The backend was restarted while the conversation was Working, Needed your input or had an Error (see below) |
 | Dismissed | You dismissed what the conversation wanted from you (see below). Otherwise the same as Done |
 | Not started | No session id yet |
+| Draft | Done, Dismissed or Not started, but you started typing a message in its message box and haven't sent it (its draft has text other than whitespace, see "Drafts" in [ui.md](ui.md)). It goes back to Done, Dismissed or Not started when you send the message or clear the message box. The more urgent statuses above come first. What you can do with it (eg. archive it) goes by the status without the draft |
 | Archived | You archived it, or Claude did when you asked it to (see "Archiving"). Read-only, and hidden unless archived conversations are shown |
 
 ### What Claude wants after a turn
@@ -550,8 +592,8 @@ Unarchiving removes `archived`, and it is Done or Dismissed again.
 ### A task's status
 
 A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
-Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Background
-task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
+Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Draft (a
+draft for a new conversation, or a conversation with a message started in its message box), Background task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
 Not started, Shell ended. For Blocked and Unblocked the task's status has the blockers' summaries too, eg.
 "Blocked: wait for #3298".
 Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab shows how many conversations

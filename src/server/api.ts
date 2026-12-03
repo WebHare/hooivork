@@ -8,7 +8,8 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { findForkPoint, getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, messagesToChatItems, readTranscript, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
@@ -16,7 +17,7 @@ import type { PromptImage } from "../shared/images.ts";
 import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
-import { getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin } from "./plugins.ts";
+import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Blocker, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
@@ -24,7 +25,7 @@ import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { countNewConversationDrafts, describeHandedOverFiles, discardDraft, getDrafts, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
+import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
 import { addWorkLocation, listWorkLocations, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
@@ -112,6 +113,16 @@ function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): Status
   if (conv.dismissed)
     return "dismissed";
   return conv.sessionId ? "done" : "new";
+}
+
+/** The statuses that a message you started typing in the conversation's message box (its draft) turns into Draft:
+    the conversation waits for that message. It goes back when you send it or clear the message box */
+const draftable: StatusKey[] = ["done", "dismissed", "new"];
+
+/** The status as the lists show it: Draft instead of Done, Dismissed or Not started when the conversation's draft
+    has text. Not used for what you can do with it (dismiss, archive) */
+function withDraft<T extends { status: StatusKey; label: string; detail: string }>(status: T, hasDraft: boolean): T {
+  return hasDraft && draftable.includes(status.status) ? { ...status, status: "draft", label: statusLabels.draft, detail: "" } : status;
 }
 
 /** The status of a Claude conversation, with its label and detail: what Claude wants, what the background tasks do,
@@ -220,6 +231,36 @@ function isSameFolder(a: WorkFolder, b: WorkFolder) {
   return a.type === b.type && a.value === b.value;
 }
 
+/** What a plugin gets to work with for a task (see WorkspaceContext in plugins.ts). Its dataDir isn't created */
+async function getWorkspaceContext(task: Task, plugin: string): Promise<WorkspaceContext> {
+  const folders: string[] = [];
+  for (const folder of task.folders) {
+    try {
+      const resolved = await resolveWorkFolder(folder);
+      if (!folders.includes(resolved))
+        folders.push(resolved);
+    } catch {
+      //left out: the workspace's dialog shows the error
+    }
+  }
+  return { taskId: task.id, title: task.title, folders, dataDir: path.join(getTaskDir(task.id), plugin) };
+}
+
+/** Tell the plugins that follow workspaces that a task's properties changed. Their errors don't undo the change */
+async function notifyWorkspaceChanged(taskId: string) {
+  const following = getLoadedPlugins().filter(plugin => plugin.workspaceChanged);
+  if (!following.length)
+    return;
+  const task = getTask(await readState(), taskId);
+  for (const plugin of following) {
+    try {
+      await plugin.workspaceChanged!(await getWorkspaceContext(task, plugin.name));
+    } catch (e) {
+      console.error(`Plugin '${plugin.name}' failed to follow the change of workspace '${task.title}': ${(e as Error).message}`);
+    }
+  }
+}
+
 /** Check the folders for a task: at least one, each valid, none twice */
 function checkTaskFolders(folders: WorkFolder[]): WorkFolder[] {
   if (!Array.isArray(folders) || !folders.length)
@@ -286,12 +327,13 @@ export function createAPI(services: Services) {
       return await Promise.all(state.tasks.map(async task => {
         //Archived conversations and terminals are done with: they don't count
         const active = task.conversations.filter(conv => !conv.archived);
-        const statuses = await Promise.all(active.map(conv => getConversationStatus(task.id, conv, services)));
+        const drafts = await getDraftSummary(task.id);
+        const statuses = await Promise.all(active.map(async conv => withDraft(await getConversationStatus(task.id, conv, services), drafts.withText.has(conv.id))));
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
         const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
         const ranks = active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread)));
-        if (await countNewConversationDrafts(task.id))
+        if (drafts.newDrafts)
           ranks.push(taskStatusOrder.indexOf("draft"));
         const best = Math.min(...ranks);
         const status: StatusKey | "" = taskStatusOrder[best] ?? "";
@@ -365,20 +407,9 @@ export function createAPI(services: Services) {
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */
     async runWorkspaceAction({ taskId, actionId }: { taskId: string; actionId: string }) {
       const { plugin, action } = getWorkspaceAction(actionId);
-      const task = getTask(await readState(), taskId);
-      const folders: string[] = [];
-      for (const folder of task.folders) {
-        try {
-          const resolved = await resolveWorkFolder(folder);
-          if (!folders.includes(resolved))
-            folders.push(resolved);
-        } catch {
-          //left out: the workspace's dialog shows the error
-        }
-      }
-      const dataDir = path.join(getTaskDir(task.id), plugin);
-      await mkdir(dataDir, { recursive: true });
-      await action.run({ taskId: task.id, title: task.title, folders, dataDir });
+      const context = await getWorkspaceContext(getTask(await readState(), taskId), plugin);
+      await mkdir(context.dataDir, { recursive: true });
+      await action.run(context);
     },
 
     /** The folders of a workspace, for the folder list: its folders and the work locations (see folders.ts) */
@@ -486,6 +517,7 @@ export function createAPI(services: Services) {
         task.folders = folders;
         touchTask(task);
       });
+      await notifyWorkspaceChanged(data.taskId);
     },
 
     /* The task's todo list. Changing it doesn't count as updating the task: its "Last update" stays */
@@ -558,6 +590,7 @@ export function createAPI(services: Services) {
 
     async listConversations({ taskId }: { taskId: string }) {
       const task = getTask(await readState(), taskId);
+      const drafts = await getDraftSummary(taskId);
       return await Promise.all(task.conversations.map(async conv => {
         if (isTerminal(conv)) {
           const { status, label, term } = await getConversationStatus(taskId, conv, services);
@@ -586,7 +619,9 @@ export function createAPI(services: Services) {
             blockers: [] as Array<ReturnType<typeof toBlockerRow>>
           };
         }
-        const { status, label, detail, live } = getClaudeStatus(conv, conversations);
+        const claudeStatus = getClaudeStatus(conv, conversations);
+        const { live, status: baseStatus } = claudeStatus; //what you can do with it ignores the draft, see withDraft
+        const { status, label, detail } = withDraft(claudeStatus, drafts.withText.has(conv.id));
         return {
           id: conv.id,
           name: conv.name,
@@ -603,13 +638,13 @@ export function createAPI(services: Services) {
           /** It can move to another workspace: only while Claude Code doesn't run for it, see moveConversation */
           canMove: !conversations.isActive(conv.id),
           /** It has a question, needs input or has to be resumed: see dismissConversation */
-          canDismiss: !conv.archived && dismissable.includes(status),
+          canDismiss: !conv.archived && dismissable.includes(baseStatus),
           //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
           canSend: !conv.archived,
           /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
           archived: conv.archived ?? "",
-          /** It is Done or Dismissed: see archiveConversation */
-          canArchive: !conv.archived && archivable.includes(status),
+          /** It is Done or Dismissed (also with a draft): see archiveConversation */
+          canArchive: !conv.archived && archivable.includes(baseStatus),
           /** "" is Claude Code's default */
           /** The name follows Claude's title of the conversation */
           nameFromClaude: !conv.nameSetByUser,
@@ -626,12 +661,14 @@ export function createAPI(services: Services) {
 
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
-    async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[] }> {
+    async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null }> {
       const state = await readState();
       const conv = getConversation(state, taskId, convId);
       const folders = await getConversationFolders(getTask(state, taskId), conv);
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
-      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)), folders);
+      const messages = await readTranscript(conv.sessionId, conv.cwd);
+      const items = messagesToChatItems(messages, new Set(live.requests.map(request => request.id)), folders);
+      const context = getContextStats(messages, conv.contextWindow);
       //Show the prompt of a running turn until Claude has written it to the transcript
       const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
       if (pending) {
@@ -639,7 +676,7 @@ export function createAPI(services: Services) {
         if (items.findLast(item => item.role === "user")?.html !== html)
           items.push({ key: "pending", role: "user", html });
       }
-      return { convId, transcriptVersion: live.transcriptVersion, items };
+      return { convId, transcriptVersion: live.transcriptVersion, items, context };
     },
 
     /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is

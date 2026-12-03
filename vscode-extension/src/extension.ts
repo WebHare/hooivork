@@ -21,6 +21,8 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.window.registerWebviewViewProvider(viewType, provider, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand("hooivork.chooseWorkspace", () => provider.chooseWorkspace()),
     vscode.commands.registerCommand("hooivork.reload", () => provider.reload()),
+    vscode.commands.registerCommand("hooivork.showNotified", () => provider.showNotified()),
+    provider,
     vscode.workspace.onDidChangeConfiguration(e => e.affectsConfiguration("hooivork.home") && provider.reload())
   );
 }
@@ -47,21 +49,39 @@ async function call<T>(backend: BackendAddress, method: string, params: unknown)
   return body.result as T;
 }
 
-class WorkspaceViewProvider implements vscode.WebviewViewProvider {
+/** How long the status bar shows a notification */
+const statusBarTimeout = 15_000;
+
+class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private context: vscode.ExtensionContext;
   private view: vscode.WebviewView | undefined;
   private backend: BackendAddress | undefined;
   private taskId = "";
   private sockets = new Map<number, ReturnType<typeof connectBackend>>();
+  /** The latest notification, in the status bar until statusBarTimeout */
+  private statusItem: vscode.StatusBarItem | undefined;
+  private statusTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastNotified = "";
+  /** The conversations that wanted you since you last looked at the view: the count in the view's badge */
+  private notified = new Set<string>();
+  private windowState: vscode.Disposable;
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
+    this.windowState = vscode.window.onDidChangeWindowState(() => this.clearIfLooking());
+  }
+
+  dispose() {
+    clearTimeout(this.statusTimer);
+    this.statusItem?.dispose();
+    this.windowState.dispose();
   }
 
   resolveWebviewView(view: vscode.WebviewView) {
     this.view = view;
     view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, "media")] };
     view.webview.onDidReceiveMessage((msg: WebviewMessage) => this.onMessage(msg));
+    view.onDidChangeVisibility(() => this.clearIfLooking());
     view.onDidDispose(() => {
       this.closeSockets();
       this.view = undefined;
@@ -191,22 +211,69 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  /** A conversation of this window's workspace wants you: show it as a VS Code notification, unless you're looking
-      at the view. Show selects the conversation */
+  /** Whether you're looking at the view: it is visible and the window has the focus */
+  private isLooking() {
+    return Boolean(this.view?.visible && vscode.window.state.focused);
+  }
+
+  /** A conversation of this window's workspace wants you: unless you're looking at the view, count it in the view's
+      badge and show it in the status bar (replacing the one before) or as a popup, per hooivork.notificationStyle */
   private notify(data: string) {
     if (!data.includes('"notify"'))
       return;
     const msg = JSON.parse(data) as ServerMessage;
-    if (msg.type !== "notify" || msg.taskId !== this.taskId || !vscode.workspace.getConfiguration("hooivork").get<boolean>("notifications", true))
+    const config = vscode.workspace.getConfiguration("hooivork");
+    if (msg.type !== "notify" || msg.taskId !== this.taskId || !config.get<boolean>("notifications", true))
       return;
-    if (this.view?.visible && vscode.window.state.focused)
+    if (this.isLooking())
       return;
-    void vscode.window.showInformationMessage(msg.body, "Show").then(choice => {
-      if (choice !== "Show")
-        return;
-      this.view?.show(false);
-      this.post({ type: "select", convId: msg.convId });
-    });
+    this.notified.add(msg.convId);
+    this.updateBadge();
+    if (config.get<string>("notificationStyle", "statusBar") === "popup") {
+      void vscode.window.showInformationMessage(msg.body, "Show").then(choice => {
+        if (choice === "Show")
+          this.showConversation(msg.convId);
+      });
+      return;
+    }
+    this.lastNotified = msg.convId;
+    this.statusItem ??= vscode.window.createStatusBarItem("hooivork.notification", vscode.StatusBarAlignment.Right, 1000);
+    this.statusItem.name = "Hooivork notification";
+    this.statusItem.text = `$(bell-dot) ${msg.body.length > 60 ? msg.body.slice(0, 59) + "…" : msg.body}`;
+    this.statusItem.tooltip = `${msg.body}\n\nClick to show it in Hooivork`;
+    this.statusItem.command = "hooivork.showNotified";
+    this.statusItem.show();
+    clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => this.statusItem?.hide(), statusBarTimeout);
+  }
+
+  /** The status bar's notification was clicked */
+  showNotified() {
+    this.statusItem?.hide();
+    if (this.lastNotified)
+      this.showConversation(this.lastNotified);
+  }
+
+  private showConversation(convId: string) {
+    this.view?.show(false);
+    this.post({ type: "select", convId });
+  }
+
+  private updateBadge() {
+    if (!this.view)
+      return;
+    const count = this.notified.size;
+    this.view.badge = count ? { value: count, tooltip: count === 1 ? "A conversation wants you" : `${count} conversations want you` } : undefined;
+  }
+
+  /** You're looking at the view (again): you've seen what wanted you */
+  private clearIfLooking() {
+    if (!this.isLooking())
+      return;
+    this.notified.clear();
+    this.updateBadge();
+    clearTimeout(this.statusTimer);
+    this.statusItem?.hide();
   }
 
   private closeSockets() {
