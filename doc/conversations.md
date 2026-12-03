@@ -38,14 +38,14 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
     conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
     drafted by Claude" below.
-  - `add_work_location` lists a git checkout that Claude made for the workspace's work (eg. a `git worktree`) with a
-    `folder` (absolute, or relative to the conversation's folder), so it shows in the workspace's properties (see
+  - `add_work_location` lists a git checkout that Claude made for the conversation's work (eg. a `git worktree`) with a
+    `folder` (absolute, or relative to the conversation's folder), so it shows in the conversation's folder list (see
     "Work locations" in [ui.md](ui.md)). The instructions tell Claude to call it right after creating a checkout.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
   change the task's todo list, which you see and can change right away, `list_workspaces` and
-  `list_conversations` only read, `add_work_location` only lists a checkout, which you can remove again,
+  `list_conversations` only read, `add_work_location` only lists a checkout, which you can forget again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, and archiving can be
   undone with Unarchive. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind

@@ -232,10 +232,10 @@ For a Claude conversation, the right column shows, above the chat, a section wit
 - **Left:** on top the **folder list**, every folder of the workspace with its path (a path in the user's home folder
   starts with `~` instead of the home folder; a path that doesn't fit leaves out whole folders in the middle, eg.
   `~/projects/…/addons/webharedev_jsbridge`, so its last part stays visible; hovering shows the full path), the
-  primary one first, and the work locations Claude listed (see "Work locations" above), so the worktrees show there
-  too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
+  primary one first, and the work locations Claude listed for the selected conversation (see "Work locations" above), so its worktrees
+  show there too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
   so. The **context menu** of a folder has **Open in Terminal**, which opens macOS Terminal in that folder (not for a
-  folder with an error). Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
+  folder with an error), **Add folder…** (see "Work locations"), and for a worktree **Forget**. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
   is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 
@@ -365,8 +365,7 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon).
 
-The dialog has the title, the folders and the work locations (see below). A title is required. Nothing is stored
-until OK, except the work locations, which apply at once.
+The dialog has the title and the folders. A title is required. Nothing is stored until OK.
 
 ### Folders
 
@@ -392,23 +391,26 @@ left out; only a primary folder that can't be resolved stops a conversation or t
 
 ### Work locations
 
-Claude often makes git checkouts of its own for a workspace's work, eg. with `git worktree add`, so it can work on
-something without touching the primary folder. The **Work locations** section of the dialog lists them, in the order
-Claude listed them:
+Claude often makes git checkouts of its own for a conversation's work, eg. with `git worktree add`, so it can work on
+something without touching the primary folder. They belong to the **conversation** that made them, not to the
+workspace: the folder list of a conversation (see "Folders and changes") shows them, after the workspace's folders, in
+the order Claude listed them. The workspace's properties don't list them.
 
 - Claude lists a checkout with its `add_work_location` tool right after it creates it (see
-  [conversations.md](conversations.md)). Each row shows its branch (**Detached HEAD** when there is none) and its
-  path. Listing a checkout again only updates its branch; a folder inside a checkout lists the checkout itself.
+  [conversations.md](conversations.md)). Listing a checkout again only updates its branch; a folder inside a checkout
+  lists the checkout itself.
 - A checkout whose folder is gone (eg. the worktree was removed) stays listed, marked **The folder is gone**.
-- **Add…** lists a checkout you pick by hand, with the same folder picker as the folders (a plain folder, or a folder
-  type a plugin adds). It must be a git checkout: otherwise the picker says why, and nothing is listed. A checkout that
-  is listed already only updates its branch.
-- **Remove** forgets a checkout. Its folder is kept, and nothing on disk is changed (Hooivork never deletes a
-  checkout; remove the worktree with git if you want it gone). Removing applies at once, like the todo list, not at OK.
+- **Add folder…** in the context menu of the folder list (of a folder, or of the white space below them) lists a
+  checkout you pick by hand, with the same folder picker as the workspace's folders (a plain folder, or a folder type a
+  plugin adds), in a dialog. It must be an absolute path of a git checkout: otherwise the picker says why, and nothing
+  is listed. A checkout that is listed already only updates its branch. Not for a draft, which has no conversation yet.
+- The **Forget** entry in the context menu of such a folder forgets it. Its folder is kept, and nothing on disk is
+  changed (Hooivork never deletes a checkout; remove the worktree with git if you want it gone). It applies at once.
 - Changing the work locations doesn't count as updating the workspace.
 - Claude lists only git checkouts; anything else is refused with the reason. A checkout that was never listed isn't
   shown: the list is what Claude reported, not a scan of the folders.
-- The list is stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)).
+- The list is stored in `workspaces.yml` with the conversation (see [storage.md](storage.md)). Work locations that
+  an older version stored with the workspace are dropped.
 
 Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
 such a file gives every task a copy of its workspace's folders, see [storage.md](storage.md).

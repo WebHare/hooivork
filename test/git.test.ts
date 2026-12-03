@@ -28,6 +28,16 @@ function git(cwd: string, ...args: string[]) {
 }
 
 /** A checkout with one committed file, a.txt. Returns it resolved */
+/** Add a Claude conversation to a task, and return its id */
+async function addConversation(taskId: string): Promise<string> {
+  const { updateState, getTask, newConversationId } = await import("../src/server/state.ts");
+  const id = newConversationId();
+  await updateState(state => {
+    getTask(state, taskId).conversations.push({ id, name: "Test", sessionId: "", prompt: "", started: "2026-11-01T10:00:00.000Z", startFolder: home, cwd: home });
+  });
+  return id;
+}
+
 function makeCheckout(name: string) {
   const dir = path.join(home, name);
   mkdirSync(dir);
@@ -45,9 +55,10 @@ test("the folders of a workspace are listed with their kind, and whether they ar
   const worktree = path.join(home, "listed-wt");
   git(project, "worktree", "add", "-q", "-b", "temporary", worktree);
   const taskId = await api.addTask({ title: "Listed", folders: [{ type: "folder", value: project }, { type: "folder", value: plain }] });
-  await addWorkLocation(taskId, worktree);
+  const convId = await addConversation(taskId);
+  await addWorkLocation(taskId, convId, worktree);
 
-  const rows = await api.listFolders({ taskId });
+  const rows = await api.listFolders({ taskId, convId });
   assert.deepEqual(rows.map(r => [r.id, r.kind, r.checkout, r.error]), [
     [project, "primary", true, ""],
     [plain, "folder", false, ""],
@@ -104,6 +115,16 @@ test("only the workspace's checkouts and their changed files are looked at", asy
   await assert.rejects(api.getChangedFileDiff({ taskId, folder: project, file: "a.txt", source: "--output=/tmp/x" }), /is not unstaged, staged or a commit/);
 });
 
+test("a checkout listed for a conversation can be looked into, also without naming the conversation", async () => {
+  const project = makeCheckout("by-conv");
+  const worktree = path.join(home, "by-conv-wt");
+  git(project, "worktree", "add", "-q", "-b", "by-conv", worktree);
+  const taskId = await api.addTask({ title: "By conversation", folders: [{ type: "folder", value: project }] });
+  await addWorkLocation(taskId, await addConversation(taskId), worktree);
+  assert.ok((await api.listFolders({ taskId })).some(f => f.kind === "worktree" && f.checkout));
+  assert.equal((await api.getCommitList({ taskId, folder: realpathSync(worktree) })).unstaged, false);
+});
+
 test("a checkout can be listed by hand: it must be an absolute path of a git checkout", async () => {
   const project = makeCheckout("by-hand");
   const worktree = path.join(home, "by-hand-wt");
@@ -111,12 +132,12 @@ test("a checkout can be listed by hand: it must be an absolute path of a git che
   const plain = path.join(home, "by-hand-plain");
   mkdirSync(plain);
   const taskId = await api.addTask({ title: "By hand", folders: [{ type: "folder", value: project }] });
+  const convId = await addConversation(taskId);
 
-  await assert.rejects(api.addWorkLocation({ taskId, folder: "relative/path" }), /absolute folder/);
-  await assert.rejects(api.addWorkLocation({ taskId, folder: plain }), /is not a git checkout/);
-  await api.addWorkLocation({ taskId, folder: worktree });
-  assert.deepEqual((await api.listWorkLocations({ taskId })).map(l => [l.path, l.branch]), [[realpathSync(worktree), "by-hand"]]);
-  assert.ok((await api.listFolders({ taskId })).some(f => f.kind === "worktree" && f.checkout));
+  await assert.rejects(api.addWorkLocation({ taskId, convId, folder: "relative/path" }), /absolute folder/);
+  await assert.rejects(api.addWorkLocation({ taskId, convId, folder: plain }), /is not a git checkout/);
+  await api.addWorkLocation({ taskId, convId, folder: worktree });
+  assert.deepEqual((await api.listFolders({ taskId, convId })).filter(f => f.kind === "worktree").map(f => f.id), [realpathSync(worktree)]);
 });
 
 test("a file's diff is only sent again when the file changed since the version the caller has", async () => {

@@ -28,7 +28,7 @@ import type { UsageReport } from "../shared/usage.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
-import { addWorkLocation, listWorkLocations, removeWorkLocation } from "./worklocations.ts";
+import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
@@ -423,9 +423,10 @@ export function createAPI(services: Services) {
       await action.run(context);
     },
 
-    /** The folders of a workspace, for the folder list: its folders and the work locations (see folders.ts) */
-    async listFolders({ taskId }: { taskId: string }) {
-      return await listFolders(taskId);
+    /** The folders of a workspace, for the folder list: its folders and the work locations of a conversation (see
+        folders.ts) */
+    async listFolders({ taskId, convId }: { taskId: string; convId?: string }) {
+      return await listFolders(taskId, convId);
     },
 
     /** The commits of a folder since it left origin/main (see git.ts) and whether it has unstaged and staged changes */
@@ -566,24 +567,20 @@ export function createAPI(services: Services) {
       });
     },
 
-    /* The work locations: the git checkouts Claude listed for the task (see worklocations.ts). Changing them doesn't
-       count as updating the task either */
+    /* The work locations: the git checkouts Claude listed for a conversation (see worklocations.ts). Changing them
+       doesn't count as updating the task either */
 
-    /** The task's work locations, in the order they were listed, and whether each folder is gone */
-    async listWorkLocations({ taskId }: { taskId: string }) {
-      return await listWorkLocations(taskId);
-    },
-
-    /** List a git checkout that the user picked, as Claude does (see worklocations.ts). The folder must be absolute */
-    async addWorkLocation({ taskId, folder }: { taskId: string; folder: string }) {
+    /** List a git checkout that the user picked for a conversation, as Claude does (see worklocations.ts). The folder
+        must be absolute */
+    async addWorkLocation({ taskId, convId, folder }: { taskId: string; convId: string; folder: string }) {
       if (typeof folder !== "string" || !path.isAbsolute(folder))
         throw new Error("A work location needs an absolute folder");
-      await addWorkLocation(taskId, folder);
+      await addWorkLocation(taskId, convId, folder);
     },
 
-    /** Forget a work location. Its folder is kept */
-    async removeWorkLocation({ taskId, location }: { taskId: string; location: string }) {
-      await removeWorkLocation(taskId, location);
+    /** Forget a work location of a conversation. Its folder is kept */
+    async removeWorkLocation({ taskId, convId, location }: { taskId: string; convId: string; location: string }) {
+      await removeWorkLocation(taskId, convId, location);
     },
 
     /** Delete a task. Running Claude turns are interrupted, shells are stopped and the task's folder (the logs of

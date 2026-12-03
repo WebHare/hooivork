@@ -147,15 +147,15 @@ export function App() {
     };
   }, [refresh, run]);
 
-  /** The folders of the selected workspace, fetched again whenever the backend's state changes (eg. Claude lists a
-      worktree) */
+  /** The folders of the selected workspace and the worktrees of the selected conversation, fetched again whenever the
+      backend's state changes (eg. Claude lists a worktree) */
   useEffect(() => {
     let stopped = false;
     if (!taskId)
       return;
     void run(async () => {
       try {
-        const rows = await api.listFolders({ taskId });
+        const rows = await api.listFolders({ taskId, convId: convId && !isNewDraftId(convId) ? convId : undefined });
         if (!stopped)
           setFolderRows({ taskId, rows });
       } catch (e) {
@@ -166,7 +166,7 @@ export function App() {
     return () => {
       stopped = true;
     };
-  }, [taskId, refresh, run]);
+  }, [taskId, convId, refresh, run]);
   const shownFolders = folderRows.taskId === taskId ? folderRows.rows : null;
   //The folder selected in the workspace, or the primary one when the remembered one isn't there (any more)
   useEffect(() => {
@@ -468,7 +468,7 @@ export function App() {
         ? <Layout key="collapsed" id="columns-collapsed" orientation="horizontal" sizes={[30, 70]}>{[conversationsAndTodos, chatPanel]}</Layout>
         : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[tasksPanel, conversationsAndTodos, chatPanel]}</Layout>}
 
-      {dialog === "task" && taskId && <TaskDialog taskId={taskId} refresh={refresh} onClose={() => setDialog("")} />}
+      {dialog === "task" && taskId && <TaskDialog taskId={taskId} onClose={() => setDialog("")} />}
       {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}

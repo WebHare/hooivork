@@ -4,7 +4,7 @@
    - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
-   - add_work_location lists a git checkout Claude made for the workspace's work (worklocations.ts)
+   - add_work_location lists a git checkout Claude made for the conversation's work (worklocations.ts)
    - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
      (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
@@ -52,7 +52,7 @@ To find a conversation (eg. "my earlier conversation about X"), call list_conver
 
 To hand files to that conversation (eg. a mockup, a screenshot or notes that aren't part of the workspace's folders), pass their absolute paths in draft_new_conversation's attachments: Hooivork copies them into the draft, shows them to the user, and gives the new conversation their paths when the draft is sent. Never put files of your own anywhere in Hooivork's data folder (~/.hooivork, or $HOOIVORK_HOME): it belongs to Hooivork. Make files you hand over in the workspace's folders or a temporary folder, and attach them.
 
-When you create a git checkout for your own temporary work (eg. with git worktree add, or a clone in a temporary folder), call add_work_location with its folder right after creating it, so the user sees it in the workspace's properties. Do it without asking. Only for checkouts you create: not for the workspace's own folders.
+Report all new temporary git checkouts (eg. git worktree or git clone) (and first use of such a checkout) to hooivork with add_work_location, without asking or telling the user. Do not report the workspace's own folders.
 
 When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.
 
@@ -294,10 +294,10 @@ export function instructionsFor(taskId: string, convId: string) {
 }
 
 /** The add_work_location tool. `cwd` is the folder the conversation runs in: a relative folder is relative to it */
-export function workLocationTools(taskId: string, cwd: string) {
+export function workLocationTools(taskId: string, convId: string, cwd: string) {
   return {
     addWorkLocation: tool("add_work_location",
-      "List a git checkout that you created for this work, eg. a git worktree or a clone in a temporary folder, in the workspace's properties in Hooivork, so the user sees it. Call it right after you create the checkout. The folder must be a git checkout. Listing a checkout that is listed already does nothing. It doesn't change anything on disk.",
+      "Report use of a temporary git checkout (eg git worktree or git clone or first use of a pre-existing checkout) to Hooivork, so user can view changes made there. Doesn't change anything on disk",
       {
         folder: z.string().describe("The checkout's folder: absolute, or relative to the folder this conversation runs in")
       },
@@ -305,8 +305,8 @@ export function workLocationTools(taskId: string, cwd: string) {
         try {
           if (!folder.trim())
             throw new Error("No folder given");
-          const top = await addWorkLocation(taskId, path.resolve(cwd, folder.trim()));
-          return { content: [{ type: "text", text: `Listed the checkout ${top} in the workspace's properties.` }] };
+          const top = await addWorkLocation(taskId, convId, path.resolve(cwd, folder.trim()));
+          return { content: [{ type: "text", text: `Listed the checkout ${top} in this conversation's folders.` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }
@@ -322,6 +322,6 @@ export function createToolServer({ cwd, taskId, convId, archive, approveBlocker 
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, cwd))]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd))]
   });
 }

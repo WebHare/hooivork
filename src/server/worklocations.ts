@@ -1,12 +1,12 @@
-/* A workspace's work locations: the git checkouts Claude makes for the workspace's own temporary work (eg. with
+/* A conversation's work locations: the git checkouts Claude makes for its own temporary work (eg. with
    `git worktree add`). Claude lists one with its add_work_location tool (tools.ts) right after it creates it, and the
-   workspace's properties show the list (see "Work locations" in doc/ui.md). Only the list changes: nothing on disk is
-   created or deleted. */
+   folder list of the conversation shows them (see "Work locations" in doc/ui.md). Only the list changes: nothing on
+   disk is created or deleted. */
 
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { getTask, readState, updateState, type WorkLocation } from "./state.ts";
+import { getConversation, getTask, readState, updateState, type WorkLocation } from "./state.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,18 +20,22 @@ async function git(dir: string, ...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-/** The work locations of a task, in the order they were listed */
-export async function listWorkLocations(taskId: string): Promise<WorkLocationInfo[]> {
-  const locations = getTask(await readState(), taskId).workLocations ?? [];
+/** The work locations of a conversation, in the order they were listed. Without a conversation: those of all the
+    task's conversations (each checkout once), which are the ones its changes may be looked at in (see git.ts) */
+export async function listWorkLocations(taskId: string, convId?: string): Promise<WorkLocationInfo[]> {
+  const state = await readState();
+  const task = getTask(state, taskId);
+  const conversations = convId ? [getConversation(state, taskId, convId)] : task.conversations;
+  const locations = conversations.flatMap(c => c.workLocations ?? []).filter((l, index, all) => all.findIndex(o => o.path === l.path) === index);
   return await Promise.all(locations.map(async location => ({
     ...location,
     missing: !await stat(location.path).then(() => true, () => false)
   })));
 }
 
-/** List the git checkout that `folder` is in (its top folder, so a subfolder lists the checkout). Listing one that is
-    listed already only updates its branch. Returns the top folder */
-export async function addWorkLocation(taskId: string, folder: string): Promise<string> {
+/** List the git checkout that `folder` is in (its top folder, so a subfolder lists the checkout) for a conversation.
+    Listing one that is listed already only updates its branch. Returns the top folder */
+export async function addWorkLocation(taskId: string, convId: string, folder: string): Promise<string> {
   let top: string;
   try {
     top = await git(folder, "rev-parse", "--show-toplevel");
@@ -40,8 +44,7 @@ export async function addWorkLocation(taskId: string, folder: string): Promise<s
   }
   const branch = await git(top, "symbolic-ref", "--short", "-q", "HEAD").catch(() => ""); //fails when detached
   await updateState(state => {
-    const task = getTask(state, taskId);
-    const locations = (task.workLocations ??= []);
+    const locations = (getConversation(state, taskId, convId).workLocations ??= []);
     const listed = locations.find(location => location.path === top);
     if (listed)
       listed.branch = branch;
@@ -52,12 +55,12 @@ export async function addWorkLocation(taskId: string, folder: string): Promise<s
 }
 
 /** Forget a work location. Its folder is kept */
-export async function removeWorkLocation(taskId: string, location: string): Promise<void> {
+export async function removeWorkLocation(taskId: string, convId: string, location: string): Promise<void> {
   await updateState(state => {
-    const task = getTask(state, taskId);
-    const locations = task.workLocations ?? [];
+    const conv = getConversation(state, taskId, convId);
+    const locations = conv.workLocations ?? [];
     if (!locations.some(l => l.path === location))
-      throw new Error(`The workspace doesn't list ${location}`);
-    task.workLocations = locations.filter(l => l.path !== location);
+      throw new Error(`The conversation doesn't list ${location}`);
+    conv.workLocations = locations.filter(l => l.path !== location);
   });
 }

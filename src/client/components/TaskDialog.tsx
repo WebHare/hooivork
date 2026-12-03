@@ -1,14 +1,12 @@
-/* A workspace's properties: its title, its folders and its work locations. Also used to add a workspace. Nothing
-   is stored until OK, except the work locations, which apply at once. See "Workspaces" in doc/ui.md */
+/* A workspace's properties: its title and its folders. Also used to add a workspace. Nothing is stored until OK. See "Workspaces" in doc/ui.md */
 
 import { useEffect, useState } from "react";
 import { api, type FolderInfo, type WorkFolderTypeInfo } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
 import { AddFolder } from "./AddFolder.tsx";
-import { WorkLocations } from "./WorkLocations.tsx";
 
-/** `taskId` empty: add a new workspace, and call `onAdded` with its id. `refresh` changes when the backend's state does */
-export function TaskDialog({ taskId, refresh, onClose, onAdded }: { taskId: string; refresh?: number; onClose: () => void; onAdded?: (taskId: string) => void }) {
+/** `taskId` empty: add a new workspace, and call `onAdded` with its id. */
+export function TaskDialog({ taskId, onClose, onAdded }: { taskId: string; onClose: () => void; onAdded?: (taskId: string) => void }) {
   const [loaded, setLoaded] = useState(!taskId);
   const [title, setTitle] = useState("");
   /** The primary folder first, with what they resolve to */
@@ -69,7 +67,6 @@ export function TaskDialog({ taskId, refresh, onClose, onAdded }: { taskId: stri
         </div>
         <TaskFolders folders={folders} types={types} onChange={setFolders} onAdd={addFolder} />
       </div>
-      {taskId && <WorkLocations taskId={taskId} types={types} refresh={refresh ?? 0} />}
     </Dialog>
   );
 }
