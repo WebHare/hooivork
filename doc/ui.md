@@ -299,9 +299,9 @@ conversation, see "Moving a conversation" below.
   column headers, where Enter sorts and the arrow keys move between them.
 - **Sorting.** Clicking a column header sorts the list on that column, ascending (▲). Clicking it again sorts
   descending (▼), and a third click goes back to the list's own order: the workspaces and conversations newest
-  first, the todo items in the order they were added. The workspaces start sorted on Last update (newest
-  first) and the conversations in their own order (newest started first). Each list remembers its sorting in the
-  browser.
+  first, the todo items in the order they were added. The workspaces and the conversations start in their own
+  order (the workspaces last updated first, the conversations newest started first). Each list remembers its
+  sorting in the browser.
 - **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
   content changes; only you change it. Columns can't be moved.
@@ -353,8 +353,8 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
   workspace. Nothing is stored until OK, Cancel or Esc leaves everything as it was.
 - **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
-- **The list** shows the title, the status of its most urgent conversation, its todos and its last update. The
-  newest update is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
+- **The list** shows the title, the status of its most urgent conversation and its todos. The workspace updated
+  last is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
   Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
   conversation that is Done, Dismissed or Not started), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
@@ -426,7 +426,7 @@ work split off.
 - What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
   question it has), and its log or the terminal's folder (`workspaces/<task id>/...`, see [storage.md](storage.md)). The
   log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
-  an update ("Last update").
+  an update (it moves to the top of the workspace list).
 - It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
   its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
   on the new workspace's todo list. A terminal's next shell starts in its last working directory, as before.
@@ -475,7 +475,7 @@ conversations; the two share that column half and half, and the border between t
 - **Deleting** an item is in its context menu, after confirming.
 - **In the workspace list**, the Todos column shows how many items are done of how many there are (`2/5`), in both
   views. It is empty for a task without todo items, and greyed out when all are done.
-- Changing the todo list doesn't count as updating the workspace: it doesn't change its "Last update" or its
+- Changing the todo list doesn't count as updating the workspace: it doesn't change its
   place in the workspace list.
 - **Claude** can add items, read the list and complete or reopen items, with the tools `add_todo`, `list_todos` and
   `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.
