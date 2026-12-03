@@ -308,7 +308,10 @@ conversation, see "Moving a conversation" below.
 - **Filling the width.** A list always fills the width of its column: one column stretches to take the space the
   others leave (Workspace, Conversation, and Todo in the todo list). The width you give that column is its minimum:
   when the list is narrower than all columns together, it scrolls sideways instead of shrinking it further. Resizing
-  another column takes its space from, or gives it to, the stretching column. Columns with short numbers or times (Todos in the
+  another column takes its space from, or gives it to, the stretching column. Resizing the stretching column itself
+  moves the border with the column after it: making it wider takes the space from that column (down to its
+  minimum), making it narrower first undoes the sideways scrolling and then gives the space to that column, so the
+  drag always has a visible effect. Pressing the edge without moving changes nothing. Columns with short numbers or times (Todos in the
   workspace list, Last in the conversation list) are right-aligned, header included.
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
