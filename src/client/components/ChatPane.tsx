@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
-import { api, type ChatItem, type ContextStats } from "../api.ts";
+import { api, type ChatItem, type ContextStats, type TurnUsage } from "../api.ts";
 import "../chat/chat.css";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
@@ -17,6 +17,12 @@ import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 import { RequestCard } from "./RequestCard.tsx";
+import { TurnUsageBadge } from "./TurnUsageBadge.tsx";
+
+/** The transcript id of the message a chat item comes from: its key is "<id>-<block index>" or "<id>-images" */
+function getMessageId(entry: ChatItem | ToolGroup<ChatItem>) {
+  return isToolGroup(entry) ? "" : entry.key.replace(/-(\d+|images)$/, "");
+}
 
 function describeActivity(activity: string) {
   return activity && activity !== "Thinking…" && activity !== "Starting…" ? `Using ${activity}…` : activity || "Working…";
@@ -32,6 +38,7 @@ function describeActivity(activity: string) {
 export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [context, setContext] = useState<ContextStats | null>(null);
+  const [turns, setTurns] = useState<TurnUsage[]>([]);
   const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
@@ -50,6 +57,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   useEffect(() => {
     setItems([]);
     setContext(null);
+    setTurns([]);
     setLive(null);
     setError("");
     setMenu(null);
@@ -61,11 +69,12 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     const fetcher = createVersionedFetcher({
       fetch: async () => {
         const chat = await api.getChat({ taskId, convId });
-        return { version: chat.transcriptVersion, items: chat.items, context: chat.context };
+        return { version: chat.transcriptVersion, items: chat.items, context: chat.context, turns: chat.turns };
       },
       onResult: chat => {
         setItems(chat.items);
         setContext(chat.context);
+        setTurns(chat.turns ?? []); //a backend from before this change sends none
         setError("");
       },
       onError: e => setError(e.message)
@@ -292,6 +301,27 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     </details>;
   }
 
+  /** The entries, with the usage of each turn ($) after its last entry: before the entry that starts the next turn,
+      or at the end. Not for a turn that still runs */
+  function renderEntries() {
+    const turnsById = new Map(turns.filter(turn => turn.messageId).map(turn => [turn.messageId, turn]));
+    const rendered: React.ReactNode[] = [];
+    let current: TurnUsage | null = null;
+    for (const entry of entries) {
+      const messageId = getMessageId(entry);
+      const starts = turnsById.get(messageId);
+      if (starts && starts !== current) {
+        if (current)
+          rendered.push(<TurnUsageBadge key={`usage-${current.messageId}`} usage={current} />);
+        current = starts;
+      }
+      rendered.push(isToolGroup(entry) ? renderGroup(entry) : renderItem(entry));
+    }
+    if (current && !live?.running && current === turns.at(-1))
+      rendered.push(<TurnUsageBadge key={`usage-${current.messageId}`} usage={current} />);
+    return rendered;
+  }
+
   function onScroll() {
     const node = scroller.current!;
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
@@ -300,7 +330,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   return (
     <div className="chat" ref={scroller} onScroll={onScroll}>
       <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
-        {entries.map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry))}
+        {renderEntries()}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}

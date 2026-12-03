@@ -34,12 +34,14 @@ export interface ContextStats {
   total: TokenCounts & { responses: number };
 }
 
-interface Usage {
+export interface Usage {
   input_tokens?: number;
   output_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
   cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
+  /** "fast" in fast mode */
+  speed?: string | null;
 }
 
 /** What this uses of a transcript message. `timestamp` isn't in the SDK's types, but its messages have it */
@@ -58,11 +60,11 @@ export function guessContextWindow(model: string, contextTokens: number) {
   return /\[1m\]/i.test(model) || contextTokens > defaultContextWindow ? longContextWindow : defaultContextWindow;
 }
 
-function emptyCounts(): TokenCounts {
+export function emptyCounts(): TokenCounts {
   return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite5m: 0, cacheWrite1h: 0 };
 }
 
-function toCounts(usage: Usage): TokenCounts {
+export function toCounts(usage: Usage): TokenCounts {
   return {
     input: usage.input_tokens ?? 0,
     output: usage.output_tokens ?? 0,

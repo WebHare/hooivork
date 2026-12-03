@@ -473,6 +473,43 @@ so they are fetched again whenever the transcript changes and survive a restart:
   `workspaces.yml` when it changes. Until then it is guessed: a million tokens for a `[1m]` model, or when more than
   200,000 are in use, 200,000 otherwise.
 
+### Usage per turn
+
+At the end of each turn the chat shows a small **$** (`components/TurnUsageBadge.tsx`). Hovering it (or focusing
+it with the keyboard) shows a popup with:
+
+- the estimated cost of **this turn** and of **all turns so far** (up to and including this one);
+- a table of the responses and tokens (input, cache read, cache write, output) of this turn and so far;
+- when the turn used more than one model or subagents: the cost per model, and how much of it went to subagents;
+- a warning naming the models whose prices aren't known: their tokens count, their cost doesn't (the cost then
+  shows a "+").
+
+A turn starts with a message you sent (text or images), or with a notice Claude went on with after its turn had
+ended (eg. a background task ended). A notice that comes in while Claude still works (its last response asked for a
+tool, eg. a subagent's hand-back) is part of that turn, and tool results never start one. The $ of a turn that still
+runs isn't shown: it appears once the turn ends.
+
+The $ takes no room in the chat: it hangs at the far right, next to the scrollbar, level with the bottom of the
+turn's last item.
+
+The numbers come with the chat items (`getChat`, `src/server/turnusage.ts`), worked out from the transcript like
+the context meter's, so they survive a restart:
+
+- Each response counts once (one response is written as several messages with the same id), Claude Code's own
+  `<synthetic>` messages don't count.
+- Subagents count too: their transcripts (`listSubagents`, `getSubagentMessages`) are read along, and each of their
+  responses counts for the last turn that had started when it came in.
+- The chat starts again after a compaction, and so does "so far".
+- Claude Code doesn't write costs into the transcript, so they are estimated from the token counts at Anthropic's API
+  prices (`src/server/pricing.ts`, kept up to date by hand): input, output and cache reads at the model's own
+  prices, cache writes at 1.25× the input price for 5 minutes and 2× for an hour (writes that don't tell their
+  lifetime count as 5 minutes), twice as much in fast mode, and a model's higher prices above a prompt size where it
+  has them (Claude Haiku 5.5 above 100K tokens). Models are matched by the longest id prefix. Claude Code's own
+  small requests on the side (eg. for titles and prompt suggestions) aren't in the transcript and aren't counted:
+  compared with the cost Claude Code reports itself for the same run, the estimate came out 2–5% lower (and equal
+  for sessions without such requests). On a subscription you
+  don't pay per token: the popup says so, the turns count toward your plan's usage instead.
+
 ## The log in the task's folder
 
 After every turn (finished, failed or stopped) the conversation is written to

@@ -18,6 +18,7 @@ export type FolderRow = Awaited<ReturnType<API["listFolders"]>>[number];
 export type ChangedFile = Awaited<ReturnType<API["getChangedFiles"]>>[number];
 export type CommitListInfo = Awaited<ReturnType<API["getCommitList"]>>;
 export type ChatItem = Awaited<ReturnType<API["getChat"]>>["items"][number];
+export type TurnUsage = Awaited<ReturnType<API["getChat"]>>["turns"][number];
 
 async function call(method: string, params: unknown): Promise<unknown> {
   const response = await getTransport().call(method, JSON.stringify(params ?? null));

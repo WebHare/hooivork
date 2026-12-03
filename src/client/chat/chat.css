@@ -1,6 +1,7 @@
 /* The chat of a Claude conversation (components/ChatPane.tsx). The HTML inside the items is rendered markdown */
 
 .chat {
+  position: relative; /* for the $ of each turn, at its right edge */
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -603,4 +604,60 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The $ at the end of each turn: hovering it shows the turn's tokens and cost (components/TurnUsageBadge.tsx). It
+   takes no room: the row is empty (its negative margin cancels the gap after it), and the $ hangs at the far right
+   of the chat, next to the scrollbar, level with the bottom of the turn's last item */
+.turnusage {
+  height: 0;
+  margin-top: -10px;
+}
+
+.turnusage__button {
+  position: absolute; /* against .chat; its top stays where the row is */
+  right: 2px;
+  transform: translateY(-100%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: none;
+  color: #9a9aa0;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: default;
+
+  &:hover, &:focus-visible {
+    border-color: var(--border);
+    background: #fff;
+    color: #1f1f1f;
+  }
+}
+
+.turnusage__popup {
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.turnusage__models {
+  display: grid;
+  grid-template-columns: 1fr max-content;
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  font-size: 12px;
+
+  & dt {
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  & dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
 }

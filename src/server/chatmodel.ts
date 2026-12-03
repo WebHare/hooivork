@@ -140,7 +140,7 @@ function getResultText(content: ContentBlock["content"]) {
 
 /** A message in the user's role that the user didn't type, eg. a background task's notification. Claude Code
     marks these with an `origin` (not in the SDK's SessionMessage type, but present on the transcript entries) */
-function isNotFromUser(msg: object) {
+export function isNotFromUser(msg: object) {
   const kind = ((msg as { origin?: { kind?: unknown } }).origin)?.kind;
   return typeof kind === "string" && kind !== "human";
 }
