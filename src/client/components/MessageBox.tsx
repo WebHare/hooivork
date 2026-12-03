@@ -15,8 +15,10 @@ import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationD
 import { PromptInput, toPromptImages } from "./PromptInput.tsx";
 import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
 import { UsageMeter } from "./UsageMeter.tsx";
+import { ContextMeter } from "./ContextMeter.tsx";
+import type { ContextStats } from "../api.ts";
 
-export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, onNewConversation, onStarted, run }: {
+export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, run }: {
   /** The workspace, "" if none is selected */
   taskId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
@@ -30,6 +32,8 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   /** The last focusRequest that was handled, kept by the parent: the message box goes away for a terminal or an
       archived conversation, and coming back must not take the focus for a request that was handled before */
   handledFocusRequest: RefObject<number>;
+  /** The selected conversation's context and prompt cache, for the context meter (see ChatPane's onContext) */
+  context?: { stats: ContextStats | null; running: boolean } | null;
   /** Claude Code's guess at what you'll send next in the selected conversation, "" if none */
   suggestion: string;
   /** You started typing without a selected conversation or draft: add a draft for a new conversation and select
@@ -140,6 +144,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
         <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
         <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
         {!conversation && <span className="hint">for new conversations</span>}
+        {claudeConversation && context && <ContextMeter context={context.stats} running={context.running} />}
         <UsageMeter />
         <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length)} onClick={() => void sendMessage()}>Send</button>
       </div>

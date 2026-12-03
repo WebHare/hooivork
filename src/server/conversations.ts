@@ -14,6 +14,7 @@ import { findConversation, getConversation, getTask, readState, touchTask, updat
 import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests.ts";
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
+import { getResultContextWindow } from "./contextstats.ts";
 
 export interface LiveState {
   convId: string;
@@ -925,6 +926,7 @@ export class ConversationRunner extends EventEmitter {
         break;
       case "result":
         live.finalText = msg.subtype === "success" && !msg.is_error ? msg.result : "";
+        await this.recordContextWindow(live.convId, getResultContextWindow(msg.modelUsage));
         this.changed(live, msg.is_error && !live.stopped ? { error: msg.subtype === "success" ? "Error" : msg.subtype } : {}, true);
         break;
       case "prompt_suggestion":
@@ -932,6 +934,23 @@ export class ConversationRunner extends EventEmitter {
         if (!live.stopped)
           this.changed(live, { suggestion: msg.suggestion.trim() });
         break;
+    }
+  }
+
+  /** Remember the context window Claude Code reported, for the context meter (see contextstats.ts) */
+  private async recordContextWindow(convId: string, contextWindow: number | undefined) {
+    if (!contextWindow)
+      return;
+    try {
+      if (findConversation(await readState(), convId)?.contextWindow === contextWindow)
+        return;
+      await updateState(state => {
+        const conv = findConversation(state, convId);
+        if (conv)
+          conv.contextWindow = contextWindow;
+      });
+    } catch (e) {
+      console.error(`Cannot store the conversation's context window: ${(e as Error).message}`);
     }
   }
 

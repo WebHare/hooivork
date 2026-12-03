@@ -432,6 +432,39 @@ record of it). While its form is open the question itself isn't repeated in the 
 - The prompt of a running turn is shown as a user bubble until Claude has written it to the transcript.
 - The chat keeps scrolling to the bottom if you were at the bottom.
 
+### Context and prompt cache
+
+The footer below a Claude conversation's message box has a **context meter**, left of the usage meter
+(`components/ContextMeter.tsx`). It shows how full the conversation's context is and how long until its prompt cache
+expires, so you can tell whether a message now is cheap (the context is read from the cache) or not (it is written to
+the cache again, which is slower and costs more). It is hidden before the conversation's first response.
+
+- **Context**: a micro-bar and the percentage of the context window used. Green, amber from 70%, red from 85% (Claude
+  Code compacts the conversation when it gets nearly full).
+- **Cache countdown**: the time until the prompt cache expires, "m:ss" (or "h:mm:ss"), ticking every second. Its colour
+  goes smoothly from green (the whole lifetime left) through yellow (half of it) to red (about to expire). Once
+  expired it stays red and shows how long ago, eg. "−12m". While a turn runs it shows "active": every response
+  uses the cache again.
+- Clicking it opens a popup with the tokens in use of the context window and the model, when the cache expires and
+  its lifetime, a warning when it has expired, and a table of the token counts (input, cache read, cache write and
+  of that for 1 hour or 5 minutes, output) of the last response and of all responses.
+
+The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),
+so they are fetched again whenever the transcript changes and survive a restart:
+
+- Only the main conversation's responses count: not those of subagents (they have contexts of their own), nor
+  Claude Code's own `<synthetic>` messages. A response written as several messages (one per content block, with the
+  same message id) counts once. The transcript starts again after a compaction, and so do the totals.
+- The context in use is what the next request sends again: the last response's input, cache read, cache write and
+  output tokens.
+- The cache's lifetime (5 minutes or 1 hour, eg. with a subscription) is that of the last response that wrote to the
+  cache (`cache_creation.ephemeral_1h_input_tokens` or `ephemeral_5m_input_tokens`); 5 minutes if none tells.
+  Reading the cache refreshes it, so it expires that long after the last response's `timestamp`.
+- The context window is the one Claude Code reports in a turn's `result` (`modelUsage[...].contextWindow`, the largest
+  one, as it uses smaller models on the side). The runner stores it as the conversation's `contextWindow` in
+  `workspaces.yml` when it changes. Until then it is guessed: a million tokens for a `[1m]` model, or when more than
+  200,000 are in use, 200,000 otherwise.
+
 ## The log in the task's folder
 
 After every turn (finished, failed or stopped) the conversation is written to

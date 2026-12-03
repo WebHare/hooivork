@@ -8,7 +8,8 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { findForkPoint, getChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, messagesToChatItems, readTranscript, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
@@ -660,12 +661,14 @@ export function createAPI(services: Services) {
 
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
-    async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[] }> {
+    async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null }> {
       const state = await readState();
       const conv = getConversation(state, taskId, convId);
       const folders = await getConversationFolders(getTask(state, taskId), conv);
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
-      const items = await getChatItems(conv.sessionId, conv.cwd, new Set(live.requests.map(request => request.id)), folders);
+      const messages = await readTranscript(conv.sessionId, conv.cwd);
+      const items = messagesToChatItems(messages, new Set(live.requests.map(request => request.id)), folders);
+      const context = getContextStats(messages, conv.contextWindow);
       //Show the prompt of a running turn until Claude has written it to the transcript
       const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
       if (pending) {
@@ -673,7 +676,7 @@ export function createAPI(services: Services) {
         if (items.findLast(item => item.role === "user")?.html !== html)
           items.push({ key: "pending", role: "user", html });
       }
-      return { convId, transcriptVersion: live.transcriptVersion, items };
+      return { convId, transcriptVersion: live.transcriptVersion, items, context };
     },
 
     /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is

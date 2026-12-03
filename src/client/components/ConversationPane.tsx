@@ -1,8 +1,8 @@
 /* The selected conversation: a terminal, or a chat with the message box below it. With a draft for a new conversation
    selected (or nothing), the message box (MessageBox) starts a new one */
 
-import { useRef, useState } from "react";
-import { api, type FolderRow } from "../api.ts";
+import { useCallback, useRef, useState } from "react";
+import { api, type ContextStats, type FolderRow } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { restoreToDraft } from "../drafts.ts";
 import { BlockerBar } from "./BlockerBar.tsx";
@@ -59,6 +59,8 @@ export interface ConversationPaneProps {
 
 export function ConversationPane({ taskId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
+  const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
+  const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
   const handledFocusRequest = useRef(0);
   /** The commit list of the selected git checkout, and the entry shown in it */
   const commitEntries = useCommitEntries(taskId, diffFolder, changesRefreshKey);
@@ -67,7 +69,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
   if (conversation?.type === "terminal")
     return <div className="pane"><TerminalPane taskId={taskId} convId={conversation.id} archived={Boolean(conversation.archived)} /></div>;
 
-  const chat = conversation && <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey}
+  const chat = conversation && <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))}
     onCancelQueued={messageId => void run(async () => {
       //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
@@ -108,7 +110,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
           <button onClick={() => onUnarchive(conversation)}>Unarchive</button>
         </div>
         : <MessageBox taskId={taskId} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
-          handledFocusRequest={handledFocusRequest} suggestion={suggestion} onNewConversation={onNewConversation} onStarted={onStarted} run={run} />}
+          handledFocusRequest={handledFocusRequest} suggestion={suggestion} context={context} onNewConversation={onNewConversation} onStarted={onStarted} run={run} />}
     </div>
   );
 }

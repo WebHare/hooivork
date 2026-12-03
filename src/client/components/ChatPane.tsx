@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
-import { api, type ChatItem } from "../api.ts";
+import { api, type ChatItem, type ContextStats } from "../api.ts";
 import "../chat/chat.css";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
@@ -26,9 +26,12 @@ function describeActivity(activity: string) {
     forks the conversation at one of your messages (its transcript id): "Fork from here" in the message's context menu.
     `onCancelQueued` cancels a message sent while Claude works that it hasn't read yet (its id in the live state).
     `onChangeKey` gets a key that changes after each tool use (the transcript changed) and when Claude waits for the
-    user (a question or a permission request, or the turn ends): then what changed in the files may have changed */
-export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void }) {
+    user (a question or a permission request, or the turn ends): then what changed in the files may have changed.
+    `onContext` gets the conversation's context and prompt cache stats whenever they change (null before the first
+    response), and whether a turn runs */
+export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
+  const [context, setContext] = useState<ContextStats | null>(null);
   const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
@@ -46,6 +49,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
 
   useEffect(() => {
     setItems([]);
+    setContext(null);
     setLive(null);
     setError("");
     setMenu(null);
@@ -57,10 +61,11 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     const fetcher = createVersionedFetcher({
       fetch: async () => {
         const chat = await api.getChat({ taskId, convId });
-        return { version: chat.transcriptVersion, items: chat.items };
+        return { version: chat.transcriptVersion, items: chat.items, context: chat.context };
       },
       onResult: chat => {
         setItems(chat.items);
+        setContext(chat.context);
         setError("");
       },
       onError: e => setError(e.message)
@@ -90,6 +95,12 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     onSuggestion?.(suggestion);
   }, [suggestion, onSuggestion]);
   useEffect(() => () => onSuggestion?.(""), [onSuggestion]);
+
+  const running = Boolean(live?.running);
+  useEffect(() => {
+    onContext?.(context, running);
+  }, [context, running, onContext]);
+  useEffect(() => () => onContext?.(null, false), [onContext]);
 
   //Put the file viewer back if React replaced the HTML of its message (or the message moved into a group)
   useLayoutEffect(() => {

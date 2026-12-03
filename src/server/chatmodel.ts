@@ -158,16 +158,18 @@ export function renderNotice(text: string) {
 /** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form.
     `folders`: the conversation's work folders, for links to files in them (see renderMarkdown) */
 export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd]): Promise<ChatItem[]> {
+  return messagesToChatItems(await readTranscript(sessionId, cwd), pending, folders);
+}
+
+/** The messages of a session's transcript, none if there is no session (or transcript) yet */
+export async function readTranscript(sessionId: string, cwd: string): Promise<Array<TranscriptMessage & { timestamp?: string }>> {
   if (!sessionId)
     return [];
-
-  let messages;
   try {
-    messages = await getSessionMessages(sessionId, { dir: cwd });
+    return await getSessionMessages(sessionId, { dir: cwd });
   } catch {
     return []; //transcript not written yet
   }
-  return messagesToChatItems(messages, pending, folders);
 }
 
 /** A message of a transcript, or one the SDK's query() sent: what the chat uses of them */

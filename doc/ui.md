@@ -12,7 +12,9 @@ browser). A remembered draft for a new conversation is only selected again if it
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
-right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
+right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). For a Claude conversation the
+context meter comes before that: how full its context is and how long its prompt cache stays warm (see "Context and
+prompt cache" in [conversations.md](conversations.md)). With a Claude conversation selected they are that conversation's settings and change it right away; with no
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 

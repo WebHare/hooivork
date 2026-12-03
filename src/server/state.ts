@@ -42,6 +42,9 @@ export interface Conversation {
   cwd: string;
   permissionMode?: string;
   model?: string;
+  /** The context window of the conversation's model in tokens, as Claude Code reported it at the end of the last
+      turn (see contextstats.ts). Not set before that */
+  contextWindow?: number;
   /** A turn ended while nobody was looking at the conversation (see unread.ts) */
   unread?: boolean;
   /** Claude's last turn ended waiting for the user: what it wants, in a few words (see turnoutcome.ts). Cleared
