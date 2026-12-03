@@ -405,6 +405,16 @@ export function createAPI(services: Services) {
       await openFolderInTerminal(await resolveWorkFolder(task.folders[0]));
     },
 
+    /** Open macOS Terminal in one of the folders of the folder list (see listFolders): only those, not any path */
+    async openFolderInTerminal({ taskId, folder }: { taskId: string; folder: string }) {
+      const row = (await listFolders(taskId)).find(f => f.id === folder);
+      if (!row)
+        throw new Error("Unknown folder");
+      if (row.error)
+        throw new Error(row.error);
+      await openFolderInTerminal(row.id);
+    },
+
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */
     async runWorkspaceAction({ taskId, actionId }: { taskId: string; actionId: string }) {
       const { plugin, action } = getWorkspaceAction(actionId);

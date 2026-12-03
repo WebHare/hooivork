@@ -234,7 +234,8 @@ For a Claude conversation, the right column shows, above the chat, a section wit
   `~/projects/…/addons/webharedev_jsbridge`, so its last part stays visible; hovering shows the full path), the
   primary one first, and the work locations Claude listed (see "Work locations" above), so the worktrees show there
   too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
-  so. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
+  so. The **context menu** of a folder has **Open in Terminal**, which opens macOS Terminal in that folder (not for a
+  folder with an error). Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
   is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 

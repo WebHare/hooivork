@@ -84,7 +84,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
     <Layout id="conversation-changes" orientation="vertical" sizes={[40, 60]}>{[
       <Layout key="top" id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
         <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[
-          <FolderList key="folders" taskId={taskId} folders={folders} selected={selectedFolder} onSelect={onFolderSelect} />,
+          <FolderList key="folders" taskId={taskId} folders={folders} selected={selectedFolder} onSelect={onFolderSelect} run={run} />,
           diffFolder
             ? <CommitList key="commits" entries={commitEntries.entries} error={commitEntries.error} selected={shownCommit} onSelect={onCommitSelect} />
             : <div key="commits" className="pane"><div className="empty">{selectedFolderRow ? "This folder isn't a git checkout" : "Select a folder"}</div></div>,
