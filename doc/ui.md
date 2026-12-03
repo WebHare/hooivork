@@ -319,6 +319,8 @@ conversation, see "Moving a conversation" below.
 - **Context menu.** Right click on a row, the context menu key or Shift+F10 open the row's menu, with the same
   actions as the buttons for it. The row is selected first. The arrow keys, Enter and Escape work in the menu.
   Actions that don't apply to the row are greyed out.
+- **Context menu of the white space.** Right click below the rows (not on the header) of the workspace list shows
+  **New workspace**, and in the conversation list **New conversation** (not while there is no workspace to add it to).
 
 The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
 workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),

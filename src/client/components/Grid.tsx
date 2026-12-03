@@ -66,6 +66,8 @@ interface GridProps<R> {
   /** The context menu of a row. Its actions should use the row they get, not the selection. `edit` starts editing
       one of the row's cells */
   menu?: (row: R, actions: { edit: (columnKey: string) => void }) => MenuItem[];
+  /** The context menu of the white space of the list, below the rows (not in the header). No menu if absent or empty */
+  emptyMenu?: () => MenuItem[];
   /** Keys for the selected row (eg. Space to tick it). Call event.preventDefault() for keys you handle */
   onKeyDown?: (row: R, event: KeyboardEvent) => void;
   /** Shown when there are no rows */
@@ -105,7 +107,7 @@ function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
-export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, onKeyDown, empty, rowClass, drag, drop }: GridProps<R>) {
+export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop }: GridProps<R>) {
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => readLayout(id));
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
@@ -286,7 +288,17 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
   }
 
   return (
-    <div className="grid" onKeyDownCapture={onKeyDownCapture}>
+    <div className="grid" onKeyDownCapture={onKeyDownCapture} onContextMenu={event => {
+      //A row has handled its own
+      const target = event.target as HTMLElement;
+      if (event.defaultPrevented || !emptyMenu || target.closest("tr, thead"))
+        return;
+      const items = emptyMenu();
+      if (!items.length)
+        return;
+      event.preventDefault();
+      setContextMenu({ items, position: { x: event.clientX, y: event.clientY } });
+    }}>
       <ResizableTableContainer ref={container} className="grid__scroll" onResize={reported => {
         setWidths(keepStretchWidth(reported));
         const stretchNow = stretchKey && resizing?.key === stretchKey ? reported.get(stretchKey) : undefined;

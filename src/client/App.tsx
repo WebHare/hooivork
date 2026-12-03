@@ -363,7 +363,7 @@ export function App() {
       </div>
       <div className="list">
         <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} selected={taskId} onSelect={selectTask}
-          onOpen={() => setDialog("task")} empty="No workspaces yet. Add one with New workspace."
+          onOpen={() => setDialog("task")} emptyMenu={() => [{ label: "New workspace", action: () => setDialog("newTask") }]} empty="No workspaces yet. Add one with New workspace."
           drop={{
             type: conversationDragType,
             onDrop: (t, data) => {
@@ -425,6 +425,7 @@ export function App() {
           setFocusRequest(n => n + 1);
         }}
         onDiscardNewRow={discardNewRow} onSettings={() => setDialog("conversationSettings")}
+        onNew={task ? () => newConversation(taskId) : undefined}
         onMove={tasks.length >= 2 ? () => setDialog("moveConversation") : undefined}
         onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)} run={run} />,
       <TodoPane key="todos" taskId={taskId} refresh={refresh} run={run} />

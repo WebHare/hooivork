@@ -124,6 +124,7 @@ function Workspace({ taskId }: { taskId: string }) {
         setFocusRequest(n => n + 1);
       }}
       onDiscardNewRow={discardNewRow} onSettings={() => setDialog("conversationSettings")}
+      onNew={taskDetails ? () => newConversation() : undefined}
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)} run={run} />
   );
   const todos = <TodoPane key="todos" taskId={taskId} refresh={refresh} run={run} />;
