@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Plugin, PluginSettingField } from "../../server/plugins.ts";
+import { parseSettingsYaml } from "../../shared/settingsyaml.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -27,14 +28,20 @@ export function slugify(title: string) {
 }
 
 /** Write the workspace file for `folders` in `dir`. Only `folders` is replaced: anything else VS Code (or you) put in
-    the file stays. A file for an older title is renamed, so VS Code's settings in it are kept. Returns its path */
-export async function writeWorkspaceFile(dir: string, title: string, folders: string[]) {
+    the file stays. `settings` are merged into the file's "settings": each one replaces the same setting there, the
+    others stay. A file for an older title is renamed, so VS Code's settings in it are kept. Returns its path */
+export async function writeWorkspaceFile(dir: string, title: string, folders: string[], settings: Record<string, unknown> = {}) {
   const file = path.join(dir, slugify(title) + extension);
   const existing = await listWorkspaceFiles(dir);
   const previous = existing.includes(file) ? file : existing[0];
 
-  const content = previous ? await readWorkspaceFile(previous) : {};
-  await saveWorkspaceFile(file, { ...content, folders: toFolders(folders) });
+  let content = previous ? await readWorkspaceFile(previous) : {};
+  content = { ...content, folders: toFolders(folders) };
+  if (Object.keys(settings).length) {
+    const current = content.settings && typeof content.settings === "object" && !Array.isArray(content.settings) ? content.settings as Record<string, unknown> : {};
+    content.settings = { ...current, ...settings };
+  }
+  await saveWorkspaceFile(file, content);
   for (const other of existing)
     if (other !== file)
       await rm(other, { force: true });
@@ -137,6 +144,13 @@ export const title = "VS Code";
 export const description = "Open in VS Code in the context menu of a workspace: opens its folders as a VS Code workspace";
 export const settingFields: PluginSettingField[] = [
   {
+    key: "workspaceSettings",
+    title: "Settings for the workspace (YAML)",
+    type: "yaml",
+    placeholder: "editor.tabSize: 2\nfiles.autoSave: afterDelay",
+    hint: "VS Code settings, one per line as name: value. Opening a workspace writes them into the \"settings\" of its workspace file: each replaces the same setting there, and the other settings stay. Only valid YAML is applied: otherwise Open in VS Code warns, and opens the workspace without them."
+  },
+  {
     key: "command",
     title: "Command to open a file in VS Code",
     type: "command",
@@ -164,6 +178,7 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
   const command = Array.isArray(settings.command) && settings.command.length ? settings.command.map(String) : defaultCommand;
   const cli = Array.isArray(settings.cli) && settings.cli.length ? settings.cli.map(String) : defaultCli;
   const autoInstall = settings.installExtension !== false;
+  const workspaceSettings = typeof settings.workspaceSettings === "string" ? settings.workspaceSettings : "";
 
   return {
     name: "vscode",
@@ -193,7 +208,9 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
         run: async ({ title, folders, dataDir }) => {
           if (!folders.length)
             throw new Error(`Workspace '${title}' has no folders that can be found`);
-          const file = await writeWorkspaceFile(dataDir, title, folders);
+          //Invalid settings are not applied, but the workspace still opens: the warning says why
+          const parsed = parseSettingsYaml(workspaceSettings);
+          const file = await writeWorkspaceFile(dataDir, title, folders, parsed.settings ?? {});
           //A checkout that wasn't built has no extension to install: open it without
           let installError = "";
           if (autoInstall && existsSync(vsixPath))
@@ -203,6 +220,8 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
           } catch (e) {
             throw new Error(`Cannot start VS Code ('${command.join(" ")}'): ${(e as Error & { stderr?: string }).stderr?.trim() || (e as Error).message}`);
           }
+          if (parsed.error)
+            throw new Error(`Opened in VS Code, but the settings weren't applied. ${parsed.error}`);
           if (installError)
             throw new Error(`Opened in VS Code, but couldn't install the Hooivork extension: ${installError}`);
         }
