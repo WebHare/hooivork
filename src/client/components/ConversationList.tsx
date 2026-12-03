@@ -25,6 +25,8 @@ export interface ConversationListProps {
   onOpenNewRow: (row: ConversationItem) => void;
   onDiscardNewRow: (row: ConversationItem) => void;
   onSettings: () => void;
+  /** New conversation, in the white space's context menu. Absent when there is no workspace to add it to */
+  onNew?: () => void;
   /** Move to workspace…, absent when there is nowhere to move to */
   onMove?: () => void;
   onArchive: (c: ConversationItem) => void;
@@ -56,6 +58,7 @@ export function ConversationList(props: ConversationListProps) {
         <Grid id="conversations" columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect}
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
+          emptyMenu={() => props.onNew ? [{ label: "New conversation", action: props.onNew }] : []}
           menu={c => isNewRow(c) ? [{ label: "Discard…", action: () => props.onDiscardNewRow(c) }] : [
             { label: "Claude in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },

@@ -35,8 +35,8 @@ turns, stops Vite and exits.
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location` |
-| `worklocations.ts` | A workspace's work locations: the git checkouts Claude listed for its work (see ui.md) |
-| `folders.ts` | The folders of a workspace as the folder list shows them: its folders and work locations, and whether each is a git checkout |
+| `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
+| `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
 | `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
 | `imagetool.ts` | `show_image`: loading the image |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
@@ -76,7 +76,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/FolderList.tsx` | The folders of the selected workspace, by path, in the changes section above a Claude conversation |
 | `components/CommitList.tsx` | The commit list of a selected git checkout (unstaged and staged changes, then the commits since origin/main), between the folder list and the changed files |
 | `components/ChangedFiles.tsx` | The changed files of the selected entry of a git checkout's commit list, below the commit list in the changes section above the chat |
-| `components/AddFolder.tsx` | The folder picker with Add and Cancel, for a workspace's folders and its work locations |
+| `components/AddFolder.tsx` | The folder picker with Add and Cancel, for a workspace's folders and the folder list's Add folder… |
 | `components/FileDiff.tsx` | The diff of the selected changed file of the selected commit list entry, above a Claude conversation |
 | `selectedfolders.ts` | The folder, commit list entry and changed file selected last in each workspace, remembered in this browser |
 | `components/Layout.tsx` | Resizable panels |

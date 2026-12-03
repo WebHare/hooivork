@@ -1,5 +1,5 @@
 /* The folders of a workspace as the UI lists them: its folders (the primary one first) and the work locations Claude
-   listed (see worklocations.ts). A folder that can't be resolved is listed with its error. Used by the API, and by
+   listed for a conversation (see worklocations.ts). A folder that can't be resolved is listed with its error. Used by the API, and by
    git.ts to check which folders it may look into. See "Folders" in doc/ui.md */
 
 import { stat } from "node:fs/promises";
@@ -37,7 +37,8 @@ async function isCheckout(folder: string): Promise<boolean> {
   return await stat(path.join(folder, ".git")).then(() => true, () => false);
 }
 
-export async function listFolders(taskId: string): Promise<FolderRow[]> {
+/** The folders of a workspace, with the work locations of one conversation, or of all its conversations without */
+export async function listFolders(taskId: string, convId?: string): Promise<FolderRow[]> {
   const task = getTask(await readState(), taskId);
   const rows: FolderRow[] = [];
   for (const [index, folder] of task.folders.entries()) {
@@ -51,7 +52,7 @@ export async function listFolders(taskId: string): Promise<FolderRow[]> {
       rows.push({ id: `${folder.type}:${folder.value}`, path: `${folder.type}:${folder.value}`, title, kind, error: (e as Error).message, checkout: false });
     }
   }
-  for (const location of await listWorkLocations(taskId)) {
+  for (const location of await listWorkLocations(taskId, convId)) {
     if (rows.some(row => row.id === location.path))
       continue;
     rows.push({

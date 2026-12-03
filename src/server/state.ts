@@ -64,6 +64,8 @@ export interface Conversation {
   /** What the conversation waits for (see blockers.ts), in the order they were added. Also the ones that are over
       (`handled`), for their history */
   blockers?: Blocker[];
+  /** The git checkouts Claude listed for the conversation, in the order they were listed (see worklocations.ts) */
+  workLocations?: WorkLocation[];
 }
 
 export type TurnState = "working" | "input" | "error";
@@ -134,7 +136,7 @@ export interface Todo {
   done?: string;
 }
 
-/** A git checkout that Claude made for the workspace's own work, eg. a git worktree (see worklocations.ts) */
+/** A git checkout that Claude made for a conversation's work, eg. a git worktree (see worklocations.ts) */
 export interface WorkLocation {
   /** The checkout's top folder, absolute */
   path: string;
@@ -159,8 +161,6 @@ export interface Task {
   conversations: Conversation[];
   /** The task's todo list, in the order the items were added */
   todos?: Todo[];
-  /** The git checkouts Claude listed for the task, in the order they were listed */
-  workLocations?: WorkLocation[];
 }
 
 export interface HooivorkState {
@@ -170,8 +170,9 @@ export interface HooivorkState {
 /** What workspaces.yml looked like before tasks had folders of their own */
 interface OldState {
   workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
-  /** `pr`: the URL of a linked pull request, which tasks no longer have */
-  tasks?: Array<Partial<Task> & { workspace?: string; workFolder?: WorkFolder; pr?: string }>;
+  /** `pr`: the URL of a linked pull request, which tasks no longer have. `workLocations`: now kept per conversation,
+      the ones a task had are dropped */
+  tasks?: Array<Partial<Task> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[] }>;
 }
 
 /** The file that was read is from before tasks had folders of their own: keep a copy before it is first written */
@@ -193,7 +194,7 @@ export async function readState(): Promise<HooivorkState> {
   backupBeforeWrite = Boolean(parsed.workspaces) || Boolean(parsed.tasks?.some(t => t.workspace !== undefined || t.workFolder));
   const state: HooivorkState = {
     tasks: (parsed.tasks ?? []).map(t => {
-      const { workspace, workFolder, pr, ...task } = t;
+      const { workspace, workFolder, pr, workLocations, ...task } = t; //work locations used to belong to the task
       return {
         ...task,
         updated: t.updated ?? t.started,
