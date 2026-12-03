@@ -319,6 +319,28 @@ textarea {
   }
 }
 
+/* The message box, with the overlay that covers it once the prompt cache expired (components/CacheExpiredOverlay.tsx) */
+.message__input {
+  position: relative;
+}
+
+.cache-expired {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #fef3c7 92%, transparent);
+  color: #78350f;
+  font-size: 13px;
+  text-align: center;
+  overflow: auto;
+}
+
 /* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
 .message__footer {
   position: relative; /* the context meter's popup is placed against it */

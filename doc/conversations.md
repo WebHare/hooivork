@@ -448,6 +448,14 @@ the cache again, which is slower and costs more). It is hidden before the conver
 - Clicking it opens a popup with the tokens in use of the context window and the model, when the cache expires and
   its lifetime, a warning when it has expired, and a table of the token counts (input, cache read, cache write and
   of that for 1 hour or 5 minutes, output) of the last response and of all responses.
+- **Expired cache overlay** (`components/CacheExpiredOverlay.tsx`): once the cache has expired and no turn runs, an
+  overlay covers the message box (only the text area with its attachments, not the footer: the permission mode, model,
+  meters stay usable) so you don't send the conversation a message by accident. It says how long ago the cache expired
+  and how many tokens the next message writes to the cache again. The message box is inert under it and Send is
+  disabled. "Write a message anyway" dismisses it and puts the focus in the message box; a focus request (eg.
+  selecting the conversation) puts it on that button instead. A dismissal holds for that expiry of that conversation
+  (until a reload of the page): after the next response the cache can expire again, and then the overlay comes back.
+  It appears the moment the cache expires, also while you look at the conversation.
 
 The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),
 so they are fetched again whenever the transcript changes and survive a restart:

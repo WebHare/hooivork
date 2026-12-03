@@ -5,7 +5,7 @@
    It is a component of its own so that typing only rerenders the message box: its draft is its state, and
    rerendering the whole ConversationPane on each key (the chat, the diff) made typing lag */
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { api } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
@@ -16,6 +16,7 @@ import { PromptInput, toPromptImages } from "./PromptInput.tsx";
 import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
 import { UsageMeter } from "./UsageMeter.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
+import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverlay.tsx";
 import type { ContextStats } from "../api.ts";
 
 export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, run }: {
@@ -59,13 +60,17 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   const { text: message, attachments } = draft;
   /** The files Claude attached to the selected draft for a new conversation */
   const files = !conversation && draftId ? draft.files ?? [] : [];
+  /** The prompt cache of the selected Claude conversation expired: an overlay covers the message box until you
+      dismiss it (CacheExpiredOverlay.tsx) */
+  const cacheExpired = useCacheExpiredOverlay(conversation?.id ?? "", conversation?.type === "claude" ? context : null);
+  const overlayButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!focusRequest || focusRequest === handledFocusRequest.current)
       return;
     //Also after the event that got here is handled: a closing context menu gives the focus back to its list. Only
     //then it counts as handled (StrictMode runs this twice, the first time cancelling the timer)
-    const focus = () => draft.textareaRef.current?.focus();
+    const focus = () => (cacheExpired.covered ? overlayButton : draft.textareaRef).current?.focus();
     focus();
     const timer = setTimeout(() => {
       handledFocusRequest.current = focusRequest;
@@ -90,7 +95,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     }
   });
 
-  const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true);
+  const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true) && !cacheExpired.covered;
 
   /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
      right away, or without a selected conversation the defaults for new conversations */
@@ -106,40 +111,49 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
 
   return (
     <div className="pane__bar pane__bar--bottom">
-      <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
-        placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images${conversation ? ", /blocked <what> when it has to wait" : ""})`}
-        textareaRef={draft.textareaRef} onChange={text => {
-          //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
-          if (!conversation && !draftId && text)
-            writeDraft({ taskId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
-          else
-            draft.onChange(text);
-        }} onSelect={draft.onSelect}
-        files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
-        attachments={attachments} onAttachmentsChange={update => {
-          if (!conversation && !draftId)
-            writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
-          else
-            draft.setAttachments(update);
-        }}
-        onKeyDown={e => {
-          if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
-            e.preventDefault();
-            draft.setText(shownSuggestion);
-            return;
-          }
-          //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
-          if (e.key === "Escape" && conversation?.canStop) {
-            e.preventDefault();
-            void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }));
-            return;
-          }
-          if (isSendKey(settings.sendKey, e)) {
-            e.preventDefault();
-            if (canSend)
-              void sendMessage();
-          }
-        }} />
+      <div className="message__input">
+        <div className="message__covered" inert={cacheExpired.covered}>
+          <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
+            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images${conversation ? ", /blocked <what> when it has to wait" : ""})`}
+            textareaRef={draft.textareaRef} onChange={text => {
+              //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
+              if (!conversation && !draftId && text)
+                writeDraft({ taskId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+              else
+                draft.onChange(text);
+            }} onSelect={draft.onSelect}
+            files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
+            attachments={attachments} onAttachmentsChange={update => {
+              if (!conversation && !draftId)
+                writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
+              else
+                draft.setAttachments(update);
+            }}
+            onKeyDown={e => {
+              if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
+                e.preventDefault();
+                draft.setText(shownSuggestion);
+                return;
+              }
+              //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
+              if (e.key === "Escape" && conversation?.canStop) {
+                e.preventDefault();
+                void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }));
+                return;
+              }
+              if (isSendKey(settings.sendKey, e)) {
+                e.preventDefault();
+                if (canSend)
+                  void sendMessage();
+              }
+            }} />
+        </div>
+        {cacheExpired.covered && <CacheExpiredOverlay expiredMs={cacheExpired.expiredMs} contextTokens={cacheExpired.contextTokens}
+          buttonRef={overlayButton} onDismiss={() => {
+            cacheExpired.dismiss();
+            setTimeout(() => draft.textareaRef.current?.focus()); //once the message box is no longer inert
+          }} />}
+      </div>
       <div className="message__footer">
         <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
         <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
