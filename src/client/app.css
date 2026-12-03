@@ -887,6 +887,36 @@ textarea {
   margin: 4px 0 2px;
 }
 
+/* A usage bar with its pace line (UsageMeter.tsx). The line sticks out of the track, which clips its contents */
+.usage__bar {
+  position: relative;
+  display: block;
+}
+
+.usage__bar--large {
+  margin: 4px 0 2px;
+
+  & .usage__track--large {
+    margin: 0;
+  }
+}
+
+/* Where the usage would be if it were spread evenly over the window: 1px wide, 1px above and below the bar (2px for
+   the large bars in the popup) */
+.usage__pace {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  margin-left: -0.5px;
+  background: #e11d48;
+
+  .usage__bar--large > & {
+    top: -2px;
+    bottom: -2px;
+  }
+}
+
 .usage__fill {
   display: block;
   height: 100%;

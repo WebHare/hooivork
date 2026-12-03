@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { toUsageReport, UsageMonitor } from "../src/server/usage.ts";
+import { windowPace, type UsageWindow } from "../src/shared/usage.ts";
 import { eventually } from "./helpers.ts";
 
 /** An answer as Claude Code gives it (trimmed), with the server's rows in `limits` */
@@ -107,4 +108,18 @@ test("The API reports no usage without a monitor", async () => {
   const api = createAPI({ conversations: {} as never, terminals: {} as never });
   assert.equal(await api.getUsage(), null);
   assert.equal(await api.refreshUsage(), null);
+});
+
+test("The pace is how far into its window we are, for the windows whose length we know", () => {
+  const window = (group: string, resetsAt: string): UsageWindow => ({ kind: group, group, label: group, percent: 10, resetsAt, severity: "normal" });
+  const now = Date.parse("2026-12-03T11:40:00Z");
+  //a session window from 09:20 until 14:20: 2h20m of 5h passed
+  assert.equal(windowPace(window("session", "2026-12-03T14:20:00Z"), now)?.toFixed(2), (140 / 300 * 100).toFixed(2));
+  //a weekly window from Sun Nov 29 04:00 until Sun Dec 6 04:00
+  assert.equal(windowPace(window("weekly", "2026-12-06T04:00:00Z"), now)?.toFixed(2), ((4 * 24 + 7 + 40 / 60) / 168 * 100).toFixed(2));
+  //unknown length, no reset time, or a reset time that doesn't fit the window
+  assert.equal(windowPace(window("monthly", "2026-12-06T04:00:00Z"), now), null);
+  assert.equal(windowPace(window("session", ""), now), null);
+  assert.equal(windowPace(window("session", "2026-12-03T11:00:00Z"), now), null);
+  assert.equal(windowPace(window("session", "2026-12-03T17:00:00Z"), now), null);
 });
