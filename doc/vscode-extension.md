@@ -67,7 +67,9 @@ and WebSocket message to the extension with `postMessage`, and the extension, ru
 The view follows VS Code's colour theme, light, dark or high contrast: `src/client/vscode/vscode.css`, loaded after
 `app.css` only in the webview, replaces the colours of `app.css` and `chat.css` by VS Code's theme variables
 (`--vscode-*`), and its font by the editor UI's. Colours it doesn't map (eg. the status colours and the usage
-meter) stay as in the browser. The terminal is dark, as in the browser.
+meter) are light or dark by the kind of VS Code theme, not by the OS: `vscode.css` sets `color-scheme` from the
+theme class VS Code puts on the body, which the `light-dark()` colours of `app.css` follow. The terminal is dark,
+as in the browser.
 
 ## File references
 

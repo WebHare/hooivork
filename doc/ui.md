@@ -11,6 +11,16 @@ conversation (or terminal) that was selected there before, also after reloading 
 browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
+### Light and dark
+
+The UI is light or dark as the OS (or the browser) prefers (`prefers-color-scheme`), and switches along right
+away when that changes, without a reload. There is no setting of its own. Both look the same apart from their
+colours; status colours (working, question, blocked, the usage meter, diffs) keep their meaning, adjusted to stay
+readable on a dark background. The terminal is always dark. The browser's own controls (scrollbars, checkboxes,
+dialogs) follow along through `color-scheme`. In CSS every colour is a `light-dark()` pair; colours used in several
+places are variables in `:root` of `app.css` (`--text`, `--surface`, `--control`, `--popover`, `--bar`,
+`--border`, `--accent`, ...). Add new colours the same way, never as a single fixed colour.
+
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). For a Claude conversation the
 context meter comes before that: how full its context is and how long its prompt cache stays warm (see "Context and

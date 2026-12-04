@@ -13,13 +13,15 @@
   color: var(--vscode-foreground);
 }
 
-/* VS Code marks the kind of theme on the body: native controls and scrollbars follow it */
-body.vscode-light {
+/* VS Code marks the kind of theme on the body. Its color-scheme (set on the root, so it also holds for the page
+   itself) replaces the OS's choice of app.css: native controls, scrollbars and the light-dark() colours that
+   aren't replaced here follow VS Code's theme */
+:root:has(> body.vscode-light) {
   color-scheme: light;
 }
 
-body.vscode-dark,
-body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+:root:has(> body.vscode-dark),
+:root:has(> body.vscode-high-contrast:not(.vscode-high-contrast-light)) {
   color-scheme: dark;
 }
 
