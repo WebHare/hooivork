@@ -27,8 +27,9 @@ has the **Restart backend** button:
   running a command), kept up to date like the dialog for Claude's request (see "Restarting the backend" in
   [architecture.md](architecture.md)).
 - It asks for confirmation first: a restart ends every shell (its terminal can be resumed) and cuts off running
-  Claude turns (their conversations can be continued), in every browser. The confirmation repeats what it would
-  interrupt.
+  Claude turns (their conversations can be continued), in every browser. It asks in the same modal dialog
+  **Restart Hooivork?** as the `/restart` command (see "The /restart command" in [architecture.md](architecture.md)),
+  which repeats what it would interrupt; it asks also when nothing is working.
 - Then it asks the backend to restart (see "Restarting the backend" in [architecture.md](architecture.md)), shows
   "Restarting…" and waits until the backend answers again with a different start time: then it says the backend
   has restarted, and shows the new start time. When that takes over a minute, or the backend refuses, it shows an

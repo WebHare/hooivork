@@ -54,8 +54,11 @@ message that merely starts with `/restart`, or has images attached, goes to Clau
 
 - When nothing is working (`getRestartImpact` finds no conversation with a running turn or background task, and
   no terminal running a command), it restarts right away, without asking.
-- Otherwise it asks first, like the About page's button, with what a restart would interrupt. Cancel keeps
-  `/restart` in the message box.
+- Otherwise it asks first, like the About page's button, in a modal dialog **Restart Hooivork?** like the one for Claude's request (see below,
+  `askToRestart` in `restart.ts`, shown by `RestartRequestDialog`): what a restart does, and what it would
+  interrupt, with the names of the conversations still working, kept up to date while the dialog is open.
+  **Restart now** goes on, Cancel keeps `/restart` in the message box. While Claude's request is shown, it waits
+  for that one to be answered first.
 - It clears the message box (and waits for that draft to be saved) before it restarts, then waits for the new
   backend (its start time differs) and reloads the page, so the UI also picks up client changes that hot reloading
   doesn't. When no new backend answers within a minute, it shows an error.
