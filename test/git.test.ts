@@ -66,6 +66,24 @@ test("the folders of a workspace are listed with their kind, and whether they ar
   ]);
 });
 
+test("a folder that isn't a checkout but holds checkouts lists those instead", async () => {
+  const modules = path.join(home, "modules");
+  mkdirSync(modules);
+  const first = makeCheckout("modules/beta");
+  const second = makeCheckout("modules/alpha");
+  mkdirSync(path.join(modules, "notes")); //not a checkout: left out
+  mkdirSync(path.join(modules, "beta", "nested")); //deeper than one level: not looked at
+  git(path.join(modules, "beta", "nested"), "init", "-q");
+  const taskId = await api.addTask({ title: "Modules", folders: [{ type: "folder", value: realpathSync(modules) }] });
+
+  const rows = await api.listFolders({ taskId });
+  assert.deepEqual(rows.map(r => [r.id, r.kind, r.checkout]), [
+    [second, "primary", true],
+    [first, "primary", true]
+  ]);
+  assert.deepEqual((await api.getCommitList({ taskId, folder: second })).commits, []); //its changes can be shown (no origin/main: no commits)
+});
+
 test("the changed files of a checkout, and their diffs", async () => {
   const project = makeCheckout("changes");
   const taskId = await api.addTask({ title: "Changes", folders: [{ type: "folder", value: project }] });

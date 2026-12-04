@@ -43,6 +43,36 @@ export async function restartForRequest() {
   set(null);
 }
 
+/** The question of the /restart command (askToRestart) while its dialog is shown, null if there is none */
+export type RestartQuestion = { answer: (restart: boolean) => void };
+let question: RestartQuestion | null = null;
+
+function setQuestion(value: RestartQuestion | null) {
+  question = value;
+  for (const listener of [...listeners])
+    listener();
+}
+
+/** The /restart command's open question, shown by RestartRequestDialog */
+export function useRestartQuestion(): RestartQuestion | null {
+  return useSyncExternalStore(subscribe, () => question);
+}
+
+/** Ask in the restart dialog whether to restart the backend. Resolves true for Restart now, false for Cancel */
+export function askToRestart(): Promise<boolean> {
+  question?.answer(false);
+  return new Promise(resolve => {
+    const asked: RestartQuestion = {
+      answer: restart => {
+        if (question === asked)
+          setQuestion(null);
+        resolve(restart);
+      }
+    };
+    setQuestion(asked);
+  });
+}
+
 /** Cancel Claude's request, in every browser */
 export async function cancelRestartRequest(request: RestartRequest) {
   set(null);
@@ -103,7 +133,7 @@ export async function restartFromCommand(beforeRestart: () => Promise<void>): Pr
   const [about, impact] = await Promise.all([api.getAbout(), api.getRestartImpact()]);
   if (!about.canRestart)
     throw new Error("Hooivork's backend wasn't started by its launcher (npm run dev, npm start or hooivork), so it can't restart itself. Restart it by hand.");
-  if ((impact.conversations.length || impact.terminals) && !confirm(`Restart Hooivork's backend?\n\n${restartWarning}\n\n${describeRestartImpact(impact)}`))
+  if ((impact.conversations.length || impact.terminals) && !await askToRestart())
     return false;
   await beforeRestart();
   await api.restartBackend();

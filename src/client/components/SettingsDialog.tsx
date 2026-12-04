@@ -10,7 +10,7 @@ import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
-import { describeRestartImpact, restartWarning, useRestartImpact, waitForNewBackend } from "../restart.ts";
+import { askToRestart, describeRestartImpact, useRestartImpact, waitForNewBackend } from "../restart.ts";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -355,7 +355,7 @@ function AboutPage() {
   }, []);
 
   async function restartBackend() {
-    if (!about || !confirm(`Restart Hooivork's backend?\n\n${restartWarning}${impact ? `\n\n${describeRestartImpact(impact)}` : ""}`))
+    if (!about || !await askToRestart())
       return;
     setRestart({ state: "restarting", message: "Restarting the backend…" });
     try {

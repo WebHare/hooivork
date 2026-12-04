@@ -55,8 +55,10 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   change the task's todo list, which you see and can change right away, `list_workspaces` and
   `list_conversations` only read, `add_work_location` only lists a checkout, which you can forget again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, archiving can be
-  undone with Unarchive, and `restart_hooivork` only asks: you restart or cancel in its dialog. They aren't in the SDK's `allowedTools`, as
-  the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
+  undone with Unarchive, and `restart_hooivork` only asks: you restart or cancel in its dialog. They are also in the SDK's `allowedTools`:
+  in auto mode Claude Code's classifier decides before `canUseTool` would be asked, and it refused eg.
+  `restart_hooivork` as destructive. An allow rule comes before the classifier. That such a rule bypasses
+  `canUseTool` doesn't matter for these tools, as `canUseTool` allows them anyway. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
   something on your list, and adds on its own every step its reply leaves for you to do yourself (eg. storing a

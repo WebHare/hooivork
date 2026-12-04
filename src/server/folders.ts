@@ -1,8 +1,9 @@
 /* The folders of a workspace as the UI lists them: its folders (the primary one first) and the work locations Claude
-   listed for a conversation (see worklocations.ts). A folder that can't be resolved is listed with its error. Used by the API, and by
+   listed for a conversation (see worklocations.ts). A folder that can't be resolved is listed with its error. A folder that isn't a git checkout but has checkouts
+   directly inside it is replaced by those.  Used by the API, and by
    git.ts to check which folders it may look into. See "Folders" in doc/ui.md */
 
-import { stat } from "node:fs/promises";
+import { readdir, stat } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describeWorkFolder, getTask, readState, resolveWorkFolder } from "./state.ts";
@@ -37,6 +38,16 @@ async function isCheckout(folder: string): Promise<boolean> {
   return await stat(path.join(folder, ".git")).then(() => true, () => false);
 }
 
+/** The checkouts directly inside a folder (one level deep, not in hidden folders), sorted by name */
+async function checkoutsInside(folder: string): Promise<string[]> {
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  const found: string[] = [];
+  for (const entry of entries.filter(e => e.isDirectory() && !e.name.startsWith(".")).sort((a, b) => a.name.localeCompare(b.name)))
+    if (await isCheckout(path.join(folder, entry.name)))
+      found.push(path.join(folder, entry.name));
+  return found;
+}
+
 /** The folders of a workspace, with the work locations of one conversation, or of all its conversations without */
 export async function listFolders(taskId: string, convId?: string): Promise<FolderRow[]> {
   const task = getTask(await readState(), taskId);
@@ -46,8 +57,15 @@ export async function listFolders(taskId: string, convId?: string): Promise<Fold
     const title = describeWorkFolder(folder);
     try {
       const resolved = await resolveWorkFolder(folder);
-      if (!rows.some(row => row.id === resolved))
-        rows.push({ id: resolved, path: shortenHome(resolved), title, kind, error: "", checkout: await isCheckout(resolved) });
+      //A folder that isn't a checkout itself but holds checkouts (eg. a folder of modules) lists those instead
+      const checkout = await isCheckout(resolved);
+      const inside = checkout ? [] : await checkoutsInside(resolved);
+      if (inside.length) {
+        for (const sub of inside)
+          if (!rows.some(row => row.id === sub))
+            rows.push({ id: sub, path: shortenHome(sub), title: `${title} / ${path.basename(sub)}`, kind, error: "", checkout: true });
+      } else if (!rows.some(row => row.id === resolved))
+        rows.push({ id: resolved, path: shortenHome(resolved), title, kind, error: "", checkout });
     } catch (e) {
       rows.push({ id: `${folder.type}:${folder.value}`, path: `${folder.type}:${folder.value}`, title, kind, error: (e as Error).message, checkout: false });
     }

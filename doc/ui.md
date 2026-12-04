@@ -302,7 +302,9 @@ For a Claude conversation, the right column shows, above the chat, a section wit
   `~/projects/…/addons/webharedev_jsbridge`, so its last part stays visible; hovering shows the full path), the
   primary one first, and the work locations Claude listed for the selected conversation (see "Work locations" above), so its worktrees
   show there too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
-  so. The **context menu** of a folder has **Open in Terminal**, which opens macOS Terminal in that folder (not for a
+  so. A folder of the workspace that isn't a git checkout itself but has checkouts directly inside it (eg. a folder of
+  modules that are each a repository) is listed as those checkouts instead, in alphabetical order; only one level deep
+  is looked at, and hidden folders are skipped. The **context menu** of a folder has **Open in Terminal**, which opens macOS Terminal in that folder (not for a
   folder with an error), **Add folder…** (see "Work locations"), and for a worktree **Forget**. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
   is a git checkout.
 - **Right:** the **diff** of the selected changed file.
