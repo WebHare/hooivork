@@ -99,6 +99,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
 | `commands.ts` | Hooivork's own slash commands: reads `src/hooivork.yaml`, finds the command a message is and loads its entrypoint (see [commands.md](commands.md)) |
+| `slashcommands.ts` | The commands and skills Claude Code offers in a folder, for the menu of the message box (see "Slash commands" in conversations.md) |
 | `summaryresume.ts`, `summarizer.ts` | `/resume-after-summary`: the command, the message a new session starts with and what is kept of each time it was used; and asking Haiku for the summary of a transcript (see "Resuming after a summary" in conversations.md) |
 | `blockers.ts` | Blockers and the `/blocked` command: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
@@ -146,6 +147,7 @@ entrypoints (see [commands.md](commands.md)).
 | `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
 | `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (`MessageBox`), and above the chat the changes of a selected git checkout (changed files and diff) |
 | `components/MessageBox.tsx` | The message box with its footer: its drafts, sending, the defaults for new conversations. A component of its own so that typing rerenders only the message box, not the chat and the diff above it |
+| `components/CommandMenu.tsx` | The menu of slash commands above the message box (see "Slash commands" in conversations.md) |
 | `components/FolderList.tsx` | The folders of the selected workspace, by path, in the changes section above a Claude conversation |
 | `components/CommitList.tsx` | The commit list of a selected git checkout (unstaged and staged changes, then the commits since origin/main), between the folder list and the changed files |
 | `components/ChangedFiles.tsx` | The changed files of the selected entry of a git checkout's commit list, below the commit list in the changes section above the chat |

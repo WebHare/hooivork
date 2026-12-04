@@ -30,13 +30,14 @@ Each command has:
 | Key | Meaning |
 |---|---|
 | `name` | The command, without the slash: letters, digits, `-`, `_` and `:` |
-| `description` | One line on what it does, for the menu of the message box |
+| `description` | One line on what it does, for the menu of the message box (see "Slash commands" in [conversations.md](conversations.md)) |
 | `argumentHint` | What to type after it. Without one the command takes no arguments: only the command on its own (spaces around it are fine) is the command, and a longer message that starts with it goes to Claude |
 | `startedConversationOnly` | `true`: it can't be the first message of a conversation. Starting one with it is refused, and the menu doesn't offer it for a new conversation |
 | `entrypoint` | `<file below src/>#<exported function>`: the code that runs the command |
 
 `hidden` lists commands Claude Code reports that the menu must not offer: internal ones, and those that only work in
 Claude Code's terminal app. Each entry has a comment saying why. They still go to Claude Code when you type them.
+Everything else Claude Code reports is offered.
 
 The backend reads the file when it starts (`src/server/commands.ts`); a change needs a restart of the backend. The
 UI gets it at build time, or on a reload of the page in development (`vite.commands.ts`). The file is validated, with an

@@ -1,10 +1,10 @@
-/* Tests for Hooivork's own slash commands: src/hooivork.yaml, its entrypoints and how a message is matched to a
-   command (shared/commands.ts, server/commands.ts) */
+/* Tests for Hooivork's own slash commands: src/hooivork.yaml, its entrypoints, how a message is matched to a command,
+   and the list the message box completes from (shared/commands.ts, server/commands.ts) */
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { matchCommand, parseEntrypoint, parseHooivorkConfig } from "../src/shared/commands.ts";
+import { filterSlashCommands, getCommandQuery, matchCommand, parseEntrypoint, parseHooivorkConfig, type SlashCommandInfo } from "../src/shared/commands.ts";
 import { findCommand, getHooivorkConfig, loadEntrypoint } from "../src/server/commands.ts";
 
 test("hooivork.yaml is valid, and each entrypoint exports its function", async () => {
@@ -58,4 +58,61 @@ test("A message is a command only as /<name>, with arguments only if it takes th
   assert.equal(typeof (await findCommand("/blocked wait"))?.command, "function");
   assert.equal((await findCommand("/restart"))?.command, null, "runs in the browser");
   assert.equal(await findCommand("/resume-after-summary please"), null);
+});
+
+test("The menu offers what matches the typed name, Hooivork's own first", () => {
+  assert.equal(getCommandQuery("/"), "");
+  assert.equal(getCommandQuery("/res"), "res");
+  assert.equal(getCommandQuery("/blocked "), null);
+  assert.equal(getCommandQuery("hi /res"), null);
+  assert.equal(getCommandQuery(" /res"), null);
+  const row = (name: string, source: SlashCommandInfo["source"], more: Partial<SlashCommandInfo> = {}): SlashCommandInfo => ({ name, description: name, argumentHint: "", aliases: [], source, ...more });
+  const commands = [
+    row("review", "skill"),
+    row("usage", "claude", { aliases: ["cost", "stats"] }),
+    row("resume-after-summary", "hooivork", { startedConversationOnly: true }),
+    row("restart", "hooivork"),
+    row("whbv:pr-review", "skill", { aliases: ["pr-review"] }),
+    row("context", "claude")
+  ];
+  const names = (query: string, started = true) => filterSlashCommands(commands, query, started).map(command => command.name);
+  assert.deepEqual(names("re"), ["restart", "resume-after-summary", "review", "whbv:pr-review"]);
+  assert.deepEqual(names("re", false), ["restart", "review", "whbv:pr-review"], "not for a new conversation");
+  assert.deepEqual(names("cos"), ["usage"], "by alias");
+  assert.deepEqual(names("pr"), ["whbv:pr-review"]);
+  assert.deepEqual(names("tex"), ["context"], "anywhere in the name");
+  assert.equal(names("").length, 6);
+});
+
+test("Claude Code's commands: without hidden ones and Hooivork's own, once per name, remembered per folder", async () => {
+  const { SlashCommandSource } = await import("../src/server/slashcommands.ts");
+  const asked: Array<{ cwd?: string; additionalDirectories?: string[] }> = [];
+  const reported = [
+    { name: "compact", description: "Free up context\n by summarizing", argumentHint: "<instructions>", builtin: true },
+    { name: "heapdump", description: "Dump the heap", argumentHint: "", builtin: true },
+    { name: "restart", description: "Claude Code's own restart", argumentHint: "", builtin: true },
+    { name: "review", description: "A project skill named review", argumentHint: "" },
+    { name: "review", description: "Claude Code's review", argumentHint: "", builtin: true, aliases: ["code-review", "color"] },
+    { name: "whbv:pr-review", description: "(whbv) Review a PR", argumentHint: "[PR]", aliases: ["pr-review"] }
+  ];
+  const query = (({ options }: { options: { cwd?: string; additionalDirectories?: string[]; abortController?: AbortController } }) => {
+    asked.push({ cwd: options.cwd, additionalDirectories: options.additionalDirectories });
+    return Object.assign((async function* () { })(), { supportedCommands: async () => reported });
+  }) as unknown as ConstructorParameters<typeof SlashCommandSource>[0];
+  const source = new SlashCommandSource(query);
+  const commands = await source.get("/work", ["/other"]);
+  assert.deepEqual(commands.map(command => [command.name, command.source, command.aliases]), [
+    ["compact", "claude", []],
+    ["review", "claude", ["code-review"]],
+    ["whbv:pr-review", "skill", ["pr-review"]]
+  ]);
+  assert.equal(commands[0].description, "Free up context\n by summarizing".replace(/\s+/g, " "));
+  assert.equal(commands[0].argumentHint, "<instructions>");
+  await source.get("/work", ["/other"]);
+  assert.equal(asked.length, 1, "remembered");
+  await source.get("/elsewhere", []);
+  assert.deepEqual(asked, [{ cwd: "/work", additionalDirectories: ["/other"] }, { cwd: "/elsewhere", additionalDirectories: [] }]);
+
+  const failing = new SlashCommandSource((() => (async function* () { })()) as unknown as ConstructorParameters<typeof SlashCommandSource>[0]);
+  await assert.rejects(failing.get("/work", []), /can't list the commands/);
 });

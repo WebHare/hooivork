@@ -11,6 +11,8 @@ import { removeChatLog, writeChatLog } from "./chatlog.ts";
 import { findForkPoint, getContextTokens, readTranscript, renderSummaryStep, sessionsToChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
 import { getConversationSessions, parseResumePrompt, type SummaryResume } from "./summaryresume.ts";
 import { findCommand } from "./commands.ts";
+import type { SlashCommandSource } from "./slashcommands.ts";
+import type { SlashCommandInfo } from "../shared/commands.ts";
 import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
@@ -74,6 +76,9 @@ export interface Services {
   usage?: UsageMonitor;
   /** The update status of Hooivork's own checkout, for the update indicator. Not in the tests */
   updates?: UpdateMonitor;
+  /** Claude Code's commands and skills, for the menu of the message box. Not in most tests: it would start the real
+      Claude Code */
+  slashCommands?: SlashCommandSource;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -902,6 +907,23 @@ export function createAPI(services: Services) {
       });
       await terminals.open({ taskId, convId }, { cwd: startFolder });
       return convId;
+    },
+
+    /** Claude Code's commands and skills for the menu of the message box: in the folders of the conversation, or
+        without one in those a new conversation of the workspace starts in. Hooivork's own commands aren't in it (the
+        UI has them), nor the ones src/hooivork.yaml hides */
+    async getSlashCommands({ taskId, convId }: { taskId: string; convId?: string }): Promise<SlashCommandInfo[]> {
+      if (!services.slashCommands)
+        return [];
+      const state = await readState();
+      if (convId) {
+        const conv = getConversation(state, taskId, convId);
+        if (isTerminal(conv))
+          return [];
+        return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(taskId, convId, conv.cwd));
+      }
+      const { primary, additional } = await resolveTaskFolders(getTask(state, taskId));
+      return await services.slashCommands.get(primary, additional);
     },
 
     /** Send a message to a Claude conversation, with images and other files. The files are stored with the

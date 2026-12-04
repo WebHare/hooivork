@@ -1,4 +1,5 @@
-/* Slash commands: what src/hooivork.yaml says about them, and how a message is matched to one. See doc/commands.md.
+/* Slash commands: what src/hooivork.yaml says about them, how a message is matched to one, and the list the message
+   box completes from. See doc/commands.md.
 
    The yaml is read by the backend (src/server/commands.ts) and by Vite for the UI (vite.commands.ts): here is what
    both need, without reading files. */
@@ -114,4 +115,61 @@ export function matchCommand<T extends { name: string; argumentHint?: string }>(
     return null;
   const args = match[2]?.trim() ?? "";
   return args && !command.argumentHint ? null : { command, args };
+}
+
+/** A command in the menu of the message box: one of Hooivork's own, or one Claude Code reports */
+export interface SlashCommandInfo {
+  /** Without the leading slash */
+  name: string;
+  description: string;
+  /** "" if it has none */
+  argumentHint: string;
+  /** Other names Claude Code runs it by */
+  aliases: string[];
+  /** hooivork: from hooivork.yaml. claude: Claude Code's own. skill: a skill or command of the user, the project, a
+      plugin or an MCP server */
+  source: "hooivork" | "claude" | "skill";
+  /** Not offered for the first message of a conversation */
+  startedConversationOnly?: boolean;
+}
+
+/** Hooivork's own commands as rows of the menu */
+export function toSlashCommandInfo(commands: readonly CommandDefinition[]): SlashCommandInfo[] {
+  return commands.map(command => ({
+    name: command.name,
+    description: command.description,
+    argumentHint: command.argumentHint ?? "",
+    aliases: [],
+    source: "hooivork" as const,
+    ...(command.startedConversationOnly ? { startedConversationOnly: true } : {})
+  }));
+}
+
+/** The command word being typed, without its slash: the message is only "/" and what follows, without a space yet.
+    null when the message isn't that (so the menu is closed) */
+export function getCommandQuery(text: string): string | null {
+  return /^\/\S*$/.test(text) ? text.slice(1) : null;
+}
+
+/** The commands to offer for what was typed after the slash: those whose name starts with it, then those with an
+    alias that does, then those with it anywhere in the name or an alias. Within each: Hooivork's own first, then by
+    name. `started`: the message is for a conversation that has started */
+export function filterSlashCommands(commands: readonly SlashCommandInfo[], query: string, started: boolean): SlashCommandInfo[] {
+  const typed = query.toLowerCase();
+  const rank = (command: SlashCommandInfo) => {
+    const names = [command.name, ...command.aliases].map(name => name.toLowerCase());
+    if (names[0].startsWith(typed))
+      return 0;
+    if (names.some(name => name.startsWith(typed)))
+      return 1;
+    return names.some(name => name.includes(typed)) ? 2 : -1;
+  };
+  return commands
+    .filter(command => started || !command.startedConversationOnly)
+    .map(command => ({ command, rank: rank(command) }))
+    .filter(row => row.rank >= 0)
+    .sort((a, b) => a.rank - b.rank
+      || Number(b.command.source === "hooivork") - Number(a.command.source === "hooivork")
+      || a.command.name.localeCompare(b.command.name))
+    .map(row => row.command);
 }

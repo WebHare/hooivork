@@ -157,6 +157,35 @@ but a copy on disk that it reads with its own tools, so any type of file can be 
   copies. If sending fails (eg. Claude is stopping), the copies are deleted too.
 - The copies stay as long as the conversation, like the files of a draft.
 
+### Slash commands
+
+A message can be a slash command: one of Hooivork's own (`/restart`, `/blocked`, `/resume-after-summary`, listed in
+`src/hooivork.yaml`, see [commands.md](commands.md)), or one of Claude Code's commands and skills (eg. `/compact`,
+`/model`, `/whbv:pr-review`), which go to Claude Code as they are.
+
+**The menu.** While the message box holds only `/` and the start of a command's name (no space yet), a menu above it
+lists the commands that match:
+
+- Each row has the command, its argument hint (eg. `<what it waits for>`), a one-line description (cut off with an
+  ellipsis; the full one shows below the list for the selected row) and where it comes from: **Hooivork**,
+  **Claude Code** or **skill** (a skill or command of the user, the project, a plugin or an MCP server).
+- It matches on the name first, then on an alias (eg. `/cost` finds `/usage`), then anywhere in the name or an
+  alias. Hooivork's own come first within each.
+- Commands that are for a conversation that has started (`startedConversationOnly` in the yaml, eg. `/blocked`)
+  aren't offered for a new conversation.
+- Up and Down select, Tab or Enter (or a click) puts `/<name> ` in the message box, which closes the menu. Enter on
+  a command typed in full sends it instead. Escape closes the menu until you type again. While the menu is open,
+  these keys go to it: Enter doesn't send, Tab doesn't take the suggested prompt, Escape doesn't stop Claude.
+- Hooivork's own commands show right away. Claude Code's are fetched once the menu opens (`getSlashCommands`): for
+  a conversation in its folders, for a new one in the folders of the workspace, since skills differ per project.
+  Until they arrive the menu says it is loading them; when Claude Code can't list them, it has Hooivork's only.
+
+**Claude Code's commands** come from a Claude Code started just for this, without a prompt (`slashcommands.ts`):
+its `supportedCommands()`, which costs no tokens and takes well under a second. The backend keeps them a minute per
+set of folders, the browser too, so a skill added on disk shows up within about a minute. Left out: the commands
+the yaml hides (internal ones, and those that only work in Claude Code's terminal app), and Claude Code's commands
+with the name of one of Hooivork's. A name Claude Code reports twice is shown once, its own command first.
+
 ### Background tasks
 
 Claude can start a background task (eg. a Bash command with `run_in_background`, or a background subagent) and end
