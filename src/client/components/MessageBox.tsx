@@ -21,7 +21,7 @@ import { ContextMeter } from "./ContextMeter.tsx";
 import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverlay.tsx";
 import type { ContextStats } from "../api.ts";
 
-export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, run }: {
+export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
   taskId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
@@ -44,6 +44,8 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   onNewConversation: () => string;
   /** A new conversation was started from the message box */
   onStarted: (convId: string) => void;
+  /** Archive the selected conversation (from the overlay that covers the message box once its prompt cache expired) */
+  onArchive: (c: ConversationItem) => void;
   run: Run;
 }) {
   const settings = useSettings();
@@ -163,7 +165,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
           buttonRef={overlayButton} onDismiss={() => {
             cacheExpired.dismiss();
             setTimeout(() => draft.textareaRef.current?.focus()); //once the message box is no longer inert
-          }} />}
+          }} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
       </div>
       <div className="message__footer">
         <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />

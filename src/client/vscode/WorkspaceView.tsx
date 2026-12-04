@@ -136,7 +136,7 @@ function Workspace({ taskId }: { taskId: string }) {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
       }}
-      onUnarchive={c => void unarchiveConversation(c)} run={run} />
+      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} run={run} />
   );
 
   return (

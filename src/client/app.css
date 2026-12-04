@@ -446,6 +446,11 @@ textarea {
   overflow: auto;
 }
 
+.cache-expired__buttons {
+  display: flex;
+  gap: 8px;
+}
+
 /* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
 .message__footer {
   position: relative; /* the context meter's popup is placed against it */

@@ -461,8 +461,9 @@ the cache again, which is slower and costs more). It is hidden before the conver
   meters stay usable) so you don't send the conversation a message by accident. It says how long ago the cache expired
   and how many tokens the next message writes to the cache again. The message box is inert under it and Send is
   disabled. "Write a message anyway" dismisses it and puts the focus in the message box; a focus request (eg.
-  selecting the conversation) puts it on that button instead. A dismissal holds for that expiry of that conversation
-  (until a reload of the page): after the next response the cache can expire again, and then the overlay comes back.
+  selecting the conversation) puts it on that button instead. "Archive" (if the conversation can be archived) archives
+  it. A dismissal holds only while the conversation stays selected: select another one and come back, and the overlay
+  is there again (also after the next response, when the cache can expire again).
   It appears the moment the cache expires, also while you look at the conversation.
 
 The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),

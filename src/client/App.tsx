@@ -446,7 +446,7 @@ export function App() {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
       }}
-      onUnarchive={c => void unarchiveConversation(c)}
+      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)}
       folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={id => setFolderSel({ folder: id, commit: "", file: "" })}
       diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={commit => setFolderSel(sel => ({ ...sel, commit, file: "" }))} selectedFile={folderSel.file} onFileChange={file => setFolderSel(sel => ({ ...sel, file }))} changesRefreshKey={changesRefreshKey} onChangeKey={setChangeKey} run={run} />
   );
