@@ -22,6 +22,7 @@ import { blockerMinInterval } from "../shared/settings.ts";
 import { toSnippet, type Attention } from "./attention.ts";
 import { messagesToChatItems, renderUserText, type ChatItem, type TranscriptMessage } from "./chatmodel.ts";
 import { getClaudeEnv } from "./claude.ts";
+import type { ServerCommand } from "./commands.ts";
 import { getBlockerDir, getBlockersDir } from "./config.ts";
 import type { QueryFunction } from "./conversations.ts";
 import { readSettings } from "./settings.ts";
@@ -88,16 +89,13 @@ export function expandBlockedCommand(reason: string) {
 (Hooivork: the user marks this conversation as blocked. Call register_blocker now to register what it waits for, with a summary of a few words, and for a check self-contained instructions that tell exactly what to look at (URLs, ids, branches, folders) and when the blocker counts as resolved: the check runs without this conversation's context. Then end your turn with one short sentence; don't wait or poll yourself.)`;
 }
 
-/** Parses /blocked: the reason, or null when the text isn't the command. Throws when it has no reason */
-export function parseBlockedCommand(text: string): string | null {
-  const match = /^\/blocked(?:\s+([\s\S]*))?$/.exec(text.trim());
-  if (!match)
-    return null;
-  const reason = match[1]?.trim() ?? "";
-  if (!reason)
+/** The /blocked command (see hooivork.yaml): Claude registers the blocker, which is then checked right away instead
+    of being a proposal. Refused without a reason */
+export const blockedCommand: ServerCommand = ({ args, conversations }) => {
+  if (!args)
     throw new Error("Say what the conversation waits for, eg. /blocked waiting for the pipeline of MR !123");
-  return reason;
-}
+  return { run: turn => conversations.startTurn({ ...turn, prompt: expandBlockedCommand(args), blockerCommand: true }) };
+};
 
 function oneLine(text: string, max: number) {
   const line = text.replace(/\s+/g, " ").trim();

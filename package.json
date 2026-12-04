@@ -32,7 +32,7 @@
   "scripts": {
     "dev": "node src/server/launcher.ts --dev",
     "build": "vite build && npm run build:server && npm run build:vsix",
-    "build:server": "rm -rf dist/server dist/shared dist/plugins && tsc -p tsconfig.server.json && cp src/server/bashrc.sh dist/server/",
+    "build:server": "rm -rf dist/server dist/shared dist/plugins && tsc -p tsconfig.server.json && cp src/server/bashrc.sh dist/server/ && cp src/hooivork.yaml dist/",
     "build:vscode": "vite build --config vite.vscode.config.ts && esbuild vscode-extension/src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=vscode-extension/dist/extension.cjs",
     "build:vsix": "npm run build:vscode && mkdir -p dist/vscode && cd vscode-extension && vsce package --no-dependencies --skip-license --out ../dist/vscode/hooivork-vscode.vsix",
     "start": "node src/server/launcher.ts",

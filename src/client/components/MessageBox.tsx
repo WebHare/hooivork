@@ -10,7 +10,8 @@ import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
-import { isRestartCommand, restartFromCommand } from "../restart.ts";
+import { clientCommands } from "virtual:hooivork-commands";
+import { matchCommand } from "../../shared/commands.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
@@ -91,11 +92,16 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     if ((!message.trim() && !attachments.length && !files.length) || !taskId)
       return;
     const sent = { taskId, convId: conversation?.id ?? draftId };
-    //"/restart": restart Hooivork's backend and reload the page, instead of sending it to Claude
-    if (isRestartCommand(message) && !attachments.length && !files.length) {
-      await restartFromCommand(async () => {
-        draft.clear(sent);
-        await whenDraftsSaved();
+    //One of Hooivork's commands that runs in the browser (eg. /restart, see hooivork.yaml): instead of sending it.
+    //Not with attachments: then it goes to Claude
+    const command = attachments.length || files.length ? null : matchCommand(clientCommands.map(c => ({ ...c.definition, run: c.run })), message);
+    if (command) {
+      await command.command.run({
+        args: command.args,
+        clearDraft: async () => {
+          draft.clear(sent);
+          await whenDraftsSaved();
+        }
       });
       return;
     }

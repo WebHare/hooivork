@@ -15,5 +15,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "test", "vite.config.ts", "vite.vscode.config.ts"]
+  "include": ["src", "test", "vite.config.ts", "vite.vscode.config.ts", "vite.commands.ts"]
 }

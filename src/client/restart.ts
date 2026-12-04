@@ -2,6 +2,7 @@
    pushed by the backend, and what a restart would interrupt */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { ClientCommand } from "../shared/commands.ts";
 import type { RestartImpact, RestartRequest } from "../shared/restart.ts";
 import { api } from "./api.ts";
 import { socket } from "./socket.ts";
@@ -95,11 +96,6 @@ export async function waitForNewBackend(startedAt: string): Promise<About | null
   return null;
 }
 
-/** Whether a message is the /restart command: only the command itself, so a message that starts with it goes to Claude */
-export function isRestartCommand(text: string): boolean {
-  return text.trim() === "/restart";
-}
-
 /** The /restart command: restart the backend, right away when nothing is working, otherwise only after you confirm.
     `beforeRestart` runs once it's decided (eg. to clear the message box). Then reloads the page, once the new backend
     answers. Returns false when you cancelled */
@@ -116,6 +112,11 @@ export async function restartFromCommand(beforeRestart: () => Promise<void>): Pr
   location.reload();
   return true;
 }
+
+/** The /restart command (see hooivork.yaml): restarts the backend and reloads the page, see restartFromCommand */
+export const restartCommand: ClientCommand = async ({ clearDraft }) => {
+  await restartFromCommand(clearDraft);
+};
 
 /** What a restart would interrupt, as a sentence. `besides`: what isn't counted, eg. "Besides the conversation
     that asked" */

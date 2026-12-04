@@ -794,8 +794,8 @@ Send `/blocked <what it waits for>` to a conversation that has started, eg.
 /blocked wait until 9:00 to update the UT server
 ```
 
-- The backend recognizes the command (`/blocked` at the start of the message, `parseBlockedCommand` in
-  `blockers.ts`) and sends Claude the message with instructions to call its `register_blocker` tool (see
+- The backend recognizes the command (`/blocked` at the start of the message; its entrypoint is `blockedCommand` in
+  `blockers.ts`, see [commands.md](commands.md)) and sends Claude the message with instructions to call its `register_blocker` tool (see
   `tools.ts`). Claude has the conversation's context, so it can write:
   - **summary**: a few words for the status, eg. "wait for #3298" (at most 60 characters, cut off after that);
   - **kind**: `check` (a check finds out whether it's resolved) or `time` (it is resolved at a time, eg. 9:00);

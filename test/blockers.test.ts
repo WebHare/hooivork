@@ -18,7 +18,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const blockers = await import("../src/server/blockers.ts");
-const { BlockerRunner, addBlocker, parseCheckAnswer, parseBlockedCommand, makeBlocker } = blockers;
+const { BlockerRunner, addBlocker, parseCheckAnswer, makeBlocker } = blockers;
 const { updateState, findConversation, readState } = await import("../src/server/state.ts");
 const { updateSettings } = await import("../src/server/settings.ts");
 const { getBlockerDir } = await import("../src/server/config.ts");
@@ -64,12 +64,10 @@ async function makeDue(convId: string) {
   });
 }
 
-test("/blocked is parsed, and needs a reason", () => {
-  assert.equal(parseBlockedCommand("/blocked waiting for CI"), "waiting for CI");
-  assert.equal(parseBlockedCommand("  /blocked\nwait for\nthe reply "), "wait for\nthe reply");
-  assert.equal(parseBlockedCommand("/blockedfoo"), null);
-  assert.equal(parseBlockedCommand("please /blocked"), null);
-  assert.throws(() => parseBlockedCommand("/blocked"), /Say what the conversation waits for/);
+test("/blocked needs a reason", async () => {
+  const { api, taskId, convId } = await setup();
+  await assert.rejects(api.sendMessage({ taskId, convId, text: "/blocked" }), /Say what the conversation waits for/);
+  await assert.rejects(api.sendMessage({ taskId, convId, text: " /blocked \n " }), /Say what the conversation waits for/);
 });
 
 test("The answer of a check is parsed; anything else is unknown", () => {

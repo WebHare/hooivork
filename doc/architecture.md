@@ -60,7 +60,8 @@ message that merely starts with `/restart`, or has images attached, goes to Clau
   backend (its start time differs) and reloads the page, so the UI also picks up client changes that hot reloading
   doesn't. When no new backend answers within a minute, it shows an error.
 - A backend that can't restart itself (not started by the launcher) gives an error, and the message stays.
-- It is handled in the browser (`MessageBox.tsx`, `restart.ts`); the backend's `sendMessage` doesn't know it.
+- It is handled in the browser: `src/hooivork.yaml` names `restartCommand` in `restart.ts` as its entrypoint, which
+  the message box runs (see [commands.md](commands.md)); the backend's `sendMessage` doesn't know it.
 
 #### Claude asks for a restart
 
@@ -97,8 +98,9 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
+| `commands.ts` | Hooivork's own slash commands: reads `src/hooivork.yaml`, finds the command a message is and loads its entrypoint (see [commands.md](commands.md)) |
 | `summaryresume.ts`, `summarizer.ts` | `/resume-after-summary`: the command, the message a new session starts with and what is kept of each time it was used; and asking Haiku for the summary of a transcript (see "Resuming after a summary" in conversations.md) |
-| `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
+| `blockers.ts` | Blockers and the `/blocked` command: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
@@ -132,6 +134,10 @@ A React application (`src/client`), built by Vite.
 Vite is a separate process on purpose: changing the UI must never restart the process that holds the shells.
 Vite reloads changed modules in the browser by itself. If it exits, the backend starts it again (with an
 increasing delay while it keeps failing). Its output appears in the backend's output, prefixed with `[vite]`.
+
+Hooivork's own slash commands that run in the browser come from `src/hooivork.yaml`: a Vite plugin
+(`vite.commands.ts`) turns them into the module `virtual:hooivork-commands`, importing only their `client/…`
+entrypoints (see [commands.md](commands.md)).
 
 | File | Purpose |
 |---|---|
