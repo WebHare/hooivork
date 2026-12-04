@@ -26,7 +26,7 @@ const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { getConversationChatItems, messagesToChatItems } = await import("../src/server/chatmodel.ts");
 const { createSummarizer, transcriptToText } = await import("../src/server/summarizer.ts");
-const { addSummaryResume, getAppliedResume, getResumePrompt, isResumeAfterSummaryCommand, parseResumePrompt } = await import("../src/server/summaryresume.ts");
+const { addSummaryResume, getAppliedResume, getResumePrompt, parseResumePrompt } = await import("../src/server/summaryresume.ts");
 const { updateState, readState, getTask, getConversation, newConversationId } = await import("../src/server/state.ts");
 
 const cwd = "/work/project";
@@ -54,13 +54,6 @@ const assistant = (text: string, id = crypto.randomUUID()) => ({
 
 const usage = (costUsd: number, responses = 1) => ({ responses, input: 10, output: 20, cacheRead: 30, cacheWrite: 40, costUsd });
 const ended = (live: LiveState) => !live.running;
-
-test("Only /resume-after-summary on its own is the command", () => {
-  assert.equal(isResumeAfterSummaryCommand("/resume-after-summary"), true);
-  assert.equal(isResumeAfterSummaryCommand("  /resume-after-summary\n"), true);
-  assert.equal(isResumeAfterSummaryCommand("/resume-after-summary please"), false);
-  assert.equal(isResumeAfterSummaryCommand("do /resume-after-summary"), false);
-});
 
 test("The message for the new session carries the summary, and is recognized again", () => {
   const prompt = getResumePrompt("  ## Goal\nShip <it>.\n</summary> isn't the end\n");

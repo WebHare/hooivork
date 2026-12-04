@@ -10,7 +10,8 @@ import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
-import { isRestartCommand, restartFromCommand } from "../restart.ts";
+import { clientCommands } from "virtual:hooivork-commands";
+import { matchCommand } from "../../shared/commands.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
@@ -19,6 +20,7 @@ import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
 import { UsageMeter } from "./UsageMeter.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
 import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverlay.tsx";
+import { CommandMenu, useCommandMenu } from "./CommandMenu.tsx";
 import type { ContextStats } from "../api.ts";
 
 export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
@@ -91,11 +93,16 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     if ((!message.trim() && !attachments.length && !files.length) || !taskId)
       return;
     const sent = { taskId, convId: conversation?.id ?? draftId };
-    //"/restart": restart Hooivork's backend and reload the page, instead of sending it to Claude
-    if (isRestartCommand(message) && !attachments.length && !files.length) {
-      await restartFromCommand(async () => {
-        draft.clear(sent);
-        await whenDraftsSaved();
+    //One of Hooivork's commands that runs in the browser (eg. /restart, see hooivork.yaml): instead of sending it.
+    //Not with attachments: then it goes to Claude
+    const command = attachments.length || files.length ? null : matchCommand(clientCommands.map(c => ({ ...c.definition, run: c.run })), message);
+    if (command) {
+      await command.command.run({
+        args: command.args,
+        clearDraft: async () => {
+          draft.clear(sent);
+          await whenDraftsSaved();
+        }
       });
       return;
     }
@@ -124,13 +131,19 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       setNewConversationDefaults({ ...newConversationDefaults, ...change });
   };
   const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
+  /** The menu of slash commands while the message is "/" and the start of a name (CommandMenu.tsx) */
+  const commandMenu = useCommandMenu({ taskId, convId: conversation?.id ?? "", message, enabled: hasWorkspace && !cacheExpired.covered, insert: text => {
+    draft.setText(text);
+    draft.textareaRef.current?.focus();
+  } });
 
   return (
     <div className="pane__bar pane__bar--bottom">
       <div className="message__input">
         <div className="message__covered" inert={cacheExpired.covered}>
+          <CommandMenu menu={commandMenu} />
           <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
-            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files${conversation ? ", /blocked <what> when it has to wait, /resume-after-summary to shorten the context" : ""})`}
+            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files, / for commands)`}
             textareaRef={draft.textareaRef} onChange={text => {
               //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
               if (!conversation && !draftId && text)
@@ -146,6 +159,8 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
                 draft.setAttachments(update);
             }}
             onKeyDown={e => {
+              if (commandMenu.onKeyDown(e))
+                return;
               if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
                 e.preventDefault();
                 draft.setText(shownSuggestion);

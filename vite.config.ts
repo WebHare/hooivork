@@ -3,9 +3,10 @@
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { hooivorkCommands } from "./vite.commands.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), hooivorkCommands()],
   build: {
     outDir: "dist/client",
     emptyOutDir: true

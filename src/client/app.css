@@ -429,6 +429,97 @@ textarea {
   position: relative;
 }
 
+/* The menu of slash commands above the message box (components/CommandMenu.tsx) */
+.command-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  max-height: min(320px, 50vh);
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  font-size: 13px;
+}
+
+.command-menu__list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.command-menu__item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.command-menu__item:hover {
+  background: var(--control-hover);
+}
+
+.command-menu__item[aria-selected=true] {
+  background: light-dark(#dbe9ff, #1f3d5c);
+}
+
+.command-menu__name {
+  flex-shrink: 0;
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
+
+.command-menu__hint {
+  flex: 0 1 auto;
+  max-width: 35%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: ui-monospace, monospace;
+  color: var(--muted);
+}
+
+.command-menu__source {
+  flex-shrink: 0;
+}
+
+.command-menu__description {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.command-menu__source {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.command-menu__source--hooivork {
+  color: var(--accent);
+}
+
+.command-menu__loading,
+.command-menu__details {
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.command-menu__details {
+  max-height: 4.5em;
+  overflow-y: auto;
+}
+
 .cache-expired {
   position: absolute;
   inset: 0;

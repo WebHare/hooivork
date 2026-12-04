@@ -1,0 +1,31 @@
+# What Hooivork knows as data instead of as code. See doc/commands.md.
+# Read by the backend when it starts (src/server/commands.ts) and by Vite for the UI (vite.commands.ts).
+
+slashCommands:
+  # Hooivork's own commands: a message that is "/<name>" (with arguments, if it has an argumentHint) runs the
+  # command instead of going to Claude as it is.
+  #   entrypoint: <file below src/>#<exported function>. A file in client/ runs in the browser (a ClientCommand),
+  #     one in server/ or plugins/ in the backend (a ServerCommand).
+  #   argumentHint: what to type after it. Without one, only the command on its own is the command.
+  #   startedConversationOnly: it can't be the first message of a conversation.
+  commands:
+    - name: restart
+      description: Restart Hooivork's backend and reload the page
+      entrypoint: client/restart.ts#restartCommand
+    - name: blocked
+      argumentHint: <what it waits for>
+      description: Mark this conversation as blocked. Hooivork checks when it can go on, and tells you
+      startedConversationOnly: true
+      entrypoint: server/blockers.ts#blockedCommand
+    - name: resume-after-summary
+      description: Go on in a new Claude session that starts from a summary, to shorten the context
+      startedConversationOnly: true
+      entrypoint: server/summaryresume.ts#resumeAfterSummary
+
+  # Commands Claude Code reports that the menu must not offer
+  hidden:
+    - __remote-workflow     # internal: runs a workflow script delivered by Claude's cloud
+    - workflow-launch-exec  # internal: executes a workflow handoff launched by the server
+    - heapdump              # debugging Claude Code itself: dumps its JS heap to the Desktop
+    - color                 # terminal only: sets the colour of the terminal app's prompt bar
+    - focus                 # terminal only: toggles the terminal app's focus view

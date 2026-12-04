@@ -6,6 +6,7 @@
    itself is written by summarizer.ts, the turn is run by conversations.ts and the chat shows it as one step
    (chatmodel.ts). */
 
+import type { ServerCommand } from "./commands.ts";
 import type { UsageAmount } from "./turnusage.ts";
 
 /** Tokens and cost of some responses together, as kept in workspaces.yml */
@@ -39,10 +40,16 @@ export interface SummaryResume {
 
 export const resumeAfterSummaryCommand = "/resume-after-summary";
 
-/** Whether a message is the command: on its own, spaces around it are fine */
-export function isResumeAfterSummaryCommand(text: string) {
-  return text.trim() === resumeAfterSummaryCommand;
-}
+/** The command (see hooivork.yaml): only on its own, a longer message goes to Claude. Without images or files: those
+    are for after the summary */
+export const resumeAfterSummary: ServerCommand = ({ images, files, conversations }) => {
+  if (images.length || files.length)
+    throw new Error(`${resumeAfterSummaryCommand} can't take images or files: send them with your next message`);
+  return {
+    check: conversation => conversations.checkCanSummarize(conversation),
+    run: turn => conversations.startSummaryResume({ ...turn, prompt: turn.prompt.trim() })
+  };
+};
 
 const promptIntro = "This conversation continues an earlier one, which was replaced by the summary below to shorten the context.";
 const summaryOpen = "<summary>";

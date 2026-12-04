@@ -9,7 +9,10 @@ import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
 import { findForkPoint, getContextTokens, readTranscript, renderSummaryStep, sessionsToChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
-import { getConversationSessions, isResumeAfterSummaryCommand, parseResumePrompt, resumeAfterSummaryCommand, type SummaryResume } from "./summaryresume.ts";
+import { getConversationSessions, parseResumePrompt, type SummaryResume } from "./summaryresume.ts";
+import { findCommand } from "./commands.ts";
+import type { SlashCommandSource } from "./slashcommands.ts";
+import type { SlashCommandInfo } from "../shared/commands.ts";
 import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
@@ -41,7 +44,7 @@ import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
-import { acceptBlocker, expandBlockedCommand, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, parseBlockedCommand, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
+import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
 
@@ -73,6 +76,9 @@ export interface Services {
   usage?: UsageMonitor;
   /** The update status of Hooivork's own checkout, for the update indicator. Not in the tests */
   updates?: UpdateMonitor;
+  /** Claude Code's commands and skills, for the menu of the message box. Not in most tests: it would start the real
+      Claude Code */
+  slashCommands?: SlashCommandSource;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -799,10 +805,10 @@ export function createAPI(services: Services) {
       const images = checkPromptImages(data.images);
       const sentFiles = checkPromptFiles(data.files);
       let prompt = data.prompt;
-      if (parseBlockedCommand(prompt) !== null)
-        throw new Error("/blocked marks a conversation that has started as blocked: send it to that conversation");
-      if (isResumeAfterSummaryCommand(prompt))
-        throw new Error(`${resumeAfterSummaryCommand} continues a conversation that has started: send it to that conversation`);
+      //Hooivork's own commands (see commands.ts) are for a conversation that has started
+      const command = await findCommand(prompt);
+      if (command?.command)
+        throw new Error(`/${command.definition.name} is for a conversation that has started: send it to that conversation`);
       if (!prompt.trim() && !images.length && !sentFiles.length && !data.draftId)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
@@ -903,6 +909,23 @@ export function createAPI(services: Services) {
       return convId;
     },
 
+    /** Claude Code's commands and skills for the menu of the message box: in the folders of the conversation, or
+        without one in those a new conversation of the workspace starts in. Hooivork's own commands aren't in it (the
+        UI has them), nor the ones src/hooivork.yaml hides */
+    async getSlashCommands({ taskId, convId }: { taskId: string; convId?: string }): Promise<SlashCommandInfo[]> {
+      if (!services.slashCommands)
+        return [];
+      const state = await readState();
+      if (convId) {
+        const conv = getConversation(state, taskId, convId);
+        if (isTerminal(conv))
+          return [];
+        return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(taskId, convId, conv.cwd));
+      }
+      const { primary, additional } = await resolveTaskFolders(getTask(state, taskId));
+      return await services.slashCommands.get(primary, additional);
+    },
+
     /** Send a message to a Claude conversation, with images and other files. The files are stored with the
         conversation, and Claude gets their paths below the text */
     async sendMessage({ taskId, convId, text, images: sentImages, files: sentFiles }: { taskId: string; convId: string; text: string; images?: PromptImage[]; files?: PromptFile[] }) {
@@ -910,21 +933,16 @@ export function createAPI(services: Services) {
       const checkedFiles = checkPromptFiles(sentFiles);
       if (!text.trim() && !images.length && !checkedFiles.length)
         return;
-      //"/resume-after-summary": go on in a new Claude session that starts from a summary (see summaryresume.ts)
-      const summaryResume = isResumeAfterSummaryCommand(text);
-      if (summaryResume && (images.length || checkedFiles.length))
-        throw new Error(`${resumeAfterSummaryCommand} can't take images or files: send them with your next message`);
-      //"/blocked <what>": Claude registers the blocker (see blockers.ts)
-      const blockedReason = parseBlockedCommand(text);
-      if (blockedReason !== null)
-        text = expandBlockedCommand(blockedReason);
+      //One of Hooivork's own commands (see hooivork.yaml and commands.ts), eg. /blocked: it runs instead of the turn.
+      //It may refuse the message right away
+      const found = await findCommand(text);
+      const command = found?.command?.({ args: found.args, images, files: checkedFiles, conversations }) ?? null;
       const conv = await updateState(state => {
         const found = getConversation(state, taskId, convId);
         if (isTerminal(found))
           throw new Error("Cannot send a message to a terminal");
         checkNotArchived(found);
-        if (summaryResume)
-          conversations.checkCanSummarize(found);
+        command?.check?.(found);
         delete found.unread;
         found.lastMessage = new Date().toISOString();
         touchTask(getTask(state, taskId));
@@ -938,12 +956,12 @@ export function createAPI(services: Services) {
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      if (summaryResume) {
-        conversations.startSummaryResume({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text.trim(), model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
-        return;
-      }
+      const turn = { taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
       try {
-        conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "", blockerCommand: blockedReason !== null });
+        if (command)
+          await command.run(turn);
+        else
+          conversations.startTurn(turn);
       } catch (e) {
         await removeSentFiles(files); //eg. Claude is stopping: the message stays in the message box, with its files
         throw e;

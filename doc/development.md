@@ -16,8 +16,9 @@ Open the URL it prints. `npm run dev` is `node src/server/launcher.ts --dev` (th
 | You change | What happens |
 |---|---|
 | The UI (`src/client`) | Vite hot-reloads it in the browser. The backend, the shells and the Claude turns are not touched |
-| `vite.config.ts` | Vite restarts itself. The backend keeps running |
+| `vite.config.ts`, `vite.commands.ts` | Vite restarts itself. The backend keeps running |
 | The backend (`src/server`, `src/plugins`, `src/shared`) | Nothing, until you restart the backend (`/restart` in the message box, Settings → About → Restart backend, or by hand) |
+| `src/hooivork.yaml` (see [commands.md](commands.md)) | Vite reloads the page with the new commands. The backend uses them after a restart |
 | The launcher (`src/server/launcher.ts`) | Nothing, until you stop and start Hooivork by hand: a restart keeps the launcher |
 | `~/.hooivork/config.yml` | Nothing, until you restart the backend |
 
