@@ -583,6 +583,11 @@ each turn Hooivork asks a small model (`turnoutcome.ts`):
   when the next turn starts. The outcome of a turn that is no longer the latest one (you sent another message while
   it was being decided) is thrown away.
 - It is a guess by a model. Questions through `AskUserQuestion` (Needs your input) are exact.
+- While the conversation is Has a question because of it, the question is shown in a bar above its message box,
+  below the blockers (`QuestionBar.tsx`): "Has a question: <what Claude wants>", with a Dismiss button that
+  dismisses it as the conversation's menu does (see "Dismissing"). Answering it is just sending a message. A proposed
+  blocker (also Has a question) has no such bar: it has its own Accept and Reject in the blockers' bar. An archived
+  conversation shows no question bar.
 
 ### Unread
 

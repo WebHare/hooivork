@@ -1346,6 +1346,29 @@ textarea {
   cursor: pointer;
 }
 
+/* The question of a conversation, below its blockers and above its message box (components/QuestionBar.tsx) */
+.question-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  max-height: 30%;
+  overflow: auto;
+}
+
+.question-bar__text {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.question-bar__title {
+  font-weight: 600;
+  color: light-dark(#b26a00, #e0a040);
+}
+
 /* The properties of a blocker (components/BlockerDialog.tsx) */
 .blocker-dialog {
   width: min(900px, 94vw);

@@ -12,6 +12,7 @@ import { CommitList, shownEntryKey, useCommitEntries } from "./CommitList.tsx";
 import { FileDiff } from "./FileDiff.tsx";
 import { FolderList } from "./FolderList.tsx";
 import { Layout } from "./Layout.tsx";
+import { QuestionBar } from "./QuestionBar.tsx";
 import { MessageBox } from "./MessageBox.tsx";
 import { fromPromptImages } from "./PromptInput.tsx";
 import { TerminalPane } from "./TerminalPane.tsx";
@@ -104,6 +105,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
         ? changesSection || chat
         : <div className="empty">{!taskId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation && <BlockerBar conversation={conversation} run={run} />}
+      {conversation && <QuestionBar conversation={conversation} run={run} />}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">
           <span>This conversation is archived, and read-only.</span>

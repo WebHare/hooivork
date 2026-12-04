@@ -677,6 +677,7 @@ export function createAPI(services: Services) {
             canMove: !terminals.isRunning({ taskId, convId: conv.id }),
             canDismiss: false,
             canSend: false,
+            question: "",
             /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
             archived: conv.archived ?? "",
             /** Its shell has ended: see archiveConversation */
@@ -706,6 +707,9 @@ export function createAPI(services: Services) {
           canMove: !conversations.isActive(conv.id),
           /** It has a question, needs input or has to be resumed: see dismissConversation */
           canDismiss: !conv.archived && dismissable.includes(baseStatus),
+          /** What Claude asked at the end of its last turn, while the status is Has a question because of it (not
+              for a proposed blocker): shown in a bar above the message box. "" otherwise */
+          question: !conv.archived && baseStatus === "question" ? conv.question ?? "" : "",
           //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
           canSend: !conv.archived,
           /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
