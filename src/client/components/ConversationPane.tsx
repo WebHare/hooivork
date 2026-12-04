@@ -37,6 +37,8 @@ export interface ConversationPaneProps {
   onStarted: (convId: string) => void;
   /** The conversation was forked: select the fork (its message box has the message to send again) */
   onForked: (convId: string) => void;
+  /** Archive the conversation (from the message box's overlay once its prompt cache expired) */
+  onArchive: (c: ConversationItem) => void;
   onUnarchive: (c: ConversationItem) => void;
   /** The workspace's folders, or null while they're fetched */
   folders?: FolderRow[] | null;
@@ -58,7 +60,7 @@ export interface ConversationPaneProps {
   run: Run;
 }
 
-export function ConversationPane({ taskId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
+export function ConversationPane({ taskId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
   const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
@@ -112,7 +114,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
           <button onClick={() => onUnarchive(conversation)}>Unarchive</button>
         </div>
         : <MessageBox taskId={taskId} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
-          handledFocusRequest={handledFocusRequest} suggestion={suggestion} context={context} onNewConversation={onNewConversation} onStarted={onStarted} run={run} />}
+          handledFocusRequest={handledFocusRequest} suggestion={suggestion} context={context} onNewConversation={onNewConversation} onStarted={onStarted} onArchive={onArchive} run={run} />}
     </div>
   );
 }

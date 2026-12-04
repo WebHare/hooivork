@@ -73,6 +73,50 @@ export function useRestartImpact(): RestartImpact | null {
   return impact;
 }
 
+type About = Awaited<ReturnType<typeof api.getAbout>>;
+
+/** What a restart does, for the question whether to restart */
+export const restartWarning = "Every shell is ended (its terminal can be resumed) and running Claude turns are cut off (their conversations can be continued).";
+
+/** Wait for the backend that replaces the one that started at `startedAt` (it answers with a different start time).
+    Returns its About, null when none answered within a minute */
+export async function waitForNewBackend(startedAt: string): Promise<About | null> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    try {
+      const now = await api.getAbout();
+      if (now.startedAt !== startedAt)
+        return now;
+    } catch {
+      //still stopping or starting
+    }
+  }
+  return null;
+}
+
+/** Whether a message is the /restart command: only the command itself, so a message that starts with it goes to Claude */
+export function isRestartCommand(text: string): boolean {
+  return text.trim() === "/restart";
+}
+
+/** The /restart command: restart the backend, right away when nothing is working, otherwise only after you confirm.
+    `beforeRestart` runs once it's decided (eg. to clear the message box). Then reloads the page, once the new backend
+    answers. Returns false when you cancelled */
+export async function restartFromCommand(beforeRestart: () => Promise<void>): Promise<boolean> {
+  const [about, impact] = await Promise.all([api.getAbout(), api.getRestartImpact()]);
+  if (!about.canRestart)
+    throw new Error("Hooivork's backend wasn't started by its launcher (npm run dev, npm start or hooivork), so it can't restart itself. Restart it by hand.");
+  if ((impact.conversations.length || impact.terminals) && !confirm(`Restart Hooivork's backend?\n\n${restartWarning}\n\n${describeRestartImpact(impact)}`))
+    return false;
+  await beforeRestart();
+  await api.restartBackend();
+  if (!await waitForNewBackend(about.startedAt))
+    throw new Error("The backend didn't come back within a minute. Look at the output of the terminal it runs in.");
+  location.reload();
+  return true;
+}
+
 /** What a restart would interrupt, as a sentence. `besides`: what isn't counted, eg. "Besides the conversation
     that asked" */
 export function describeRestartImpact(impact: RestartImpact, besides = ""): string {

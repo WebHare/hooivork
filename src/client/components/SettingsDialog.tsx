@@ -10,7 +10,7 @@ import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
-import { describeRestartImpact, useRestartImpact } from "../restart.ts";
+import { describeRestartImpact, restartWarning, useRestartImpact, waitForNewBackend } from "../restart.ts";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -343,9 +343,6 @@ function YamlField({ id, title, placeholder, hint, stored, onSave }: {
 
 type About = Awaited<ReturnType<typeof api.getAbout>>;
 
-/** How long to wait for the backend to come back after a restart */
-const restartTimeoutMs = 60_000;
-
 /** About Hooivork: its version and data folder, and restarting its backend */
 function AboutPage() {
   const [about, setAbout] = useState<About | null>(null);
@@ -358,7 +355,7 @@ function AboutPage() {
   }, []);
 
   async function restartBackend() {
-    if (!about || !confirm(`Restart Hooivork's backend?\n\nEvery shell is ended (its terminal can be resumed) and running Claude turns are cut off (their conversations can be continued).${impact ? `\n\n${describeRestartImpact(impact)}` : ""}`))
+    if (!about || !confirm(`Restart Hooivork's backend?\n\n${restartWarning}${impact ? `\n\n${describeRestartImpact(impact)}` : ""}`))
       return;
     setRestart({ state: "restarting", message: "Restarting the backend…" });
     try {
@@ -367,20 +364,11 @@ function AboutPage() {
       setRestart({ state: "failed", message: (e as Error).message });
       return;
     }
-    //Wait for the new backend: it answers with a different start time
-    const deadline = Date.now() + restartTimeoutMs;
-    while (Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      try {
-        const now = await api.getAbout();
-        if (now.startedAt !== about.startedAt) {
-          setAbout(now);
-          setRestart({ state: "done", message: "The backend has restarted." });
-          return;
-        }
-      } catch {
-        //still stopping or starting
-      }
+    const now = await waitForNewBackend(about.startedAt);
+    if (now) {
+      setAbout(now);
+      setRestart({ state: "done", message: "The backend has restarted." });
+      return;
     }
     setRestart({ state: "failed", message: "The backend didn't come back within a minute. Look at the output of the terminal it runs in." });
   }

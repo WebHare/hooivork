@@ -9,7 +9,8 @@ import { useEffect, useRef, type RefObject } from "react";
 import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
+import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
+import { isRestartCommand, restartFromCommand } from "../restart.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
@@ -20,7 +21,7 @@ import { ContextMeter } from "./ContextMeter.tsx";
 import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverlay.tsx";
 import type { ContextStats } from "../api.ts";
 
-export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, run }: {
+export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
   taskId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
@@ -43,6 +44,8 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   onNewConversation: () => string;
   /** A new conversation was started from the message box */
   onStarted: (convId: string) => void;
+  /** Archive the selected conversation (from the overlay that covers the message box once its prompt cache expired) */
+  onArchive: (c: ConversationItem) => void;
   run: Run;
 }) {
   const settings = useSettings();
@@ -85,8 +88,16 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   const sendMessage = () => run(async () => {
     if ((!message.trim() && !attachments.length && !files.length) || !taskId)
       return;
-    const images = toPromptImages(attachments);
     const sent = { taskId, convId: conversation?.id ?? draftId };
+    //"/restart": restart Hooivork's backend and reload the page, instead of sending it to Claude
+    if (isRestartCommand(message) && !attachments.length && !files.length) {
+      await restartFromCommand(async () => {
+        draft.clear(sent);
+        await whenDraftsSaved();
+      });
+      return;
+    }
+    const images = toPromptImages(attachments);
     if (conversation) {
       await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
       draft.clear(sent);
@@ -154,7 +165,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
           buttonRef={overlayButton} onDismiss={() => {
             cacheExpired.dismiss();
             setTimeout(() => draft.textareaRef.current?.focus()); //once the message box is no longer inert
-          }} />}
+          }} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
       </div>
       <div className="message__footer">
         <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
