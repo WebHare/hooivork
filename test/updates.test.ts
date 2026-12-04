@@ -91,6 +91,40 @@ test("the state: up-to-date, dirty, unmerged, updates available", async () => {
   assert.equal(status.changedCount, 1);
 });
 
+test("merge commits of what the checkout already has aren't updates", async () => {
+  const { work, clone } = setup("merged");
+  commit(clone, "new.txt", "local work");
+  assert.equal((await checkStatus(clone)).state, "unmerged");
+
+  //The remote merges the checkout's commit with a merge commit, as a pull request on GitHub does
+  git(work, "fetch", "-q", clone, "main:incoming");
+  git(work, "merge", "-q", "--no-ff", "-m", "Merge pull request", "incoming");
+  git(work, "push", "-q", "origin", "main");
+  git(clone, "fetch", "-q");
+  let status = await checkStatus(clone);
+  assert.equal(status.state, "uptodate");
+  assert.equal(status.behindCount, 0);
+  assert.deepEqual(status.behind, []);
+  assert.equal(status.unmergedCount, 0);
+
+  //Also with newer commits of its own on top
+  commit(clone, "newer.txt", "more local work");
+  status = await checkStatus(clone);
+  assert.equal(status.state, "unmerged");
+  assert.equal(status.unmergedCount, 1);
+
+  //A merge commit that brings someone else's work is an update
+  git(work, "checkout", "-q", "-b", "other");
+  commit(work, "other.txt", "other work");
+  git(work, "checkout", "-q", "main");
+  git(work, "merge", "-q", "--no-ff", "-m", "Merge other", "other");
+  git(work, "push", "-q", "origin", "main");
+  git(clone, "fetch", "-q");
+  status = await checkStatus(clone);
+  assert.equal(status.state, "updates");
+  assert.equal(status.behindCount, 3);
+});
+
 test("the monitor fetches the main branch and reports changes", async () => {
   const { work, bare, clone } = setup("monitor");
   const fetched: string[] = [];

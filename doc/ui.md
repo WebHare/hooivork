@@ -259,6 +259,11 @@ decided.) It shows one of these, checked in this order:
 | **Unmerged** | No updates and everything is committed, but the checkout has commits that aren't on the main branch of any remote yet: they need an automerge or a pull request |
 | **Up-to-date** | None of these |
 
+Merge commits that bring nothing new don't count as updates: when all commits the checkout lacks are merge commits,
+and the main branch has the same files as the commit the checkout shares with it. That is what's left after a pull
+request with the checkout's own commits was merged (eg. by an automerge on GitHub, which can't fast-forward), so it
+then says Up-to-date (or Dirty or Unmerged) and the popup doesn't list those merge commits.
+
 Without any main branch it can't tell whether there are updates, and only says Dirty or Up-to-date.
 
 Clicking it opens a popup with the details: what the state means, the folder, the branch and commit, the origin, the
