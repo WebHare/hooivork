@@ -16,6 +16,8 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
+import type { PromptFile } from "../shared/files.ts";
+import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles } from "./promptfiles.ts";
 import { homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
@@ -770,15 +772,17 @@ export function createAPI(services: Services) {
       return await getFileWebLink(await getChatFolders(taskId, convId), file, num(line), num(endLine));
     },
 
-    /** Start a Claude conversation. `images` go along with the prompt; the prompt may be empty if there are any.
+    /** Start a Claude conversation. `images` and `files` go along with the prompt; the prompt may be empty if there
+        are any. The files are stored with the conversation, and their paths are added to the prompt.
         `draftId`: the draft for a new conversation it is started from. That draft is removed, and its files go to the
         conversation: their paths are added to the prompt, the images among them are sent along too */
-    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
+    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; files?: PromptFile[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
       const images = checkPromptImages(data.images);
+      const sentFiles = checkPromptFiles(data.files);
       let prompt = data.prompt;
       if (parseBlockedCommand(prompt) !== null)
         throw new Error("/blocked marks a conversation that has started as blocked: send it to that conversation");
-      if (!prompt.trim() && !images.length && !data.draftId)
+      if (!prompt.trim() && !images.length && !sentFiles.length && !data.draftId)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
       checkModel(data.model);
@@ -788,13 +792,14 @@ export function createAPI(services: Services) {
       const draftConvId = data.draftId ? conversationIdOfDraft(data.draftId) : "";
       const convId = draftConvId && !findConversation(startState, draftConvId) ? draftConvId : newConversationId();
       const { primary: startFolder, additional: folders } = await resolveTaskFolders(getTask(startState, data.taskId));
-      if (data.draftId) {
-        const files = await takeDraftFiles(data.taskId, data.draftId, convId);
-        if (files.length) {
-          const handedOver = await describeHandedOverFiles(files, images.length);
-          prompt = prompt.trim() ? `${prompt}\n\n${handedOver.text}` : handedOver.text;
-          images.push(...handedOver.images);
-        }
+      //The files of the draft (attached by Claude) and the ones sent along now: one paragraph with all their paths
+      const draftFiles = data.draftId ? await takeDraftFiles(data.taskId, data.draftId, convId) : [];
+      const draftImages = draftFiles.length ? (await describeHandedOverFiles(draftFiles, images.length)).images : [];
+      const stored = await savePromptFiles(data.taskId, convId, sentFiles);
+      if (draftFiles.length || stored.length) {
+        const described = describeSentFiles([...draftFiles, ...stored].map(file => file.path), draftImages.length > 0);
+        prompt = prompt.trim() ? `${prompt}\n\n${described}` : described;
+        images.push(...draftImages);
       }
       if (!prompt.trim() && !images.length)
         throw new Error("A conversation needs a prompt");
@@ -877,9 +882,12 @@ export function createAPI(services: Services) {
       return convId;
     },
 
-    async sendMessage({ taskId, convId, text, images: sentImages }: { taskId: string; convId: string; text: string; images?: PromptImage[] }) {
+    /** Send a message to a Claude conversation, with images and other files. The files are stored with the
+        conversation, and Claude gets their paths below the text */
+    async sendMessage({ taskId, convId, text, images: sentImages, files: sentFiles }: { taskId: string; convId: string; text: string; images?: PromptImage[]; files?: PromptFile[] }) {
       const images = checkPromptImages(sentImages);
-      if (!text.trim() && !images.length)
+      const checkedFiles = checkPromptFiles(sentFiles);
+      if (!text.trim() && !images.length && !checkedFiles.length)
         return;
       //"/blocked <what>": Claude registers the blocker (see blockers.ts)
       const blockedReason = parseBlockedCommand(text);
@@ -897,11 +905,18 @@ export function createAPI(services: Services) {
       });
       //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
       //task's other folders as they are now
+      //Before the additional folders are determined: the folder with the files is one of them once it exists
+      const files = await savePromptFiles(taskId, convId, checkedFiles);
       const additional = await getAdditionalFolders(taskId, convId, conv.cwd);
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "", blockerCommand: blockedReason !== null });
+      try {
+        conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "", blockerCommand: blockedReason !== null });
+      } catch (e) {
+        await removeSentFiles(files); //eg. Claude is stopping: the message stays in the message box, with its files
+        throw e;
+      }
     },
 
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
@@ -953,10 +968,12 @@ export function createAPI(services: Services) {
     },
 
     /** Cancel a message sent while Claude works, that Claude hasn't read yet (one of `queued` in the live state).
-        Returns its text and images, to put them back in the message box. Fails once Claude has read it */
+        Returns its text, images and files, to put them back in the message box: the copies of the files that were
+        stored with the conversation are deleted. Fails once Claude has read it */
     async cancelQueuedMessage({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
       checkNotArchived(getConversation(await readState(), taskId, convId)); //also checks that it exists in this task
-      return await conversations.cancelQueued(convId, String(messageId));
+      const { text, images, files } = await conversations.cancelQueued(convId, String(messageId));
+      return { text, images, files: await takeBackSentFiles(files) };
     },
 
     /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */

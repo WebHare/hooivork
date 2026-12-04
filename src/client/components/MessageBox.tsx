@@ -14,7 +14,7 @@ import { isRestartCommand, restartFromCommand } from "../restart.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
-import { PromptInput, toPromptImages } from "./PromptInput.tsx";
+import { PromptInput, toPromptFiles, toPromptImages } from "./PromptInput.tsx";
 import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
 import { UsageMeter } from "./UsageMeter.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
@@ -58,7 +58,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     setStoredPermissionMode(permissionMode);
     setStoredModel(model);
   };
-  /** What you typed in the message box, with the images pasted or dropped into it: each conversation has its own,
+  /** What you typed in the message box, with the images and other files pasted or dropped into it: each conversation has its own,
       and so has each draft for a new conversation (see drafts.ts) */
   const draft = useDraft(taskId, conversation?.id ?? draftId);
   const { text: message, attachments } = draft;
@@ -69,6 +69,8 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       dismiss it (CacheExpiredOverlay.tsx) */
   const cacheExpired = useCacheExpiredOverlay(conversation?.id ?? "", conversation?.type === "claude" ? context : null);
   const overlayButton = useRef<HTMLButtonElement>(null);
+  /** The hidden file input of the message box, opened by the Attach button in the footer */
+  const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!focusRequest || focusRequest === handledFocusRequest.current)
@@ -98,11 +100,12 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       return;
     }
     const images = toPromptImages(attachments);
+    const sentFiles = toPromptFiles(attachments);
     if (conversation) {
-      await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
+      await api.sendMessage({ taskId, convId: conversation.id, text: message, images, files: sentFiles });
       draft.clear(sent);
     } else {
-      const newConvId = await api.startConversation({ taskId, prompt: message, images, ...newConversationDefaults, ...draftId && { draftId } });
+      const newConvId = await api.startConversation({ taskId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId } });
       draft.clear(sent);
       onStarted(newConvId);
     }
@@ -127,7 +130,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       <div className="message__input">
         <div className="message__covered" inert={cacheExpired.covered}>
           <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
-            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste or drop images${conversation ? ", /blocked <what> when it has to wait" : ""})`}
+            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files${conversation ? ", /blocked <what> when it has to wait" : ""})`}
             textareaRef={draft.textareaRef} onChange={text => {
               //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
               if (!conversation && !draftId && text)
@@ -135,7 +138,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
               else
                 draft.onChange(text);
             }} onSelect={draft.onSelect}
-            files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
+            fileInputRef={fileInput} files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
             attachments={attachments} onAttachmentsChange={update => {
               if (!conversation && !draftId)
                 writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
@@ -168,6 +171,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
           }} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
       </div>
       <div className="message__footer">
+        <button className="message__attach" title="Attach files" aria-label="Attach files" disabled={!hasWorkspace || cacheExpired.covered} onClick={() => fileInput.current?.click()}>📎</button>
         <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
         <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
         {!conversation && <span className="hint">for new conversations</span>}

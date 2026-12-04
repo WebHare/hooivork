@@ -26,7 +26,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
     <task id>/                       the big things of one task
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
-        <conversation id>.files/     the files handed over with it, from the draft it was started from (see below)
+        <conversation id>.files/     the files handed over with it: sent along with its messages, or from the draft it was started from (see below)
         <conversation id>.blockers/  the history of the checks of its blockers (see "Blockers" in conversations.md)
           <blocker id>/
             <time>.jsonl             one check: every message it got, as JSON lines (the newest blockerMaxChecks)
@@ -76,6 +76,13 @@ the draft's:
   path from the browser is used. A draft with no text is removed, and so
 is the file when the last one is. Written by `src/server/drafts.ts` only, one write at a time per task and atomically
 (through `drafts.json.tmp`).
+
+**Files sent along with a message** (pasted or dropped into the message box, see "Files in a message" in
+[conversations.md](conversations.md)) are stored in `conversations/<conversation id>.files/` too, when the message
+is sent (`src/server/promptfiles.ts`): at most 20 per message, of at most 10 MB each and 25 MB together, under the
+last part of their name, with ` (2)`, ` (3)` … when the folder has that name already. They stay as long as the
+conversation, like the files of a draft. Only the files of a queued message you cancel are deleted again (and the
+folder, if that leaves it empty).
 
 Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
 records its session id. What the task's folder does hold is a readable log of each Claude conversation, one

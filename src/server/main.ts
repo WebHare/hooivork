@@ -35,6 +35,7 @@ import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
 import { maxImageBytes, maxPromptImages } from "../shared/images.ts";
+import { maxPromptFilesBytes } from "../shared/files.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -45,8 +46,9 @@ const { values: args } = parseArgs({
   }
 });
 
-/** Large enough for a message with the most images it may have (maxPromptImages of maxImageBytes, as base64) */
-const maxBodySize = Math.ceil(maxPromptImages * maxImageBytes * 4 / 3) + 10 * 1024 * 1024;
+/** Large enough for a message with the most images (maxPromptImages of maxImageBytes) and files (maxPromptFilesBytes)
+    it may have, as base64 */
+const maxBodySize = Math.ceil((maxPromptImages * maxImageBytes + maxPromptFilesBytes) * 4 / 3) + 10 * 1024 * 1024;
 const clientDir = fileURLToPath(new URL("../../dist/client", import.meta.url));
 
 function sendText(res: http.ServerResponse, status: number, text: string) {

@@ -372,7 +372,10 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
         {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
           {onCancelQueued && <button className="chat__queued-cancel" title="Cancel this message and put it back in the message box" aria-label="Cancel this message" onClick={() => onCancelQueued(message.id)}>✕</button>}
           {message.text}
-          {message.images > 0 && <div className="chat__images-note">📎 {message.images === 1 ? "1 image" : `${message.images} images`}</div>}
+          {message.images + message.files > 0 && <div className="chat__images-note">📎 {[
+            message.images > 0 && (message.images === 1 ? "1 image" : `${message.images} images`),
+            message.files > 0 && (message.files === 1 ? "1 file" : `${message.files} files`)
+          ].filter(Boolean).join(", ")}</div>}
         </div>)}
         {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
       </div>

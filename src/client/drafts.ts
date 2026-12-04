@@ -5,7 +5,7 @@
 
    The backend keeps the text and selection (server/drafts.ts), so they survive a reload or a crash: a moment after
    you stop typing or moving the cursor, right away when you switch, and while the page goes away (closed, reloaded,
-   or reloaded by Vite). Images attached to a draft are only kept while the page is open. See "Drafts" in doc/ui.md */
+   or reloaded by Vite). Images and files attached to a draft are only kept while the page is open. See "Drafts" in doc/ui.md */
 
 import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
 import { api, callWhileLeaving } from "./api.ts";
@@ -427,7 +427,7 @@ export function useDraft(taskId: string, convId: string) {
     rerender();
   }, [taskId, convId]);
 
-  /** Change the attached images. Images that were still being read when you switched go to the draft they were added to */
+  /** Change the attached images and files. Those that were still being read when you switched go to the draft they were added to */
   const setAttachments = useCallback((update: (attachments: Attachment[]) => Attachment[]) => {
     if (!taskId)
       return;

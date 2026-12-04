@@ -14,7 +14,7 @@ import { FolderList } from "./FolderList.tsx";
 import { Layout } from "./Layout.tsx";
 import { QuestionBar } from "./QuestionBar.tsx";
 import { MessageBox } from "./MessageBox.tsx";
-import { fromPromptImages } from "./PromptInput.tsx";
+import { fromPromptFiles, fromPromptImages } from "./PromptInput.tsx";
 import { TerminalPane } from "./TerminalPane.tsx";
 
 export interface ConversationPaneProps {
@@ -76,8 +76,8 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))}
     onCancelQueued={messageId => void run(async () => {
       //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
-      const { text, images } = await api.cancelQueuedMessage({ taskId, convId: conversation.id, messageId });
-      restoreToDraft({ taskId, convId: conversation.id }, text, fromPromptImages(images));
+      const { text, images, files } = await api.cancelQueuedMessage({ taskId, convId: conversation.id, messageId });
+      restoreToDraft({ taskId, convId: conversation.id }, text, [...fromPromptImages(images), ...fromPromptFiles(files)]);
     })} />;
 
   /* For a Claude conversation, above the chat: the folders, the commit list and the changed files on the left, the diff

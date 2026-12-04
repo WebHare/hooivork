@@ -189,7 +189,7 @@ class Client {
       partialHtml: live.partial ? renderMarkdown(live.partial, this.watchFolders) : "",
       activity: live.activity,
       error: live.error,
-      queued: live.queued.map(message => ({ id: message.id, text: message.text, images: message.images })),
+      queued: live.queued.map(message => ({ id: message.id, text: message.text, images: message.images, files: message.files })),
       requests: live.requests,
       transcriptVersion: live.transcriptVersion,
       suggestion: live.running ? "" : live.suggestion

@@ -21,7 +21,8 @@ dialogs) follow along through `color-scheme`. In CSS every colour is a `light-da
 places are variables in `:root` of `app.css` (`--text`, `--surface`, `--control`, `--popover`, `--bar`,
 `--border`, `--accent`, ...). Add new colours the same way, never as a single fixed colour.
 
-Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
+Below a chat is the message box. Its footer has the 📎 button to attach files (see "Images and files in the
+message box" below) and two pulldowns, the permission mode and the model, with Send on the
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). For a Claude conversation the
 context meter comes before that: how full its context is and how long its prompt cache stays warm (see "Context and
 prompt cache" in [conversations.md](conversations.md)). Once that cache has expired, an overlay covers the message box
@@ -53,23 +54,34 @@ something needs you while you work in another tab.
   taskbar icon. Other browsers don't support that and only show the title and favicon.
 - It updates whenever the workspace list does, so in every open browser tab.
 
-### Images in the message box
+### Images and files in the message box
 
-You can send images along with a message, eg. a screenshot. The message box (`components/PromptInput.tsx`) takes them in two ways:
+You can send images along with a message, eg. a screenshot, and any other file, eg. a PDF, a log or a spreadsheet.
+The message box (`components/PromptInput.tsx`) takes them in three ways:
 
-- **Pasting** (Cmd+V) an image, eg. a screenshot copied to the clipboard. Pasting text still pastes the text.
-- **Dropping** image files onto it. While files are dragged over it, the box is outlined.
+- **Pasting** (Cmd+V) an image, eg. a screenshot copied to the clipboard, or a file copied in the Finder. Pasting
+  text still pastes the text.
+- **Dropping** files onto it. While files are dragged over it, the box is outlined.
+- The **📎** button ("Attach files") at the left of the footer below it, which opens the browser's file chooser:
+  you can choose several files at once. It is disabled without a workspace, and while the overlay for an expired
+  prompt cache covers the message box.
 
-The images are listed below the text, each with a small thumbnail and its name: the file's name, or "Screenshot 1.png",
-"Screenshot 2.png", ... for a pasted image that has no name of its own (the browser calls those `image.png`).
+What Claude takes as an image is sent as one, so Claude sees it right away: PNG, JPEG, GIF and WebP images of at
+most 5 MB, at most 10 per message. Anything else is sent as a **file** (also a larger image, an image of another
+type such as SVG, or an 11th image): Hooivork stores a copy with the conversation and tells Claude its path, so
+Claude reads it when it needs it (see "Files in a message" in [conversations.md](conversations.md)). At most 20
+files per message, of at most 10 MB each and 25 MB together. What doesn't fit is refused with a message below the
+box (click it to hide it), the rest is still added.
+
+They are listed below the text. An image has a small thumbnail and its name: the file's name, or "Screenshot 1.png",
+"Screenshot 2.png", ... for a pasted image that has no name of its own (the browser calls those `image.png`). A file
+has 📎, its name and its size; hovering it tells what sending does with it.
 
 - Clicking an image's name shows the image, large, in a popover over everything else. Clicking another one shows
-  that one instead. Clicking the image or outside it, or Escape, closes it.
-- The **×** after the name removes the image.
-- Only what Claude accepts can be added: PNG, JPEG, GIF and WebP images of at most 5 MB, at most 10 per message.
-  Other files are refused with a message below the box (click it to hide it), the rest are still added.
-- A message may be only images, without text: Send is enabled as soon as there is text or an image.
-- The images belong to the message being written, like its text: they stay with the draft of their conversation
+  that one instead. Clicking the image or outside it, or Escape, closes it. A file has no preview.
+- The **×** after the name removes the image or file.
+- A message may be only images or files, without text: Send is enabled as soon as there is text, an image or a file.
+- They belong to the message being written, like its text: they stay with the draft of their conversation
   (see "Drafts" below), and sending clears them.
 
 ### Drafts
@@ -93,7 +105,8 @@ conversations" below).
   drafts. If the backend can't be reached, the browser tries again every few seconds.
 - **Cancelling** a message you sent while Claude works (the ✕ on its queued bubble, see "Sending a message while
   Claude works" in [conversations.md](conversations.md)) puts it back in that conversation's draft: its text below
-  what is there already (separated by an empty line), its images added to the attached ones, the cursor at the end.
+  what is there already (separated by an empty line), its images and files added to the attached ones, the cursor
+  at the end.
   If Claude has already read it, an error says so and the draft stays as it is.
 - **Status**: while the draft of a conversation that is Done, Dismissed or Not started has text (not only
   whitespace), the conversation's status is **Draft**, like a Draft #<number> row, and so is its workspace's (unless
@@ -101,8 +114,8 @@ conversations" below).
   again. The backend goes by the saved draft, so the status follows a moment (¾ s) after you type.
 - **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
-- **Images** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after a reload
-  only the text is back.
+- **Images and files** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after
+  a reload only the text is back.
 - **Files attached by Claude** (to a draft for a new conversation it made with `draft_new_conversation`, see
   [conversations.md](conversations.md)) are listed below the text like images, as 📎 and their name and size. They
   are kept by the backend (see [storage.md](storage.md)), so they are back after a reload. Hovering one tells what

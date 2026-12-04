@@ -18,6 +18,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { trackUnread } = await import("../src/server/unread.ts");
+const { getConversationFilesDir } = await import("../src/server/config.ts");
 
 /** A runner with a fake Claude running `script`, the API on top of it, and a task to start conversations in */
 async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
@@ -568,7 +569,7 @@ test("A message Claude hasn't read yet can be cancelled, and comes back with its
   await api.sendMessage({ taskId, convId, text: "Oops", images: [image] });
   await api.sendMessage({ taskId, convId, text: "Keep this" });
   const [oops] = runner.getLive(convId).queued;
-  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), { text: "Oops", images: [image] });
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), { text: "Oops", images: [image], files: [] });
   assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Keep this"]);
   await assert.rejects(api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), /already read/);
 
@@ -616,7 +617,7 @@ test("Cancelling the only message a result left unanswered ends the turn", async
   await eventually(async () => assert.equal(claude.turns.length, 1)); //the result came in, leaving the message
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(runner.getLive(convId).running, true, "waits for the message");
-  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: message.id }), { text: "Never mind", images: [] });
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: message.id }), { text: "Never mind", images: [], files: [] });
   const live = await until(runner, convId, ended, "the end of the turn");
   assert.deepEqual(live.queued, []);
   assert.equal(live.error, "");
@@ -1058,6 +1059,74 @@ test("Images sent along with a message reach Claude as image blocks before the t
   const imageOnly = await api.startConversation({ taskId, prompt: "", images: [{ mimeType: "image/png", data: png }] });
   await until(runner, imageOnly, ended, "the image-only conversation");
   assert.deepEqual(claude.turns.at(-1)!.content, [imageBlock("image/png", png)]);
+});
+
+test("Files sent along with a message are stored with the conversation, and Claude gets their paths", async () => {
+  const data = (text: string) => Buffer.from(text).toString("base64");
+  const handedOver = (...paths: string[]) => `Files handed over with this message (copies that Hooivork keeps with this conversation):\n${paths.map(file => `- ${file}`).join("\n")}`;
+  let read: PermissionResult | undefined;
+  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-files", home);
+    if (turn.prompt === "Go")
+      await turn.messageArrived(); //Claude runs a tool meanwhile
+    yield* turn.takeQueued(); //and gets its result
+    const sent = /^- (.*)$/m.exec(turn.takenIn[0] ?? "");
+    if (sent)
+      read = await turn.ask("Read", { file_path: sent[1] });
+    yield resultMessage(false, "Seen");
+  });
+  const dir = getConversationFilesDir(taskId, convId);
+  await until(runner, convId, l => l.running, "the turn");
+
+  //Sent while the turn runs: queued as typed, with the number of files. Only the last part of a name is used
+  await api.sendMessage({ taskId, convId, text: "Read these", files: [{ name: "notes.txt", data: data("one") }, { name: "../../evil/Notes.txt", data: data("two") }, { name: "", data: "" }] });
+  assert.deepEqual(runner.getLive(convId).queued.map(({ text, images, files }) => ({ text, images, files })), [{ text: "Read these", images: 0, files: 3 }]);
+  await until(runner, convId, ended, "the end of the first turn");
+  assert.ok(!claude.turns[0].options.additionalDirectories?.includes(dir), "no folder with files yet");
+  const stored = ["notes.txt", "Notes (2).txt", "file"].map(name => path.join(dir, name));
+  assert.deepEqual(claude.turns[0].takenInContent, [`Read these\n\n${handedOver(...stored)}`]);
+  assert.deepEqual(stored.map(file => readFileSync(file, "utf8")), ["one", "two", ""]);
+  assert.equal(read?.behavior, "allow", "Claude may read them without asking, also when it started before the folder was there");
+
+  //Only files, no text. The folder with the files is now one of the additional directories
+  await api.sendMessage({ taskId, convId, text: " ", files: [{ name: "notes.txt", data: data("three") }] });
+  await until(runner, convId, ended, "the end of the second turn");
+  assert.equal(claude.turns[1].content, handedOver(path.join(dir, "notes (3).txt")), "a file never replaces another");
+
+  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", files: [{ name: "a", data: "not base64!" }] }), /Invalid file data/);
+  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", files: [{ name: "big.bin", data: Buffer.alloc(10 * 1024 * 1024 + 1).toString("base64") }] }), /big\.bin is larger than 10 MB/);
+  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", files: Array.from({ length: 21 }, () => ({ name: "a", data: "" })) }), /At most 20 files/);
+
+  //A new conversation with only a file
+  const fileOnly = await api.startConversation({ taskId, prompt: "", files: [{ name: "spec.pdf", data: data("%PDF") }] });
+  await until(runner, fileOnly, ended, "the file-only conversation");
+  const spec = path.join(getConversationFilesDir(taskId, fileOnly), "spec.pdf");
+  assert.equal(claude.turns.at(-1)!.content, handedOver(spec));
+  assert.ok(claude.turns.at(-1)!.options.additionalDirectories?.includes(path.dirname(spec)));
+  assert.equal(readFileSync(spec, "utf8"), "%PDF");
+});
+
+test("A cancelled message comes back with its files, and their stored copies are deleted", async () => {
+  let release = () => {};
+  const go = new Promise<void>(resolve => release = resolve);
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-cancelfiles", home);
+    if (turn.prompt === "Go") {
+      await go;
+      yield* turn.takeQueued();
+    }
+    yield resultMessage(false, "Done");
+  });
+  const dir = getConversationFilesDir(taskId, convId);
+  await until(runner, convId, l => l.running, "the turn");
+  const file = { name: "notes.txt", data: Buffer.from("one").toString("base64") };
+  await api.sendMessage({ taskId, convId, text: "Oops", files: [file] });
+  assert.ok(existsSync(path.join(dir, "notes.txt")));
+  const [oops] = runner.getLive(convId).queued;
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), { text: "Oops", images: [], files: [file] });
+  assert.ok(!existsSync(dir), "the folder goes with its last file");
+  release();
+  await until(runner, convId, ended, "the end of the turn");
 });
 
 test("Only a Done or Dismissed conversation can be archived; then it is read-only and doesn't count for the task", async () => {

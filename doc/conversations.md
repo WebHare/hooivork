@@ -93,15 +93,16 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
 - A message sent while Claude waits for an answer to a question or permission request also waits: Claude only
   reads it after the request has been answered. It doesn't answer the request.
 - **Cancelling.** Until Claude Code takes it in, a queued message can be cancelled with the ✕ on its bubble. It
-  then never reaches Claude, and its text and images go back into the message box (see "Drafts" in
-  [ui.md](ui.md)): below what you typed there meanwhile, with its images added to the ones attached there.
+  then never reaches Claude, and its text, images and files go back into the message box (see "Drafts" in
+  [ui.md](ui.md)): below what you typed there meanwhile, with its images and files added to the ones attached there.
   - The backend asks Claude Code to drop it from its queue (`cancelQueued`, API `cancelQueuedMessage`): the SDK's
     `cancelAsyncMessage(uuid)`, Claude Code's `cancel_async_message`. It isn't in the SDK's types, so
     `QueryControls` declares it. Claude Code answers whether it dropped it: no once it has taken the message in
     (into the running turn, or as the next turn), and then cancelling fails with "Claude has already read this
     message" and the message runs as usual.
   - The backend keeps the images of a queued message (not in the live state, which only has their number) to give
-    them back, until Claude Code takes it in or the turn ends.
+    them back, until Claude Code takes it in or the turn ends. Its files are read back from the copies that were
+    stored for it, and those copies are deleted.
   - A cancelled message no longer keeps the conversation Working. When a result came in that left only cancelled
     messages unanswered, no other result comes: the turn ends then (or at Claude Code's idle that follows).
   - A `command_lifecycle` with state `cancelled` (Claude Code dropped the message itself) also removes it.
@@ -113,7 +114,7 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
 
 ### Images in a message
 
-A message can have images, pasted or dropped into the message box (see "Images in the message box" in
+A message can have images, pasted or dropped into the message box (see "Images and files in the message box" in
 [ui.md](ui.md)).
 
 - The browser reads each image as base64 when it is added, and sends them along with the message (`images` of the
@@ -129,6 +130,32 @@ A message can have images, pasted or dropped into the message box (see "Images i
 - The images aren't stored anywhere by Hooivork: they are in Claude's transcript, like the text. The prompt that
   `workspaces.yml` keeps for a conversation, and that is shown until Claude has written the turn to its transcript, is
   only the text.
+
+### Files in a message
+
+A message can also have other files than images Claude takes: any file, pasted or dropped into the message box
+(see "Images and files in the message box" in [ui.md](ui.md)). Claude doesn't get their contents in the message,
+but a copy on disk that it reads with its own tools, so any type of file can be sent.
+
+- The browser reads each file as base64 when it is added, and sends them along with the message (`files` of the
+  API calls `sendMessage` and `startConversation`, `{ name, data }` each).
+- The backend checks them (`checkPromptFiles` in `promptfiles.ts`): at most 20, each at most 10 MB, at most 25 MB
+  together. Anything else refuses the whole message. Of the name only the last part is used, without control
+  characters: no path of the browser's is used. The HTTP request limit is large enough for these next to the
+  images.
+- It stores them in the conversation's folder with files (`conversations/<conversation id>.files/`, see
+  [storage.md](storage.md)), the same one the files of the draft it was started from are in. A file never replaces
+  one that is there: it gets ` (2)`, ` (3)` … before its extension (names compared without case).
+- The message goes to Claude Code with a paragraph below its text: "Files handed over with this message (copies
+  that Hooivork keeps with this conversation):" and the path of each. A message with only files is just that
+  paragraph. A conversation started with files and from a draft with files gets one paragraph with all of them.
+  The chat shows the paragraph as part of your message.
+- Claude may read them without asking: the folder is one of the conversation's additional directories on every
+  turn, and a Claude Code that was started before the folder existed is allowed `Read` of the files sent to it.
+- A message with files sent while Claude works is queued like any other: the live state has the number of files
+  (`queued` in `chat.live`), shown below the queued text. Cancelling it gives the files back and deletes their
+  copies. If sending fails (eg. Claude is stopping), the copies are deleted too.
+- The copies stay as long as the conversation, like the files of a draft.
 
 ### Background tasks
 

@@ -168,7 +168,7 @@ test("A message Claude hasn't read yet can be cancelled", { timeout: 2 * turnTim
   await api.sendMessage({ taskId, convId, text: "Also end your reply with the word KIWI." });
   await api.sendMessage({ taskId, convId, text: "Also end your reply with the word BANANA." });
   const [kiwi] = runner.getLive(convId).queued;
-  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: kiwi.id }), { text: "Also end your reply with the word KIWI.", images: [] });
+  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: kiwi.id }), { text: "Also end your reply with the word KIWI.", images: [], files: [] });
   assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Also end your reply with the word BANANA."]);
   await api.answerRequest({ taskId, convId, requestId: live.requests[0].id, allow: true });
   const done = await wait("the end of the turn", l => !l.running);
@@ -203,6 +203,30 @@ test("Claude sees the images sent along with a message", { timeout: 2 * turnTime
   const done = await wait("the end of the turn", l => !l.running);
   assert.equal(done.error, "");
   assert.match(results.at(-1) ?? "", /red/i);
+});
+
+test("Claude reads the files sent along with a message without asking", { timeout: 2 * turnTimeout }, async () => {
+  const file = (name: string, text: string) => ({ name, data: Buffer.from(text).toString("base64") });
+  const { runner, api, taskId, results, wait } = await start("Reply with only the word ready.");
+  await wait("the end of the turn", l => !l.running);
+
+  //A new conversation started with a file: its folder is there before Claude Code starts
+  const started = await api.startConversation({ taskId, prompt: "What is the codeword in the attached file? Reply with only the codeword.", files: [file("codeword.txt", "The codeword is MANGO-17.\n")], model });
+  const first = await until(runner, started, l => l.requests.length > 0 || !l.running, "the end of the first turn", turnTimeout);
+  assert.deepEqual(first.requests, [], "reading the file needs no permission");
+  assert.equal(first.error, "");
+  assert.match(results.at(-1) ?? "", /MANGO-17/); //the runner of the first conversation, so its results
+
+  //Sent while Claude Code runs, which started before the conversation had a folder with files
+  const steering = await start("Run exactly this shell command with the Bash tool: touch files.txt. Then reply with only the word done.");
+  const live = await steering.wait("the permission request", l => l.requests.length > 0 || !l.running);
+  assert.equal(live.requests[0]?.kind, "permission", `expected a permission request, got ${JSON.stringify(live)}`);
+  await steering.api.sendMessage({ taskId: steering.taskId, convId: steering.convId, text: "Also read the attached file and end your reply with the codeword in it.", files: [file("other.txt", "The codeword is PAPAYA-23.\n")] });
+  await steering.api.answerRequest({ taskId: steering.taskId, convId: steering.convId, requestId: live.requests[0].id, allow: true });
+  const done = await steering.wait("the end of the turn", l => l.requests.length > 0 || !l.running);
+  assert.deepEqual(done.requests, [], "reading the file needs no permission");
+  assert.equal(done.error, "");
+  assert.match(steering.results.join("\n"), /PAPAYA-23/);
 });
 
 test("Stopping while Claude waits for an answer ends the turn cleanly", { timeout: 2 * turnTimeout }, async () => {

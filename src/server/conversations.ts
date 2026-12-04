@@ -6,6 +6,8 @@ import { getSessionInfo, query as sdkQuery, type CanUseTool, type Options, type 
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { PromptImage } from "../shared/images.ts";
+import type { SentFile } from "../shared/files.ts";
+import { withSentFiles } from "./promptfiles.ts";
 import { getClaudeEnv } from "./claude.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
@@ -49,6 +51,8 @@ export interface QueuedMessage {
   text: string;
   /** How many images were sent along with it (only the number: the live state is pushed to the browser often) */
   images: number;
+  /** How many other files were sent along with it */
+  files: number;
 }
 
 export interface StartTurnOptions {
@@ -63,6 +67,9 @@ export interface StartTurnOptions {
   prompt: string;
   /** Images sent along with the message, checked by checkPromptImages() */
   images?: PromptImage[];
+  /** Other files sent along with the message, as stored for the conversation (savePromptFiles()): Claude gets their
+      paths in a paragraph below the text */
+  files?: SentFile[];
   model: string;
   permissionMode: string;
   /** The message is the user's /blocked (expanded, see blockers.ts): the blocker Claude registers in this turn is
@@ -184,6 +191,9 @@ interface ClaudeProcess {
   /** The uuids of the messages sent to Claude Code that no result answered yet. While there are any, a result
       doesn't end the turn: Claude Code goes on with the next message */
   unanswered: Set<string>;
+  /** The paths of the files sent along with messages to this Claude Code: it may read them without asking. The
+      folder they are in is only one of its additional directories if it existed when this Claude Code started */
+  sentFiles: Set<string>;
   /** Closes the input if Claude Code didn't continue after the last background task ended */
   closeTimer: ReturnType<typeof setTimeout> | null;
   /** Resolves when Claude Code has exited */
@@ -214,6 +224,8 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   finalText: string;
   /** The images sent along with the queued messages, by their id, to give them back when one is cancelled */
   queuedImages: Map<string, PromptImage[]>;
+  /** The files sent along with the queued messages, by their id, likewise */
+  queuedFiles: Map<string, SentFile[]>;
   /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
   titleTimer?: ReturnType<typeof setTimeout>;
   /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
@@ -397,7 +409,7 @@ export class ConversationRunner extends EventEmitter {
   startTurn(options: StartTurnOptions) {
     const existing = this.conversations.get(options.convId);
     if (existing?.running) {
-      this.queueMessage(existing, options.prompt, options.images ?? []);
+      this.queueMessage(existing, options.prompt, options.images ?? [], options.files ?? []);
       if (options.blockerCommand)
         existing.blockerApproved = true;
       return;
@@ -420,6 +432,7 @@ export class ConversationRunner extends EventEmitter {
       stopped: false,
       finalText: "",
       queuedImages: new Map,
+      queuedFiles: new Map,
       blockerApproved: Boolean(options.blockerCommand)
     };
 
@@ -436,7 +449,9 @@ export class ConversationRunner extends EventEmitter {
     this.conversations.set(options.convId, live);
     const uuid = randomUUID();
     proc.unanswered.add(uuid);
-    proc.input.push(options.prompt, options.images ?? [], uuid);
+    for (const file of options.files ?? [])
+      proc.sentFiles.add(file.path);
+    proc.input.push(withSentFiles(options.prompt, options.files ?? []), options.images ?? [], uuid);
     this.emit("live", live.convId);
     this.emit("status");
     this.storeTurnState(live.convId, true);
@@ -444,21 +459,25 @@ export class ConversationRunner extends EventEmitter {
     this.pollTitle(live);
   }
 
-  private queueMessage(live: LiveConversation, text: string, images: PromptImage[]) {
+  private queueMessage(live: LiveConversation, text: string, images: PromptImage[], files: SentFile[]) {
     const proc = this.processes.get(live.convId);
     if (live.stopped || !proc || proc.input.closed || proc.abort !== live.abort)
       throw new Error("Claude is stopping, try again when it has stopped");
     const id = randomUUID();
     proc.unanswered.add(id);
-    proc.input.push(text, images, id);
+    for (const file of files)
+      proc.sentFiles.add(file.path);
+    proc.input.push(withSentFiles(text, files), images, id);
     if (images.length)
       live.queuedImages.set(id, images);
-    this.changed(live, { queued: [...live.queued, { id, text, images: images.length }] });
+    if (files.length)
+      live.queuedFiles.set(id, files);
+    this.changed(live, { queued: [...live.queued, { id, text, images: images.length, files: files.length }] });
   }
 
-  /** Cancel a message sent while the turn runs, that Claude Code hasn't taken in yet. Returns its text and images, to
-      put them back in the message box. Throws if it's too late */
-  async cancelQueued(convId: string, messageId: string): Promise<{ text: string; images: PromptImage[] }> {
+  /** Cancel a message sent while the turn runs, that Claude Code hasn't taken in yet. Returns its text, images and
+      stored files, to put them back in the message box. Throws if it's too late */
+  async cancelQueued(convId: string, messageId: string): Promise<{ text: string; images: PromptImage[]; files: SentFile[] }> {
     const live = this.conversations.get(convId);
     const message = live?.running ? live.queued.find(queued => queued.id === messageId) : undefined;
     const proc = this.processes.get(convId);
@@ -467,10 +486,11 @@ export class ConversationRunner extends EventEmitter {
     if (!proc.controls?.cancelAsyncMessage)
       throw new Error("This version of Claude Code can't cancel a message");
     const images = live.queuedImages.get(messageId) ?? [];
+    const files = live.queuedFiles.get(messageId) ?? [];
     if (!await proc.controls.cancelAsyncMessage(messageId))
       throw new Error("Claude has already read this message");
     this.dropQueued(proc, messageId);
-    return { text: message.text, images };
+    return { text: message.text, images, files };
   }
 
   /** A queued message was cancelled: Claude Code won't run it */
@@ -479,6 +499,7 @@ export class ConversationRunner extends EventEmitter {
     if (!proc.unanswered.delete(messageId) || !live.running)
       return;
     live.queuedImages.delete(messageId);
+    live.queuedFiles.delete(messageId);
     this.changed(live, { queued: live.queued.filter(queued => queued.id !== messageId) });
     //The last result only waited for the messages that are now cancelled: no other result comes
     if (!proc.unanswered.size && proc.resultLeftUnanswered) {
@@ -561,6 +582,8 @@ export class ConversationRunner extends EventEmitter {
     return (toolName, input, options) => new Promise<PermissionResult>(resolve => {
       if (allowedTools.has(toolName)) //never ask: see allowedTools
         return resolve({ behavior: "allow", updatedInput: input });
+      if (toolName === "Read" && proc.sentFiles.has(String(input.file_path))) //a file the user sent along
+        return resolve({ behavior: "allow", updatedInput: input });
       const request = describeRequest(toolName, input, options);
       //The request belongs to the current turn. Claude Code may ask before we saw it continue by itself
       const live = this.current(proc).running ? this.current(proc) : this.continueTurn(proc);
@@ -612,6 +635,7 @@ export class ConversationRunner extends EventEmitter {
       resultReceived: false,
       resultLeftUnanswered: false,
       unanswered: new Set,
+      sentFiles: new Set,
       closeTimer: null,
       exited: new Promise<void>(resolve => exited = resolve),
       settings: { permissionMode: options.permissionMode, model: options.model },
@@ -752,6 +776,7 @@ export class ConversationRunner extends EventEmitter {
     if (!message || !live.running)
       return;
     live.queuedImages.delete(uuid);
+    live.queuedFiles.delete(uuid);
     //An error or suggestion of the turn before it no longer applies
     this.changed(live, { queued: live.queued.filter(queued => queued !== message), prompt: message.text, error: "", suggestion: "" }, true);
   }
@@ -778,7 +803,8 @@ export class ConversationRunner extends EventEmitter {
       waiting: new Map,
       stopped: false,
       finalText: "",
-      queuedImages: new Map
+      queuedImages: new Map,
+      queuedFiles: new Map
     };
     this.conversations.set(proc.convId, live);
     this.emit("live", live.convId);
@@ -801,6 +827,7 @@ export class ConversationRunner extends EventEmitter {
     const aborted = proc.abort.signal.aborted;
     //Messages sent while the turn ran that Claude Code didn't take in (it was stopped or failed) are dropped
     live.queuedImages.clear();
+    live.queuedFiles.clear();
     this.changed(live, { running: false, partial: "", activity: "", queued: [], requests: [], abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);
