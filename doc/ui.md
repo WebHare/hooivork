@@ -155,18 +155,21 @@ chat log):
 - When the message gets narrower or wider the line wraps elsewhere, so the viewer is placed again (it keeps its
   scroll position). When the message's HTML is replaced (eg. a fetched transcript changed it), the viewer is put back
   at the same reference (the n-th file link of the same chat item).
-- Not in the text that is still streaming in (it changes ten times a second): a click there opens the editor.
-- Cmd/Ctrl+click opens the file in the editor instead.
+- Not in the text that is still streaming in (it changes ten times a second): a click there opens the editor (without
+  an editor it does nothing).
+- Cmd/Ctrl+click opens the file in the editor instead (without an editor it opens the viewer, like a plain click).
 
 **The context menu** of a file link: **View here** (or **Close the viewer**), **Open in editor**, **Copy path**
 (with `:line`), and **Copy GitHub link** / **Copy GitLab link** when the file's repository has a remote (`origin`,
 else the first one): a permalink to the file at the current commit, with the line(s). Hosts other than github.com
 are assumed to be GitLab.
 
-**Open in editor** in the browser opens the URL of the editor chosen in the settings (VS Code's `vscode://file/…` by
-default, or Nova's, see `editor` in [settings.md](settings.md)), which the operating system hands to that
-editor. In
-the VS Code extension the extension opens the file itself (see [vscode-extension.md](vscode-extension.md)).
+**Open in editor** in the browser opens the URL of an editor that a plugin adds (eg. VS Code's `vscode://file/…` or
+Nova's, see "Editors" in [plugins.md](plugins.md)), which the operating system hands to that editor: the one chosen
+with `editor` in [settings.md](settings.md), or the only one. Without an enabled plugin that adds an editor there is
+no Open in editor: the context menu and the viewer's bar leave it out, and they follow right away when a plugin is
+enabled or disabled (a viewer that is open keeps what it had). In the VS Code extension the extension opens the file
+itself (see [vscode-extension.md](vscode-extension.md)), so Open in editor is always there, whatever the plugins.
 
 **Reading files** goes through the API calls `getFileView`, `getFileDiff` and `getFileWebLink` (`api.ts`), which
 only read inside the conversation's work folders: anyone with the access token could otherwise read any file on the

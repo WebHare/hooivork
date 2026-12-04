@@ -27,6 +27,7 @@ checkbox to enable it and a line on what it adds.
 - Add **workspace actions**: items in the context menu of every workspace, eg. "Open in VS Code", see below.
 - Describe its **settings**, from which its page in the Settings dialog is built.
 - Add **settings actions**: buttons on its page in the Settings dialog, eg. "Reinstall the extension in VS Code".
+- Add **editors** that files are opened in from the chat (Open in editor), eg. VS Code, see below.
 - **Follow changes to workspaces**, see below.
 
 A plugin needs no code in the browser: the UI is built from these descriptions.
@@ -96,6 +97,24 @@ A settings action (`SettingsAction`) is a button below the fields of the plugin'
 - When it's done, the message it returned is shown below the button; when it fails, its error (in red). The result
   stays until the button is clicked again or the page is left.
 
+### Editors
+
+An editor (`FileEditor`) is one that Open in editor in the chat can open a file in (see "File references" in
+[ui.md](ui.md)). The browser opens the editor's URL, which the operating system hands to the editor, so the plugin
+only describes it:
+
+| Member | Purpose |
+|---|---|
+| `id` | Unique within the plugin. The UI and the setting `editor` know it as `<plugin>:<id>`, eg. `vscode:vscode` |
+| `title` | The editor's name, eg. "VS Code", shown in the Settings dialog |
+| `url` | The URL that opens a file. `{path}` is the file's absolute path encoded as a URL's path (`encodeURI`), `{pathParam}` encoded as a query parameter (`encodeURIComponent`), eg. `vscode://file{path}` |
+| `lineUrl` | The URL that opens a file at a line, with `{line}` as well, eg. `vscode://file{path}:{line}`. Used when the reference has a line |
+
+- The editors of all enabled plugins are available, in the order of the plugins. Enabling or disabling a plugin adds
+  or removes its editor right away, in every open browser.
+- The setting `editor` (see [settings.md](settings.md)) chooses which one is used. With one editor that one is used,
+  without a choice; with none there is no Open in editor.
+
 ### Following changes to workspaces
 
 A plugin can have `workspaceChanged(context)`. The core calls it after a workspace's properties (its title or
@@ -137,7 +156,10 @@ doesn't need to be running. Answers are cached for a minute. It serves one WebHa
 
 ## The VS Code plugin
 
-`src/plugins/vscode/` adds **Open in VS Code** to the context menu of every workspace, and as a toolbar button while a
+`src/plugins/vscode/` adds VS Code as an editor for Open in editor in the chat (`vscode:vscode`, with the URL
+`vscode://file/<path>:<line>`). This doesn't use the command from its settings.
+
+It also adds **Open in VS Code** to the context menu of every workspace, and as a toolbar button while a
 workspace is selected. It opens the workspace's folders as one VS Code workspace:
 
 - It writes `<slug>.code-workspace` in `~/.hooivork/workspaces/<task id>/vscode/`, where the slug is the workspace's
@@ -191,3 +213,8 @@ developing (the version only changes with a new Hooivork, so Open in VS Code doe
   **Developer: Reload Window** in the VS Code windows that show Hooivork, as a running extension isn't replaced.
 - Without a `.vsix` (a checkout that wasn't built), it fails with an error saying to run `npm run build:vsix`
   first; if the tool fails, its error is shown.
+
+## The Nova plugin
+
+`src/plugins/nova/` only adds Nova as an editor for Open in editor in the chat (`nova:nova`, with the URL
+`nova://open?path=<path>&line=<line>`). It has no settings, so no page in the Settings dialog.

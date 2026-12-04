@@ -1,5 +1,5 @@
 /* The plugins (see server/plugins.ts) for the whole UI: which exist, which are enabled, their settings and the items
-   they add to a workspace's context menu. Fetched when the WebSocket connects, and again when the backend says they
+   they add to a workspace's context menu, and the editors they add. Fetched when the WebSocket connects, and again when the backend says they
    changed (also when that happens in another browser) */
 
 import { useSyncExternalStore } from "react";
@@ -37,6 +37,11 @@ function subscribe(listener: () => void) {
 
 export function usePlugins(): PluginInfo[] {
   return useSyncExternalStore(subscribe, () => current);
+}
+
+/** The plugins as they are now, outside React */
+export function getPlugins(): PluginInfo[] {
+  return current;
 }
 
 /** Enable or disable a plugin, or replace its settings. Resolves when it applies */

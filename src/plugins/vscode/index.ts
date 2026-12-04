@@ -141,7 +141,7 @@ export async function ensureExtension(cli: string[], vsix: string, version: stri
 }
 
 export const title = "VS Code";
-export const description = "Open in VS Code in the context menu of a workspace: opens its folders as a VS Code workspace";
+export const description = "Open in VS Code in the context menu of a workspace: opens its folders as a VS Code workspace. And VS Code as the editor for Open in editor in the chat";
 export const settingFields: PluginSettingField[] = [
   {
     key: "workspaceSettings",
@@ -182,6 +182,15 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
 
   return {
     name: "vscode",
+    //Open in editor in the chat opens files in VS Code (the extension in VS Code opens them in its own window anyway)
+    editors: [
+      {
+        id: "vscode",
+        title: "VS Code",
+        url: "vscode://file{path}",
+        lineUrl: "vscode://file{path}:{line}"
+      }
+    ],
     settingsActions: [
       {
         id: "reinstall",

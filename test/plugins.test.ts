@@ -29,7 +29,7 @@ test("commands are edited as one line, with quotes around arguments with spaces"
 test("without plugins.yml, the plugins of config.yml are enabled", async () => {
   await plugins.loadPlugins({ port: 0, host: "", plugins: { vscode: { command: ["code"] } } });
   const list = await plugins.listPlugins();
-  assert.deepEqual(list.map(p => p.name).sort(), ["vscode", "webhare"]);
+  assert.deepEqual(list.map(p => p.name).sort(), ["nova", "vscode", "webhare"]);
   const vscode = list.find(p => p.name === "vscode")!;
   assert.equal(vscode.enabled, true);
   assert.deepEqual(vscode.settings, { command: ["code"] });
@@ -58,6 +58,23 @@ test("plugins are enabled and get their settings in plugins.yml, and apply right
   //plugins.yml wins over config.yml from now on
   await plugins.loadPlugins({ port: 0, host: "", plugins: {} });
   assert.equal((await plugins.listPlugins()).find(p => p.name === "vscode")!.enabled, true);
+});
+
+test("plugins add editors while they are enabled, known as <plugin>:<id>", async () => {
+  await plugins.updatePlugin("nova", { enabled: false });
+  await plugins.updatePlugin("vscode", { enabled: true });
+  let list = await plugins.listPlugins();
+  assert.deepEqual(list.find(p => p.name === "vscode")!.editors, [{ id: "vscode:vscode", title: "VS Code", url: "vscode://file{path}", lineUrl: "vscode://file{path}:{line}" }]);
+  assert.deepEqual(list.find(p => p.name === "nova")!.editors, [], "a disabled plugin adds no editor");
+  assert.deepEqual(list.find(p => p.name === "webhare")!.editors, []);
+
+  await plugins.updatePlugin("nova", { enabled: true });
+  list = await plugins.listPlugins();
+  const nova = list.find(p => p.name === "nova")!;
+  assert.deepEqual(nova.editors, [{ id: "nova:nova", title: "Nova", url: "nova://open?path={pathParam}", lineUrl: "nova://open?path={pathParam}&line={line}" }]);
+  assert.deepEqual(nova.settingFields, [], "Nova has no settings");
+  assert.deepEqual(nova.workspaceActions, []);
+  await plugins.updatePlugin("nova", { enabled: false });
 });
 
 test("the VS Code workspace file lists the folders in order, and keeps what else is in it", async () => {

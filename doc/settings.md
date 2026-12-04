@@ -54,17 +54,20 @@ Which key sends what you typed in the message box below a Claude conversation:
 ## Open in editor (`editor`)
 
 The editor that **Open in editor** (and Cmd/Ctrl+click on a file link in the chat) opens a file in, see "File
-references" in [ui.md](ui.md). The browser opens the editor's URL, which the operating system hands to the editor:
+references" in [ui.md](ui.md). Plugins add the editors (see "Editors" in [plugins.md](plugins.md)), eg. the VS Code
+plugin VS Code and the Nova plugin Nova. The setting stores the editor's id, `<plugin>:<id>` (eg. `vscode:vscode`).
 
-| Value | Editor | URL |
-|---|---|---|
-| `vscode` (default) | VS Code | `vscode://file/<path>:<line>` |
-| `nova` | Nova | `nova://open?path=<path>&line=<line>` |
-
-- Without a line the URL has none either.
+- With more than one editor (of the enabled plugins), the General page lets you choose one of them. With one it just
+  says which editor files open in, without a choice. With none it says there is no editor; Open in editor is then
+  not available in the chat.
+- The editor is the one of the setting if its plugin is enabled, otherwise the first editor (in the order of the
+  plugins). So disabling a plugin keeps the choice for when you enable it again. Empty (the default): the first
+  editor.
+- A value that isn't of the form `<plugin>:<id>` is refused. The values from before plugins added the editors,
+  `vscode` and `nova`, are read as `vscode:vscode` and `nova:nova`.
 - In the VS Code extension the file always opens in that VS Code window, whatever this setting says.
 - The href of a file link in the rendered chat stays VS Code's URL: it is only used where the UI doesn't handle the
-  click (eg. the chat log), and the rendered HTML isn't redone when the setting changes.
+  click (eg. the chat log), and the rendered HTML isn't redone when the setting or the plugins change.
 
 ## Blockers (`blockerMaxChecks`, `blockerMaxInterval`, `blockerModel`)
 

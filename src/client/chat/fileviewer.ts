@@ -21,7 +21,8 @@ export interface RefPosition {
 export interface ViewerSource {
   loadFile(file: string, line?: number): Promise<FileView>;
   loadDiff(file: string): Promise<FileDiff>;
-  openInEditor(file: string, line?: number): void;
+  /** Not there when there is no editor: the viewer then has no Open in editor */
+  openInEditor?(file: string, line?: number): void;
 }
 
 /** The last mode chosen, used for the next viewer */
@@ -138,13 +139,13 @@ export class FileViewer {
     }
     const open = el("button", "fileview__button", "Open in editor");
     open.type = "button";
-    open.addEventListener("click", () => this.source.openInEditor(this.file, this.line));
+    open.addEventListener("click", () => this.source.openInEditor?.(this.file, this.line));
     const close = el("button", "fileview__close", "✕");
     close.type = "button";
     close.title = "Close (Esc)";
     close.setAttribute("aria-label", "Close");
     close.addEventListener("click", () => this.close());
-    bar.append(pathEl, tabs, open, close);
+    bar.append(pathEl, tabs, ...this.source.openInEditor ? [open] : [], close);
     this.code = el("div", "fileview__code");
     this.code.tabIndex = 0;
     this.code.addEventListener("scroll", () => {
