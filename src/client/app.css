@@ -632,7 +632,32 @@ textarea {
 
 .grid .todo--done {
   color: var(--muted);
-  text-decoration: line-through;
+
+  /* The title only, not the mark after it (below) */
+  .grid__content:not(:has(> .todo__by-claude)),
+  .todo__title {
+    text-decoration: line-through;
+  }
+}
+
+/* Marks an item Claude completed, after its title, which ellipsizes before it */
+.grid__content:has(> .todo__by-claude) {
+  display: flex;
+  align-items: baseline;
+}
+
+.todo__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.todo__by-claude {
+  flex: none;
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* It grows with its text (autogrow.ts) */

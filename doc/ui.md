@@ -517,10 +517,19 @@ conversations; the two share that column half and half, and the border between t
 - **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list. A long title
   wraps: the field grows with it, up to 30% of the todo list's height, and then scrolls. An item is one line, so a line
   break (eg. in pasted text) becomes a space.
-- **Completing.** Tick the item's checkbox, or press Space on it. A completed item disappears from the list, and
-  the selection moves to the item that takes its place. Unticking it makes it to do again.
+- **Completing.** Tick the item's checkbox, or press Space on it. Unticking it makes it to do again.
 - **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The
   label shows how many there are. The choice is remembered in the browser, for all tasks.
+- **Just completed items stay.** Without Show completed, an item completed since you last looked at the list
+  stays in it, struck through, so you see that it was done (by Claude, or a click of yours) and can undo it. It
+  goes once you've looked and then leave: when you select another workspace (or close or reload the page), the
+  items completed so far count as seen, and are hidden the next time. Looking means the workspace was selected
+  while the window had the focus: an item Claude completes while you're elsewhere (another workspace, another
+  app) still shows when you come back. If the window didn't have the focus when you left, only what was completed
+  before it lost the focus counts as seen. This is remembered in the browser, per workspace
+  (`todos.lastSeen`); a workspace you haven't seen before in this browser counts as seen just then.
+- **✓ Claude** after an item's title marks an item Claude completed, wherever a completed item shows (just
+  completed, or with Show completed). Its tooltip says in which conversation and when.
 - **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
   isn't saved.
 - **Deleting** an item is in its context menu, after confirming.
