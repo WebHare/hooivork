@@ -1587,3 +1587,37 @@ textarea {
   overflow-wrap: normal;
   overflow-x: auto;
 }
+
+/* The welcome page, while there are no workspaces */
+
+.welcome {
+  overflow: auto;
+}
+
+.welcome__content {
+  max-width: 560px;
+  margin: auto;
+  padding: 24px;
+  font-size: 14px;
+
+  & h1 {
+    font-size: 22px;
+    margin: 0 0 16px;
+  }
+
+  & ul {
+    padding-left: 20px;
+  }
+
+  & li {
+    margin-bottom: 10px;
+  }
+
+  & a {
+    color: var(--accent);
+  }
+}
+
+.welcome__claude {
+  margin-bottom: 12px;
+}

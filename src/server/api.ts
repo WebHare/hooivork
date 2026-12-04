@@ -5,6 +5,7 @@
    is pushed over the WebSocket, see push.ts. */
 
 import { mkdir, rename, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
@@ -18,7 +19,7 @@ import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
 import { getTurnUsage, readSubagentTranscripts, type TurnUsage } from "./turnusage.ts";
 import { forkSession } from "@anthropic-ai/claude-agent-sdk";
-import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
+import { checkClaude, getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
@@ -419,6 +420,12 @@ export function createAPI(services: Services) {
         /** Whether the backend can restart itself, see restartBackend */
         canRestart: canRestart()
       };
+    },
+
+    /** For the welcome page shown while there are no workspaces (see doc/ui.md): the user's home folder, and
+        whether Claude conversations look like they can start. Starts Claude Code to ask whether it is logged in */
+    async getWelcome() {
+      return { homeFolder: os.homedir(), claude: await checkClaude() };
     },
 
     /** Restart the backend: ends every shell and cuts off running Claude turns, like stopping and starting it by hand.

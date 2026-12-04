@@ -13,8 +13,9 @@ import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
+import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
-import { TaskDialog } from "./components/TaskDialog.tsx";
+import { TaskDialog, type NewTaskPrefill } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
 import { requestChatAnchor } from "./links.ts";
@@ -73,6 +74,8 @@ export function App() {
   /** "all": with the workspaces column collapsed, list the conversations of all workspaces */
   const [conversationScope, setConversationScope] = useStoredState("conversationScope", "");
   const [tasks, setTasks] = useState<TaskRow[]>([]);
+  /** The list of workspaces was fetched: without any, the welcome page shows */
+  const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskId, setTaskId] = useStoredState("task", "", startLink?.taskId);
   const [convId, setConvId] = useState(() => startLink ? startLink.convId : taskId ? rememberedConversation(taskId) : "");
   /** The folder and changed file selected in the workspace (remembered per workspace, see selectedfolders.ts) */
@@ -88,6 +91,10 @@ export function App() {
   const { connected, refresh } = useBackendChanges();
   const { error, clearError, run } = useErrorBar();
   const [dialog, setDialog] = useState<"" | "task" | "newTask" | "conversationSettings" | "moveConversation" | "settings">("");
+  /** What the New workspace dialog is filled in with, and the page the Settings dialog opens on (the welcome page's
+      links) */
+  const [newTaskPrefill, setNewTaskPrefill] = useState<NewTaskPrefill>();
+  const [settingsPage, setSettingsPage] = useState<string>();
   /** The items the enabled plugins add to a workspace's context menu */
   const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
   /** The drafts for new conversations (of the workspaces whose drafts were fetched), see drafts.ts */
@@ -142,8 +149,10 @@ export function App() {
     let stopped = false;
     void run(async () => {
       const list = await api.listTasks();
-      if (!stopped)
+      if (!stopped) {
         setTasks(list.sort((a, b) => b.updated.localeCompare(a.updated)));
+        setTasksLoaded(true);
+      }
     });
     return () => {
       stopped = true;
@@ -369,7 +378,10 @@ export function App() {
       </div>
       <div className="list">
         <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} selected={taskId} onSelect={selectTask}
-          onOpen={() => setDialog("task")} emptyMenu={() => [{ label: "New workspace", action: () => setDialog("newTask") }]} empty="No workspaces yet. Add one with New workspace."
+          onOpen={() => setDialog("task")} emptyMenu={() => [{ label: "New workspace", action: () => {
+            setNewTaskPrefill(undefined);
+            setDialog("newTask");
+          } }]} empty="No workspaces yet. Add one with New workspace."
           drop={{
             type: conversationDragType,
             onDrop: (t, data) => {
@@ -438,7 +450,17 @@ export function App() {
     ]}</Layout>
   );
 
-  const chatPanel = (
+  const chatPanel = tasksLoaded && !tasks.length ? (
+    <WelcomePane
+      onOpenPlugins={() => {
+        setSettingsPage("plugins");
+        setDialog("settings");
+      }}
+      onNewWorkspace={prefill => {
+        setNewTaskPrefill(prefill);
+        setDialog("newTask");
+      }} />
+  ) : (
     <ConversationPane taskId={taskId} hasWorkspace={Boolean(task)} conversation={conversation} draftId={draftId} focusRequest={focusRequest} changesShown={!changesHidden}
       onNewConversation={() => newConversation(taskId)}
       onStarted={setConvId}
@@ -455,7 +477,10 @@ export function App() {
     <div className="app">
       <header className="toolbar">
         <strong className="toolbar__title">Hooivork</strong>
-        <button onClick={() => setDialog("newTask")}>New workspace</button>
+        <button onClick={() => {
+          setNewTaskPrefill(undefined);
+          setDialog("newTask");
+        }}>New workspace</button>
         <button disabled={!task} onClick={() => newConversation(taskId)}>New conversation</button>
         <button disabled={!task} onClick={() => void newTerminal()}>New terminal</button>
         <button disabled={!task} onClick={() => void run(() => api.openTaskInTerminal({ taskId }))}>Open in Terminal</button>
@@ -467,7 +492,10 @@ export function App() {
         <button aria-pressed={!changesHidden} onClick={() => setChangesHidden(changesHidden ? "" : "1")}
           title="Show the git commits, changed files and diff above a Claude conversation">Changes</button>
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
-        <button onClick={() => setDialog("settings")}>Settings</button>
+        <button onClick={() => {
+          setSettingsPage(undefined);
+          setDialog("settings");
+        }}>Settings</button>
       </header>
       {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
 
@@ -476,8 +504,8 @@ export function App() {
         : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[tasksPanel, conversationsAndTodos, chatPanel]}</Layout>}
 
       {dialog === "task" && taskId && <TaskDialog taskId={taskId} onClose={() => setDialog("")} />}
-      {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
-      {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
+      {dialog === "newTask" && <TaskDialog taskId="" prefill={newTaskPrefill} onClose={() => setDialog("")} onAdded={selectTask} />}
+      {dialog === "settings" && <SettingsDialog initialPage={settingsPage} onClose={() => setDialog("")} />}
       <RestartRequestDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}

@@ -1,7 +1,10 @@
 /* Helpers around Claude Code that don't need the Agent SDK */
 
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 import * as os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -67,4 +70,58 @@ export async function openFolderInTerminal(folder: string) {
   if (process.platform !== "darwin")
     throw new Error("Opening a terminal is only supported on macOS");
   await execFileAsync("open", ["-a", "Terminal", folder], { timeout: 15_000 });
+}
+
+/** The Claude Code executable the Agent SDK starts: the native binary in its package for this platform. Looked up
+    like the SDK does it (on Linux both the glibc and the musl build), null if none is installed */
+export function findClaudeExecutable(): string | null {
+  const require = createRequire(import.meta.url);
+  const pkg = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}`;
+  const candidates = process.platform === "linux" ? [pkg, `${pkg}-musl`] : [pkg];
+  const exe = process.platform === "win32" ? "claude.exe" : "claude";
+  for (const candidate of candidates)
+    try {
+      const found = require.resolve(`${candidate}/${exe}`);
+      if (existsSync(found))
+        return found;
+    } catch {
+      //not installed, try the next one
+    }
+  return null;
+}
+
+export interface ClaudeCheck {
+  /** Why Claude conversations probably won't start, "" if they look fine */
+  problem: string;
+  /** Whether a `claude` command is on the PATH Claude and the terminals get: without it you can't continue a
+      conversation in a terminal, or run `claude` to log in */
+  cliOnPath: boolean;
+}
+
+/** Check whether Claude conversations can start: the Agent SDK's Claude Code is there, runs, and is logged in */
+export async function checkClaude(): Promise<ClaudeCheck> {
+  const env = getClaudeEnv();
+  const cliOnPath = env.PATH.split(":").some(dir => existsSync(path.join(dir, "claude")));
+  const exe = findClaudeExecutable();
+  if (!exe)
+    return { cliOnPath, problem: `Claude Code isn't installed for this system (${process.platform}-${process.arch}): the Agent SDK has no package with its executable. Install Hooivork's dependencies again (npm install).` };
+
+  let output: string;
+  try {
+    output = (await execFileAsync(exe, ["auth", "status", "--json"], { env, timeout: 30_000 })).stdout;
+  } catch (e) {
+    //Not logged in also exits with an error, but still prints the status
+    output = (e as { stdout?: string }).stdout ?? "";
+    if (!output.trim())
+      return { cliOnPath, problem: `Claude Code (${exe}) can't be started: ${(e as Error).message}` };
+  }
+  let status: { loggedIn?: boolean };
+  try {
+    status = JSON.parse(output) as { loggedIn?: boolean };
+  } catch {
+    return { cliOnPath, problem: `Claude Code (${exe}) didn't report whether it is logged in` };
+  }
+  if (!status.loggedIn)
+    return { cliOnPath, problem: "Claude Code isn't logged in. Run 'claude' in a terminal and log in with /login, or set ANTHROPIC_API_KEY in the environment that starts Hooivork." };
+  return { cliOnPath, problem: "" };
 }
