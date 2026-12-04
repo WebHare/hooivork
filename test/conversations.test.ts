@@ -1223,3 +1223,88 @@ test("The context window Claude Code reports is stored for the context meter", a
   const { readState, findConversation } = await import("../src/server/state.ts");
   await eventually(async () => assert.equal(findConversation(await readState(), convId)?.contextWindow, 1_000_000));
 });
+
+test("Claude can ask the user to restart the backend, who sees what a restart would interrupt", async () => {
+  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+    yield init("fake-session-restart", home);
+    await turn.ask("AskUserQuestion", colourQuestions, "toolu_restart_q");
+    yield resultMessage();
+  }, new FakeViewers, undefined, undefined, "Restart me");
+  const { restartTool } = await import("../src/server/tools.ts");
+  const restart = await import("../src/server/restart.ts");
+  const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
+
+  //A running turn (also one that waits for an answer) would be interrupted
+  const live = await until(runner, convId, l => l.requests.length > 0, "the question");
+  assert.deepEqual(await api.getRestartImpact(), { conversations: [{ taskId, convId, name: "Restart me", workspace: "Test" }], terminals: 0 });
+
+  //Not started by the launcher: the tool refuses, and there is no request
+  const refused = await restartTool(taskId, convId).handler({ reason: "New tool" }, undefined);
+  assert.equal(refused.isError, true);
+  assert.match(text(refused), /can't restart itself/);
+  assert.equal(await api.getRestartRequest(), null);
+  assert.equal((await api.getAbout()).canRestart, false);
+  await assert.rejects(api.restartBackend(), /wasn't started by its launcher/);
+
+  //Under the launcher (its IPC channel faked): the request reaches the browsers, and Cancel answers it
+  const sent: unknown[] = [];
+  let stopped = 0;
+  const saved = { send: process.send, connected: Object.getOwnPropertyDescriptor(process, "connected") };
+  process.send = ((msg: unknown, _handle: unknown, _options: unknown, callback: (e: Error | null) => void) => {
+    sent.push(msg);
+    callback(null);
+    return true;
+  }) as typeof process.send;
+  Object.defineProperty(process, "connected", { value: true, configurable: true });
+  restart.setStopBackend(() => stopped++);
+  try {
+    const pushed: unknown[] = [];
+    restart.restartEvents.on("request", request => pushed.push(request));
+    //The tool call waits for the answer
+    let answered = false;
+    const cancelled = restartTool(taskId, convId).handler({ reason: "  The new tool needs a restart  " }, undefined).finally(() => answered = true);
+    await eventually(async () => assert.ok(await api.getRestartRequest()));
+    const request = (await api.getRestartRequest())!;
+    assert.deepEqual({ ...request, id: "", requested: "" }, { id: "", requested: "", reason: "The new tool needs a restart", taskId, convId, conversation: "Restart me", workspace: "Test" });
+    await api.dismissRestartRequest({ id: "some other request" });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.ok(await api.getRestartRequest(), "only the request itself can be cancelled");
+    assert.equal(answered, false);
+    //Cancel: Claude is told
+    await api.dismissRestartRequest({ id: request.id });
+    assert.equal(await api.getRestartRequest(), null);
+    assert.equal((await cancelled).isError, undefined);
+    assert.match(text(await cancelled), /The user cancelled the restart/);
+    assert.deepEqual(pushed, [request, null]);
+
+    //A newer request replaces an older one, which is told so
+    const older = restartTool(taskId, convId).handler({ reason: "First" }, undefined);
+    await eventually(async () => assert.equal((await api.getRestartRequest())?.reason, "First"));
+    const aborted = new AbortController();
+    const newer = restartTool(taskId, convId).handler({ reason: "Second" }, { signal: aborted.signal });
+    assert.match(text(await older), /Another conversation asked for a restart/);
+    await eventually(async () => assert.equal((await api.getRestartRequest())?.reason, "Second"));
+    //A tool call that is stopped stops waiting, but the dialog stays for the user to answer
+    aborted.abort();
+    assert.match(text(await newer), /withdrawn/);
+    assert.equal((await api.getRestartRequest())?.reason, "Second");
+
+    //Restart now: the launcher is asked, then the backend stops
+    assert.equal((await api.getAbout()).canRestart, true);
+    await api.restartBackend();
+    assert.deepEqual(sent, [{ type: "restart" }]);
+    await eventually(async () => assert.equal(stopped, 1));
+  } finally {
+    process.send = saved.send;
+    if (saved.connected)
+      Object.defineProperty(process, "connected", saved.connected);
+    else
+      delete (process as { connected?: boolean }).connected;
+    restart.setStopBackend(null);
+  }
+
+  //Once the turn ended, nothing would be interrupted
+  await api.stopConversation({ taskId, convId });
+  await until(runner, convId, ended);
+  assert.deepEqual(await api.getRestartImpact(), { conversations: [], terminals: 0 });
+});

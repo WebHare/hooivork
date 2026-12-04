@@ -9,6 +9,8 @@
      (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
      active right away after the user's /blocked, otherwise a proposal the user accepts first
+   - restart_hooivork asks the user to restart Hooivork's backend, with a reason, when Claude works on Hooivork itself
+     (restart.ts): every browser shows a dialog for it, and the user decides
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
    always loaded, not deferred behind ToolSearch, so Claude knows it has them. */
 
@@ -23,14 +25,16 @@ import { addTodo, listTodos, setTodoDone } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
+import { requestRestart, type RestartAnswer } from "./restart.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
-    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location"].map(name => `mcp__${toolServerName}__${name}`));
+    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
+    the user to restart the backend (a dialog: the user decides) */
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -288,6 +292,35 @@ export function blockerTool(taskId: string, convId: string, approve: () => boole
     { alwaysLoad: true });
 }
 
+/** The restart_hooivork tool: asks the user to restart Hooivork's backend (see restart.ts) */
+export function restartTool(taskId: string, convId: string) {
+  return tool("restart_hooivork",
+    "Ask the user to restart Hooivork's backend: Hooivork shows them a dialog with your reason, and they choose to restart now or cancel. ONLY for when you work on Hooivork's own source code and a change you made needs a restart to take effect: a change to its backend (src/server, src/shared, src/plugins). UI changes (src/client) are hot-reloaded and need no restart. It waits for the user's answer. A restart ends every shell and cuts off every running Claude turn, this one too (the conversation can be continued after it), so call it as the very last step, after you finished and verified your work (the restarted backend must start) and told the user what you did: you may not get to say anything after it. When the user cancels, it tells you so. It refuses (and tells why) when Hooivork can't restart itself; then ask the user to restart it by hand.",
+    {
+      reason: z.string().describe("Why a restart is needed, shown to the user in the dialog, eg. 'The new restart_hooivork tool only exists after a restart of the backend'. One or two sentences, in the language of the conversation")
+    },
+    async ({ reason }, extra) => {
+      try {
+        if (!reason.trim())
+          throw new Error("Give the reason for the restart");
+        const state = await readState();
+        const task = state.tasks.find(t => t.id === taskId);
+        const conv = task?.conversations.find(c => c.id === convId);
+        const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
+        const { answer } = requestRestart({ reason: reason.trim(), taskId, convId, conversation: conv?.name ?? "", workspace: task?.title ?? "" }, signal);
+        const text: Record<RestartAnswer, string> = {
+          cancelled: "The user cancelled the restart. Hooivork's backend keeps running without your changes to it until it is restarted. Don't ask again unless the user asks you to.",
+          replaced: "Another conversation asked for a restart after you, and the user answers that request instead. Don't ask again unless the user asks you to.",
+          withdrawn: "The request was withdrawn: this tool call was stopped. The dialog stays open for the user to answer."
+        };
+        return { content: [{ type: "text", text: text[await answer] }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+      }
+    },
+    { alwaysLoad: true });
+}
+
 /** The server's instructions for a conversation: toolInstructions, and the conversation's own link */
 export function instructionsFor(taskId: string, convId: string) {
   return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
@@ -322,6 +355,6 @@ export function createToolServer({ cwd, taskId, convId, archive, approveBlocker 
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd))]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
   });
 }

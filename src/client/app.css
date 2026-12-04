@@ -846,6 +846,33 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* Claude's request to restart the backend */
+
+.restart-request {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 520px;
+}
+
+.restart-request__reason {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.restart-request__impact {
+  font-weight: 600;
+}
+
+.restart-request__impact ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font-weight: normal;
+}
+
 /* The folders in the workspace dialog */
 
 .workspace__folders {

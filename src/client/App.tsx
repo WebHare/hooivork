@@ -13,6 +13,7 @@ import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
+import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
@@ -474,6 +475,7 @@ export function App() {
       {dialog === "task" && taskId && <TaskDialog taskId={taskId} onClose={() => setDialog("")} />}
       {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
+      <RestartRequestDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}
         onMoved={targetTaskId => {

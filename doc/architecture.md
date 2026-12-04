@@ -44,11 +44,33 @@ Settings dialog (see [settings.md](settings.md)), the API call `restartBackend`.
 - A backend started without the launcher (`node src/server/main.ts`) has no channel: it can't restart itself. The
   About page says so and disables the button, and `restartBackend` fails.
 
+#### Claude asks for a restart
+
+When Claude works on Hooivork itself and changed its backend, it asks for a restart with its `restart_hooivork` tool
+and a reason (see [conversations.md](conversations.md)). The restart is always up to the user:
+
+- The request (the reason, and the conversation and workspace that asked) is kept in memory (`restart.ts`) and
+  pushed to every browser (`restart.request`); a browser that connects later fetches it (`getRestartRequest`).
+- The tool call waits for the answer, so the turn that asked keeps running meanwhile.
+- Every browser shows a modal dialog **Restart Hooivork?** with the reason, who asked, and what a restart would
+  interrupt besides the conversation that asked (`getRestartImpact`): how many other conversations are still
+  working (a running turn, also one that waits for an answer, or a Claude Code background task that outlived its
+  turn), with their names, and how many terminals are running a command. That is fetched again whenever the
+  statuses change (the `changed` push), so it stays up to date while the dialog is open.
+- **Restart now** restarts the backend as the About page's button does: that cuts off the turn that asked too, and
+  the new backend has no request.
+- **Cancel** (or Esc) answers the request in every browser (`dismissRestartRequest`), and the tool call returns
+  that the user cancelled, so Claude can go on.
+- A newer request replaces an older one: the older tool call returns that another conversation asked after it.
+- When the tool call that asked is stopped (eg. Stop on its turn), it stops waiting, but the dialog stays: the
+  backend change still needs the restart, and the user answers it.
+- The VS Code extension's webview doesn't show the dialog.
+
 | File | Purpose |
 |---|---|
 | `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend") |
 | `main.ts` | Startup, the HTTP server, routing, shutdown |
-| `restart.ts` | Asking the launcher for a restart, and whether the backend runs under it |
+| `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
 | `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
@@ -58,7 +80,7 @@ Settings dialog (see [settings.md](settings.md)), the API call `restartBackend`.
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
 | `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
@@ -111,7 +133,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
-| `restart.ts` | What a restart of the backend would interrupt, for the About page (see "Restarting the backend") |
+| `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, and what a restart would interrupt (see "Restarting the backend") |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |

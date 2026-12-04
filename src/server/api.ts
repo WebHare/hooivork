@@ -31,7 +31,7 @@ import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { canRestart, restartBackend } from "./restart.ts";
+import { canRestart, dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
 import type { RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
@@ -424,6 +424,16 @@ export function createAPI(services: Services) {
             impact.terminals++;
         }
       return impact;
+    },
+
+    /** Claude's pending request to restart the backend (the restart_hooivork tool), null if there is none */
+    async getRestartRequest() {
+      return getRestartRequest();
+    },
+
+    /** Cancel Claude's request to restart the backend, in every browser */
+    async dismissRestartRequest({ id }: { id: string }) {
+      dismissRestartRequest(id);
     },
 
     /** Every plugin that exists: whether it's enabled, its settings, and the items it adds to a workspace's context

@@ -42,12 +42,18 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     `folder` (absolute, or relative to the conversation's folder), so it shows in the conversation's folder list (see
     "Work locations" in [ui.md](ui.md)). The instructions tell Claude to call it right after creating a checkout.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
+  - `restart_hooivork` asks you to restart Hooivork's backend, with a `reason`: for when Claude works on Hooivork's
+    own source and a backend change only takes effect after a restart. Every browser shows a dialog for it, and you
+    decide (see "Restarting the backend" in [architecture.md](architecture.md)). The tool call waits for your
+    answer: a restart cuts the turn off (so it tells Claude to call it as the last step, after reporting what it
+    did), Cancel makes it return that you cancelled, so Claude can go on. It refuses when the backend can't restart
+    itself (not started by the launcher): Claude then asks you to restart by hand.
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
   change the task's todo list, which you see and can change right away, `list_workspaces` and
   `list_conversations` only read, `add_work_location` only lists a checkout, which you can forget again,
-  `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, and archiving can be
-  undone with Unarchive. They aren't in the SDK's `allowedTools`, as
+  `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, archiving can be
+  undone with Unarchive, and `restart_hooivork` only asks: you restart or cancel in its dialog. They aren't in the SDK's `allowedTools`, as
   the SDK warns that bare entries there bypass `canUseTool`. They are always loaded, not deferred behind
   ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
   is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put

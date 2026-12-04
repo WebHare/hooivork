@@ -24,7 +24,8 @@ The About page shows Hooivork's version, the version of Node.js, the data folder
 has the **Restart backend** button:
 
 - Below the button it says what a restart would interrupt now (the conversations still working and the terminals
-  running a command), kept up to date: it is fetched again whenever the statuses change.
+  running a command), kept up to date like the dialog for Claude's request (see "Restarting the backend" in
+  [architecture.md](architecture.md)).
 - It asks for confirmation first: a restart ends every shell (its terminal can be resumed) and cuts off running
   Claude turns (their conversations can be continued), in every browser. The confirmation repeats what it would
   interrupt.
