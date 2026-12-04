@@ -828,6 +828,24 @@ textarea {
   overflow: auto;
 }
 
+/* The About page of the settings dialog */
+
+.about {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.about dt {
+  color: var(--muted);
+}
+
+.about dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The folders in the workspace dialog */
 
 .workspace__folders {

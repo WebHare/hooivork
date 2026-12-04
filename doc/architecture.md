@@ -1,7 +1,9 @@
 # Architecture
 
 ```
-browser ──HTTP + WebSocket──▶ backend (node src/server/main.ts)
+launcher (node src/server/launcher.ts) ──IPC (fd 3)── starts, restarts
+                                                     ▼
+browser ──HTTP + WebSocket──▶ backend (src/server/main.ts)
 VS Code webview ─▶ extension ─┘
                                ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
@@ -22,9 +24,31 @@ turns**. Nothing is lost on disk: terminals can be resumed and conversations con
 On SIGINT, SIGTERM or SIGHUP it writes an end marker to the log of every running terminal, aborts the running
 turns, stops Vite and exits.
 
+### Restarting the backend
+
+The backend can restart itself, eg. to load a new version: the **Restart backend** button on the About page of the
+Settings dialog (see [settings.md](settings.md)), the API call `restartBackend`.
+
+- `npm run dev`, `npm start` and the `hooivork` command don't run `main.ts` themselves but the **launcher**
+  (`launcher.ts`). It starts the backend as its child process, with the same arguments, and with Node's IPC channel
+  on file descriptor 3 (`stdio: inherit, inherit, inherit, ipc`). The backend's output is the launcher's output.
+- To restart, the backend sends `{ type: "restart" }` over that channel, and once the launcher has it, stops as on
+  SIGTERM (`restart.ts`). When the backend exits after that, the launcher starts it again. A backend that exits
+  without that message (it stopped, or crashed) ends the launcher too, with its exit code: the launcher never
+  restarts a crashed backend by itself.
+- SIGINT, SIGTERM and SIGHUP to the launcher are passed on to the backend; the launcher exits once the backend has
+  stopped. When the launcher disappears (eg. killed with SIGKILL) the IPC channel closes and the backend stops too,
+  so it never keeps the port without a launcher.
+- The launcher imports nothing of the backend: it is the one process that lives on through a restart, so changes to
+  the backend all apply after one, but changes to `launcher.ts` itself only after stopping and starting by hand.
+- A backend started without the launcher (`node src/server/main.ts`) has no channel: it can't restart itself. The
+  About page says so and disables the button, and `restartBackend` fails.
+
 | File | Purpose |
 |---|---|
+| `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend") |
 | `main.ts` | Startup, the HTTP server, routing, shutdown |
+| `restart.ts` | Asking the launcher for a restart, and whether the backend runs under it |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
 | `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
@@ -87,6 +111,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
+| `restart.ts` | What a restart of the backend would interrupt, for the About page (see "Restarting the backend") |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |

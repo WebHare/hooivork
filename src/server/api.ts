@@ -16,7 +16,7 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
-import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
+import { homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -30,7 +30,9 @@ import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { canRestart, restartBackend } from "./restart.ts";
+import type { RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
@@ -325,6 +327,10 @@ function withHandedOverFiles(taskId: string, convId: string, folders: string[]) 
   return existsSync(files) ? [...folders, files] : folders;
 }
 
+/** Hooivork's version, from its package.json (one level above src/ or dist/) */
+const hooivorkVersion = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const backendStarted = new Date().toISOString();
+
 export function createAPI(services: Services) {
   const { conversations, terminals } = services;
   return {
@@ -383,6 +389,41 @@ export function createAPI(services: Services) {
         }
         return { type: type.type, title: type.title, input: type.input, valueTitle: type.valueTitle ?? "", options, error };
       }));
+    },
+
+    /** About Hooivork, for the About page of the Settings dialog */
+    async getAbout() {
+      return {
+        version: hooivorkVersion,
+        nodeVersion: process.version,
+        dataDir: homeDir,
+        /** When this backend process started (ISO): it changes when the backend restarts */
+        startedAt: backendStarted,
+        /** Whether the backend can restart itself, see restartBackend */
+        canRestart: canRestart()
+      };
+    },
+
+    /** Restart the backend: ends every shell and cuts off running Claude turns, like stopping and starting it by hand.
+        Only when it runs under its launcher (see restart.ts). Answers before it stops */
+    async restartBackend() {
+      await restartBackend();
+    },
+
+    /** What a restart would cut off now: the conversations with a running turn or background task, and the terminals
+        running a command */
+    async getRestartImpact(): Promise<RestartImpact> {
+      const impact: RestartImpact = { conversations: [], terminals: 0 };
+      for (const task of (await readState()).tasks)
+        for (const conv of task.conversations) {
+          if (!isTerminal(conv)) {
+            //A running turn (also one that waits for an answer), or a background task that outlived its turn
+            if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations).status === "background")
+              impact.conversations.push({ taskId: task.id, convId: conv.id, name: conv.name, workspace: task.title });
+          } else if (!conv.archived && (await getConversationStatus(task.id, conv, services)).status === "working")
+            impact.terminals++;
+        }
+      return impact;
     },
 
     /** Every plugin that exists: whether it's enabled, its settings, and the items it adds to a workspace's context
