@@ -97,12 +97,14 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
+| `summaryresume.ts`, `summarizer.ts` | `/resume-after-summary`: the command, the message a new session starts with and what is kept of each time it was used; and asking Haiku for the summary of a transcript (see "Resuming after a summary" in conversations.md) |
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
 | `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
 | `imagetool.ts` | `show_image`: loading the image |
+| `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
 | `contextstats.ts` | How full a conversation's context is and when its prompt cache expires, from its transcript |
@@ -196,7 +198,7 @@ webview can't reach the backend itself, so the extension relays its API calls an
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
-both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`), the usage report
+both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and for other files in a message (`files.ts`), the usage report
 (`usage.ts`), the update status (`updates.ts`) and the format of links to conversations (`links.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:

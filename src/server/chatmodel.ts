@@ -6,11 +6,15 @@ import type { ToolCallInfo } from "../shared/toolgroups.ts";
 import { addFileLinkRules, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
+import { loadModels } from "./models.ts";
+import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
+import { getContextStats } from "./contextstats.ts";
 
 export interface ChatItem {
   key: string;
-  /** "image": images Claude showed (show_image), "userimage": images the user sent along with a message */
-  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice";
+  /** "image": images Claude showed (show_image), "userimage": images the user sent along with a message, "summary":
+      the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep) */
+  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice" | "summary";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
   /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
@@ -158,10 +162,104 @@ export function renderNotice(text: string) {
   return renderUserText(short);
 }
 
+/** "$0.0123" under a dollar, "$1.23" from a dollar on, with a "+" when the prices of some models aren't known */
+function formatCost(usage: StoredUsage) {
+  return `$${usage.costUsd.toFixed(usage.costUsd < 1 ? 4 : 2)}${usage.unpricedModels?.length ? "+" : ""}`;
+}
+
+/** "950", "9.4k", "412k", "1.20M": as the context meter shows tokens */
+function formatTokens(tokens: number) {
+  if (tokens < 1000)
+    return String(tokens);
+  if (tokens < 1_000_000)
+    return `${(tokens / 1000).toFixed(tokens < 10_000 ? 1 : 0)}k`;
+  return `${(tokens / 1_000_000).toFixed(2)}M`;
+}
+
+/** What is known of a step of /resume-after-summary, besides the summary */
+export interface SummaryStep {
+  /** What was recorded of it. Without it (eg. in a fork of the conversation) the step has no usage */
+  resume?: SummaryResume;
+  /** The tokens in Claude's context just before the summary: at the end of the session that was summarized */
+  contextBefore?: number;
+  /** And just after it: at the end of the first turn of the new session (the summary and Claude's recap). Not known
+      while that turn runs */
+  contextAfter?: number;
+}
+
+/** The tokens in the context at the end of a session's transcript, undefined before its first response */
+export function getContextTokens(messages: readonly TranscriptMessage[]) {
+  return getContextStats(messages)?.contextTokens;
+}
+
+/** The tokens in the context at the end of the first turn of a session: before the second message that isn't a tool
+    result */
+function getFirstTurnContextTokens(messages: readonly TranscriptMessage[]) {
+  let turns = 0;
+  const end = messages.findIndex(msg => {
+    if (msg.type !== "user" || msg.parent_tool_use_id)
+      return false;
+    const content = (msg.message as { content?: string | ContentBlock[] } | undefined)?.content;
+    const starts = typeof content === "string" ? Boolean(content.trim()) : (content ?? []).some(block => block.type === "text" || block.type === "image");
+    return starts && ++turns > 1;
+  });
+  return getContextTokens(end < 0 ? messages : messages.slice(0, end));
+}
+
+/** The message a session starts with after /resume-after-summary (see summaryresume.ts), as one step: a line with
+    how much the context shrank, and when you open it what the conversation had used before, what the summary used,
+    and the summary itself */
+export function renderSummaryStep(summary: string, { resume, contextBefore, contextAfter }: SummaryStep = {}, folders: readonly string[] = []) {
+  const context = contextBefore === undefined ? ""
+    : ` <span class="chat-summary__context">context ${formatTokens(contextBefore)} → ${contextAfter === undefined ? "…" : formatTokens(contextAfter)} tokens</span>`;
+  const row = (label: string, usage: StoredUsage) => `<tr><th>${escapeHTML(label)}</th>`
+    + [usage.responses, usage.input, usage.cacheRead, usage.cacheWrite, usage.output].map(count => `<td>${count.toLocaleString("en-US")}</td>`).join("")
+    + `<td>${formatCost(usage)}</td></tr>`;
+  const unpriced = resume?.before.unpricedModels ?? [];
+  return `<details class="chat-summary"><summary><span class="tool__name">Resumed after a summary</span>`
+    + context
+    + `</summary>`
+    + (resume
+      ? `<table class="chat-summary__usage"><thead><tr><th></th><th>Responses</th><th>Input</th><th>Cache read</th><th>Cache write</th><th>Output</th><th>Cost</th></tr></thead><tbody>`
+        + row("Conversation before the summary", resume.before)
+        + row(`Summary (${resume.model})`, resume.summary)
+        + `</tbody></table>`
+        + `<p class="chat-summary__note">Tokens and cost of the conversation up to the summary (estimated at API prices${unpriced.length ? `, without ${escapeHTML(unpriced.join(", "))}: prices unknown` : ""}), and of writing the summary. `
++ `From here on Claude only knows the summary below, not the messages above it, and the $ of the turns starts again. `
+        + `Summarized on ${escapeHTML(new Date(resume.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }))}; `
+        + `the conversation above is Claude session <code>${escapeHTML(resume.sessionId)}</code>.</p>`
+      : "")
+    + `<div class="chat-summary__text">${renderMarkdown(summary, folders)}</div></details>`;
+}
+
 /** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form.
-    `folders`: the conversation's work folders, for links to files in them (see renderMarkdown) */
-export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd]): Promise<ChatItem[]> {
-  return messagesToChatItems(await readTranscript(sessionId, cwd), pending, folders);
+    `folders`: the conversation's work folders, for links to files in them (see renderMarkdown).
+    `step`: what is known of the summary the session started from, if any (see sessionsToChatItems) */
+export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd], step?: SummaryStep): Promise<ChatItem[]> {
+  return messagesToChatItems(await readTranscript(sessionId, cwd), pending, folders, step);
+}
+
+/** The chat items of a whole conversation, from the transcripts of its sessions (oldest first, see
+    getConversationSessions): of the sessions that were summarized (/resume-after-summary), then of its current one,
+    each starting with the step of the summary it started from. The messages of the earlier sessions are only shown:
+    they can't be forked from. Call loadModels() first, for the context in the steps */
+export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession & { messages: readonly TranscriptMessage[] }>, pending: ReadonlySet<string> = new Set, folders: readonly string[] = []): ChatItem[] {
+  return sessions.flatMap((session, idx) => {
+    const step: SummaryStep | undefined = session.resume && {
+      resume: session.resume,
+      contextBefore: getContextTokens(sessions[idx - 1].messages),
+      contextAfter: getFirstTurnContextTokens(session.messages)
+    };
+    const items = messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step);
+    return session.current ? items : items.map(({ messageId, ...item }) => item);
+  });
+}
+
+/** The chat items of a whole conversation, read from its transcripts. See sessionsToChatItems */
+export async function getConversationChatItems(conv: { sessionId: string; cwd: string; summaryResumes?: SummaryResume[] }, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [conv.cwd]): Promise<ChatItem[]> {
+  await loadModels();
+  const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({ ...session, messages: await readTranscript(session.sessionId, conv.cwd) })));
+  return sessionsToChatItems(sessions, pending, folders);
 }
 
 /** The messages of a session's transcript, none if there is no session (or transcript) yet */
@@ -184,7 +282,7 @@ export interface TranscriptMessage {
 }
 
 /** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
-export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = []): ChatItem[] {
+export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], step?: SummaryStep): ChatItem[] {
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
@@ -206,6 +304,8 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
       if (block.type === "text" && block.text?.trim()) {
         if (msg.type === "user" && isNotFromUser(msg))
           items.push({ key, role: "notice", html: renderNotice(block.text) });
+        else if (msg.type === "user" && parseResumePrompt(block.text) !== null)
+          items.push({ key, role: "summary", html: renderSummaryStep(parseResumePrompt(block.text)!, step, folders) });
         else if (msg.type === "user")
           items.push({ key, role: "user", html: renderUserText(block.text), messageId: uuid });
         else if (msg.type === "assistant")

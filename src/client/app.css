@@ -446,6 +446,11 @@ textarea {
   overflow: auto;
 }
 
+/* A long line is hard to read: as wide as the chat at most (.chat__content) */
+.cache-expired__text {
+  max-width: 900px;
+}
+
 .cache-expired__buttons {
   display: flex;
   gap: 8px;

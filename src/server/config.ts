@@ -96,7 +96,8 @@ export function getConversationLogPath(taskId: string, convId: string) {
   return path.join(getTaskDir(taskId), "conversations", `${convId}.html`);
 }
 
-/** The files handed over with a conversation: those that came with the draft it was started from (see drafts.ts) */
+/** The files handed over with a conversation: those sent along with its messages (see promptfiles.ts), and those
+    that came with the draft it was started from (see drafts.ts) */
 export function getConversationFilesDir(taskId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);

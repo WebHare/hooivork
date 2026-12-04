@@ -1,6 +1,7 @@
 /* The overlay that covers the message box of a Claude conversation whose prompt cache expired, so you don't send it a
    message by accident: that would write the whole context to the cache again (see "Context and prompt cache" in
-   doc/conversations.md). You dismiss it to type after all, or archive the conversation. It covers only the message
+   doc/conversations.md). You dismiss it to type after all, go on from a summary (/resume-after-summary), or archive
+   the conversation. It covers only the message
    box, not the footer below it */
 
 import { useEffect, useState, type RefObject } from "react";
@@ -38,12 +39,14 @@ export function useCacheExpiredOverlay(convId: string, context: { stats: Context
   };
 }
 
-export function CacheExpiredOverlay({ expiredMs, contextTokens, buttonRef, onDismiss, onArchive }: {
+export function CacheExpiredOverlay({ expiredMs, contextTokens, buttonRef, onDismiss, onResumeAfterSummary, onArchive }: {
   expiredMs: number;
   contextTokens: number;
   /** The button that dismisses it, to put the focus on instead of the covered message box */
   buttonRef: RefObject<HTMLButtonElement | null>;
   onDismiss: () => void;
+  /** Go on in a new Claude session that starts from a summary of this one (/resume-after-summary) */
+  onResumeAfterSummary: () => void;
   /** Archive the conversation, null if it can't be archived */
   onArchive: (() => void) | null;
 }) {
@@ -52,10 +55,11 @@ export function CacheExpiredOverlay({ expiredMs, contextTokens, buttonRef, onDis
       <div className="cache-expired__text">
         <strong>The prompt cache expired {formatDuration(expiredMs)} ago.</strong>
         {" "}Your next message writes all {formatTokens(contextTokens)} tokens of this conversation to the cache again:
-        slower, and it costs more. Maybe start a new conversation instead?
+        slower, and it costs more. Maybe resume after a summary, or start a new conversation instead?
       </div>
       <div className="cache-expired__buttons">
         <button type="button" ref={buttonRef} onClick={onDismiss}>Write a message anyway</button>
+        <button type="button" title="Go on in a new Claude session that starts from a summary of this one (/resume-after-summary)" onClick={onResumeAfterSummary}>Resume after a summary</button>
         {onArchive && <button type="button" onClick={onArchive}>Archive</button>}
       </div>
     </div>

@@ -16,6 +16,7 @@ import * as path from "node:path";
 import { getConversationFilesDir, getDraftFilesDir, getDraftsPath, isValidConversationId, isValidNewDraftId } from "./config.ts";
 import { getConversation, getTask, readState } from "./state.ts";
 import { sniffImageType } from "./imagetool.ts";
+import { describeSentFiles } from "./promptfiles.ts";
 import { maxImageBytes, maxPromptImages, type PromptImage } from "../shared/images.ts";
 import type { DraftFile } from "../shared/protocol.ts";
 
@@ -418,9 +419,6 @@ export async function describeHandedOverFiles(files: Array<DraftFile & { path: s
     if (mimeType)
       images.push({ mimeType, data: bytes.toString("base64") });
   }
-  const text = [
-    `Files handed over with this message (copies that Hooivork keeps with this conversation${images.length ? "; the images among them are attached too" : ""}):`,
-    ...files.map(file => `- ${file.path}`)
-  ].join("\n");
+  const text = describeSentFiles(files.map(file => file.path), images.length > 0);
   return { text, images };
 }

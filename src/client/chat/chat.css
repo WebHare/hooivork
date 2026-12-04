@@ -145,6 +145,67 @@
   }
 }
 
+/* The summary a session started from (/resume-after-summary): one line, with the details when you open it */
+.chat__item--summary {
+  align-self: stretch;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: light-dark(#666, #a0a0a6);
+  border-left: 3px solid light-dark(#d0d0d0, #48484e);
+  border-radius: 0;
+}
+
+.chat-summary {
+  > summary {
+    cursor: pointer;
+  }
+
+  /* Never wrapped: in a narrow chat it scrolls sideways */
+  .chat-summary__usage {
+    display: block;
+    max-width: 100%;
+    margin: 6px 0;
+    overflow-x: auto;
+    white-space: nowrap;
+
+    th {
+      text-align: left;
+    }
+
+    td {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .chat-summary__note {
+    margin: 0 0 6px;
+  }
+
+  .chat-summary__text {
+    padding: 10px 16px;
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text, inherit);
+    font-size: 14px;
+
+    h1,
+    h2,
+    h3 {
+      margin: 12px 0 4px;
+      font-size: 1.1em;
+    }
+
+    > :first-child {
+      margin-top: 0;
+    }
+
+    > :last-child {
+      margin-bottom: 0;
+    }
+  }
+}
+
 .chat__item--notice {
   align-self: center;
   max-width: 100%;

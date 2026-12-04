@@ -70,6 +70,24 @@ async function commits(dir: string, range: string[]): Promise<{ list: UpdateComm
   return { list, count: Number(count.trim()) || 0 };
 }
 
+/** Whether the commits the checkout is behind on bring nothing new: they're all merge commits, and the main branch has
+    the same files as the commit the checkout has in common with it. That's what merging a pull request for the
+    checkout's own commits leaves (eg. after an automerge on GitHub, which can't fast-forward) */
+async function onlyEmptyMerges(dir: string, main: string): Promise<boolean> {
+  try {
+    const [plain, base] = await Promise.all([
+      git(dir, ["rev-list", "--count", "--no-merges", main, "--not", "HEAD"]),
+      git(dir, ["merge-base", "HEAD", main])
+    ]);
+    if (Number(plain.trim()) !== 0 || !base.trim())
+      return false;
+    const trees = (await git(dir, ["rev-parse", `${main}^{tree}`, `${base.trim()}^{tree}`])).trim().split(/\s+/);
+    return trees.length === 2 && trees[0] === trees[1];
+  } catch {
+    return false;
+  }
+}
+
 /** The state of a checkout compared with its main branch. Doesn't fetch */
 export async function checkStatus(dir: string): Promise<Omit<UpdateStatus, "fetchUrl" | "fetched" | "fetchError">> {
   const [branch, head, origin, refs, status] = await Promise.all([
@@ -83,9 +101,11 @@ export async function checkStatus(dir: string): Promise<Omit<UpdateStatus, "fetc
   const mains = refs.split("\n").map(ref => ref.trim()).filter(ref => /^refs\/remotes\/[^/]+\/(main|master)$/.test(ref)).map(ref => ref.slice("refs/remotes/".length));
   const main = ["origin/main", "origin/master"].find(ref => mains.includes(ref)) ?? mains[0] ?? "";
   const noCommits = { list: [], count: 0 };
-  const [behind, unmerged] = head && main
+  let [behind, unmerged] = head && main
     ? await Promise.all([commits(dir, [main, "--not", "HEAD"]), commits(dir, ["HEAD", "--not", ...mains])])
     : [noCommits, noCommits];
+  if (behind.count && await onlyEmptyMerges(dir, main))
+    behind = noCommits; //only the merge commits of what the checkout already has: not an update
   const changed = status.split("\n").filter(line => line.trim());
 
   const state: UpdateState = behind.count ? "updates" : changed.length ? "dirty" : unmerged.count ? "unmerged" : "uptodate";

@@ -100,8 +100,8 @@ commands running and ending, the bell, unread, and the task status. The shells l
 `npm run test:live` runs `test/live/*.live.ts` with the real Claude, on your Claude login, with Haiku (set
 `HOOIVORK_LIVE_MODEL` for another model). They check what the fake can't: that Claude Code really sends
 `AskUserQuestion` and permission requests through `canUseTool`, accepts our answers, and ends a turn cleanly when
-it is stopped while waiting, and that Haiku tells a question in Claude's final message from a finished turn
-(`turnoutcome.live.ts`). They take about 20 seconds, cost a little, and depend on what the model does, so
+it is stopped while waiting, that Claude reads the files sent along with a message without asking, and that Haiku
+tells a question in Claude's final message from a finished turn (`turnoutcome.live.ts`). They take about a minute, cost a little, and depend on what the model does, so
 they aren't part of `npm test`. They use a temporary `HOOIVORK_HOME` and working folder and `persistSession: false`,
 so they leave no transcripts in `~/.claude`. Only the test that a conversation gets Claude's title keeps its session,
 and removes its transcript afterwards.
