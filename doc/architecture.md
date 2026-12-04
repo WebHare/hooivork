@@ -95,6 +95,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
+| `listeners.ts` | The extra addresses to listen on (the `listeners` setting, see settings.md): starting and stopping them |
 | `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `api.ts` | The API for the UI |
@@ -241,12 +242,15 @@ whoever watches something sends that again when it does. The UI never polls.
 
 Whoever can reach Hooivork gets a shell as the user who runs it. So:
 
-- It listens on `127.0.0.1` (`host` in `config.yml`).
+- It listens on `127.0.0.1` (`host` in `config.yml`), and on the extra addresses you add on the Listeners page of
+  the settings (see "Listeners" in [settings.md](settings.md)). Those are plain http too: only for trusted
+  networks.
 - Every request, API call and WebSocket needs the access token. It is created on first start and kept in
   `~/.hooivork/token` (mode 600). The URL printed at startup carries it (`/?token=...`); opening that stores it in
   an `HttpOnly`, `SameSite=Strict` cookie (`hooivork_token_<port>`: browsers don't separate cookies by port, so
   every instance needs its own name) and redirects to `/`.
-- The `Host` header must be the address Hooivork listens on, and an `Origin` header, if present, must be too. That
+- The `Host` header must be an address Hooivork listens on (the main one or an extra listener's, compared without
+  regard to case), and an `Origin` header, if present, must be too. That
   keeps pages of other sites from reaching it through your browser (DNS rebinding, cross-site requests).
 
 There are no users or roles: it is a tool for one person on their own machine.

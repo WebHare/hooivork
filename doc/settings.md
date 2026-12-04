@@ -11,6 +11,7 @@ The dialog works like macOS Settings:
   - **General**: the settings below, and whether this browser shows notifications.
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
+  - **Listeners**: the extra addresses the backend listens on, see below.
   - Below that a page for each enabled plugin that has settings (eg. **WebHare**), built from what the plugin
     describes. When the plugin is disabled (here or in another browser) while its page is shown, the dialog goes
     back to General.
@@ -120,3 +121,34 @@ eg. "Read 3 files, ran 2 commands" (see "Showing it" in [conversations.md](conve
   of its next turn).
 - With either value, each tool call's own result can be expanded.
 
+
+## Listeners (`listeners`)
+
+Extra addresses the backend listens on, next to the one of `config.yml` (`host` and `port`, or `--port`), on the
+**Listeners** page of the dialog. Eg. the machine's name on a VPN, so you can reach Hooivork from another device.
+
+```yaml
+listeners:
+  - { host: arnold-mac.example.ts.net, port: 7775 }
+  - { host: 127.0.0.2, port: 7800 }
+```
+
+- Each one is a host name or IP address and a port. A host name must resolve to an address of this machine.
+  The host is stored in lower case, an IPv6 address without brackets.
+- Every listener serves the same as the main address, behind the same access control (see "Access control" in
+  [architecture.md](architecture.md)): requests need the access token, and the `Host` header (and an `Origin`) must
+  be one of the addresses Hooivork listens on. You log in on a new address by opening the URL printed at startup
+  with that address instead.
+- The wildcard addresses (`0.0.0.0`, `::`) are refused: a browser never sends them as the `Host`, so every request
+  would be refused anyway. Invalid entries and doubles are refused when saving, and left out when read from the file.
+- A change applies right away, without a restart: a new listener starts listening; a removed one stops, and its
+  connections (also the WebSockets of browsers connected through it) are cut off, and its `Host` header is no longer
+  accepted.
+- The page lists the main address (not editable here) and each listener with its state: listening, or failed with
+  the reason (eg. the address is in use, or isn't one of this machine's). **Try again** retries the failed ones, eg.
+  once the VPN is up; a failed one is also retried whenever the listeners change. It's also tried at every start of
+  the backend.
+- Adding an address that Hooivork already listens on (also the main one) is refused with an error.
+- The page warns that whoever can reach an address gets a shell with the token, over plain http: only add addresses
+  on networks you trust. A listener that isn't a loopback address says it's reachable from the network.
+- The listeners are applied in `src/server/listeners.ts`, the validation is in `src/shared/settings.ts`.

@@ -120,6 +120,8 @@ The global settings, changed with the Settings button in the UI. The backend wri
 
 ```yaml
 sendKey: mod-enter    # or enter
+listeners:            # extra addresses to listen on, see "Listeners" in settings.md
+  - { host: 127.0.0.2, port: 7800 }
 ```
 
 ## plugins.yml

@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, sendKeys, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, getListenerHostHeader, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 
 export { defaultSettings, type Settings };
@@ -30,8 +30,28 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
     blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
     blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,
-    editor: validEditor(input.editor) ?? defaultSettings.editor
+    editor: validEditor(input.editor) ?? defaultSettings.editor,
+    listeners: validListeners(input.listeners)
   };
+}
+
+/** The valid listeners, each once, with their host normalized. Anything else is left out */
+function validListeners(value: unknown): Listener[] {
+  if (!Array.isArray(value))
+    return [];
+  const result: Listener[] = [];
+  const seen = new Set<string>();
+  for (const item of value as Array<Partial<Listener> | null>) {
+    if (typeof item?.host !== "string")
+      continue;
+    const listener = { host: normalizeListenerHost(item.host), port: item.port as number };
+    const key = getListenerHostHeader(listener);
+    if (getListenerError(listener) || seen.has(key))
+      continue;
+    seen.add(key);
+    result.push(listener);
+  }
+  return result;
 }
 
 /** An editor's id. Any plugin's: its plugin may be disabled now, the choice is kept for when it's enabled again */
@@ -64,7 +84,8 @@ export async function updateSettings(changes: Partial<Settings>): Promise<Settin
   for (const [key, value] of Object.entries(changes ?? {})) {
     if (!(key in defaultSettings))
       continue;
-    if (validate({ [key]: value })[key as keyof Settings] !== value)
+    //Compared as JSON: a list (listeners) is a new array after validating
+    if (JSON.stringify(validate({ [key]: value })[key as keyof Settings]) !== JSON.stringify(value))
       throw new Error(`Invalid value for setting '${key}': ${JSON.stringify(value)}`);
   }
   const run = queue.then(async () => {
