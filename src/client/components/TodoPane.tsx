@@ -6,6 +6,7 @@ import { api, type TodoRow } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import { useStoredState } from "../storedstate.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
+import { TodoDialog } from "./TodoDialog.tsx";
 
 export function TodoPane({ taskId, refresh, run }: {
   taskId: string;
@@ -20,6 +21,8 @@ export function TodoPane({ taskId, refresh, run }: {
   const newTitleRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(newTitleRef, newTitle);
   const [showCompleted, setShowCompleted] = useStoredState("todos.showCompleted", "");
+  /** The item whose properties dialog is open */
+  const [properties, setProperties] = useState<TodoRow | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -52,7 +55,9 @@ export function TodoPane({ taskId, refresh, run }: {
     setTodos(list => list.map(t => t.id !== todo.id ? t : {
       ...t,
       ...change.title !== undefined && { title: change.title.trim() },
-      ...change.done !== undefined && { done: change.done ? t.done || new Date().toISOString() : "" }
+      ...change.done !== undefined && (change.done
+        ? { done: t.done || new Date().toISOString(), doneBy: t.done ? t.doneBy : { by: "you" as const } }
+        : { done: "", doneBy: null })
     }));
     //An item that disappears passes the selection on to the one taking its place
     if (change.done && !showCompleted && todo.id === selected) {
@@ -67,7 +72,7 @@ export function TodoPane({ taskId, refresh, run }: {
       return;
     const todoId = await api.addTodo({ taskId, title: newTitle });
     setNewTitle("");
-    setTodos(list => [...list, { id: todoId, title: newTitle.trim(), created: new Date().toISOString(), done: "" }]);
+    setTodos(list => [...list, { id: todoId, title: newTitle.trim(), created: new Date().toISOString(), done: "", createdBy: { by: "you" }, doneBy: null }]);
   });
 
   const deleteTodo = (todo: TodoRow) => run(async () => {
@@ -104,7 +109,9 @@ export function TodoPane({ taskId, refresh, run }: {
             { label: "Edit", action: () => edit("title") },
             { label: t.done ? "Mark as not done" : "Mark as done", action: () => update(t, { done: !t.done }) },
             "separator",
-            { label: "Delete…", action: () => void deleteTodo(t) }
+            { label: "Delete…", action: () => void deleteTodo(t) },
+            "separator",
+            { label: "Properties…", action: () => setProperties(t) }
           ]} />
       </div>
       <form className="pane__bar pane__bar--bottom todo__add" onSubmit={e => {
@@ -124,6 +131,7 @@ export function TodoPane({ taskId, refresh, run }: {
           Show completed{todos.some(t => t.done) && ` (${todos.filter(t => t.done).length})`}
         </label>
       </form>
+      {properties && <TodoDialog taskId={taskId} todo={properties} onClose={() => setProperties(null)} />}
     </div>
   );
 }

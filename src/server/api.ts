@@ -597,7 +597,7 @@ export function createAPI(services: Services) {
 
     /** Add an item to the end of the task's todo list. Returns its id */
     async addTodo({ taskId, title }: { taskId: string; title: string }) {
-      return await addTodo(taskId, title);
+      return await addTodo(taskId, title, "you");
     },
 
     /** Change a todo item's title, or mark it done or not done. What's left out stays as it is */
@@ -608,10 +608,13 @@ export function createAPI(services: Services) {
         const todo = getTodo(getTask(state, taskId), todoId);
         if (title !== undefined)
           todo.title = title.trim();
-        if (done && !todo.done)
+        if (done && !todo.done) {
           todo.done = new Date().toISOString();
-        else if (done === false)
+          todo.doneBy = "you";
+        } else if (done === false) {
           delete todo.done;
+          delete todo.doneBy;
+        }
       });
     },
 

@@ -381,7 +381,7 @@ The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismis
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
 Settings…, Move to workspace…, Remove from workspace…
 
-The todo item's menu: Edit, Mark as done/not done, Delete…
+The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
 
 ## Workspaces
 
@@ -517,6 +517,15 @@ conversations; the two share that column half and half, and the border between t
 - **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
   isn't saved.
 - **Deleting** an item is in its context menu, after confirming.
+- **Properties…** (the last item of its context menu) opens the item's properties dialog:
+  - **Todo**: the title in a text area of a few lines, so a long one is easy to read. It can be edited there too.
+    Enter is OK (Shift+Enter for a new line, which becomes a space when saved, as an item is one line).
+  - **Done**: a checkbox, to complete the item or make it to do again.
+  - **Created** and **Completed**: the date and time, read-only ("Not yet" while it's to do). Below each: who
+    did it, "by you" or "by Claude in *conversation*". The conversation's name links to it: clicking it closes the
+    dialog and opens the conversation, in the workspace it is in now. A conversation that no longer exists is
+    named as such, without a link. Items from before this was recorded show only the time.
+  - Nothing is stored until OK.
 - **In the workspace list**, the Todos column shows how many items are still to do (`3`), in both views. It is
   empty when there are none left (or no items at all). Its tooltip says how many are left of how many there are.
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its
@@ -525,6 +534,8 @@ conversations; the two share that column half and half, and the border between t
   `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.
   It also adds, on its own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder
   in a config file), and tells you when it does. When you say you did an item, or ask it to tick one off, it completes
-  it. It doesn't need permission for any of these. It can't change the title or delete items.
+  it. It doesn't need permission for any of these. It can't change the title or delete items. Each item records
+  who added and completed it (you, or Claude in which conversation and tool call), for the properties dialog.
+  Completing an item yourself, also one Claude added, records you; making it to do again forgets who completed it.
 - The items are stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.

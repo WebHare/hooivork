@@ -149,6 +149,10 @@ tasks:
         title: Write the tests
         created: 2026-11-27T11:02:13.000Z
         done: 2026-11-27T15:40:00.000Z  # only once it's completed
+        createdBy: you                  # who added it: you (in the UI), or Claude:
+        doneBy:                         # who completed it (only once it's completed)
+          convId: 28e9e2cd1569          # Claude in this conversation
+          toolUseId: toolu_01AbC...     # with this tool call (if Claude Code passed its id)
     conversations:
       - id: 28e9e2cd1569                # our own id, known before Claude assigns a session id
         sessionId: b44b4ce4-5336-...    # Claude session id (resume, claude --resume <sessionId>)

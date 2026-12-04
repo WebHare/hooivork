@@ -30,10 +30,11 @@ test("todo items can be added, renamed, completed and deleted", async () => {
   assert.equal((await api.listTodos({ taskId }))[0].done, done, "completing it again keeps the time");
 
   await api.updateTodo({ taskId, todoId: first, title: "Write more tests" });
-  assert.deepEqual((await api.listTodos({ taskId }))[0], { id: first, title: "Write more tests", created: (await api.listTodos({ taskId }))[0].created, done });
+  assert.deepEqual((await api.listTodos({ taskId }))[0], { id: first, title: "Write more tests", created: (await api.listTodos({ taskId }))[0].created, done, createdBy: { by: "you" }, doneBy: { by: "you" } });
 
   await api.updateTodo({ taskId, todoId: first, done: false });
   assert.equal((await api.listTodos({ taskId }))[0].done, "");
+  assert.equal((await api.listTodos({ taskId }))[0].doneBy, null, "to do again: nobody completed it");
 
   await api.deleteTodo({ taskId, todoId: first });
   assert.deepEqual((await api.listTodos({ taskId })).map(t => t.id), [second]);
@@ -61,7 +62,7 @@ test("todo items need a title and an existing task and item", async () => {
 test("Claude's add_todo and list_todos work on the task's todo list", async () => {
   const { todoTools, toolInstructions, allowedTools } = await import("../src/server/tools.ts");
   const taskId = await api.addTask({ title: "Claude's todos", folders: [{ type: "folder", value: home }] });
-  const { addTodo: addTool, listTodos: listTool, setTodoDone: setDoneTool } = todoTools(taskId);
+  const { addTodo: addTool, listTodos: listTool, setTodoDone: setDoneTool } = todoTools(taskId, "c0ffee000001");
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
   assert.equal(text(await listTool.handler({ include_completed: undefined }, undefined)), "Nothing left to do on the todo list.");
@@ -86,6 +87,20 @@ test("Claude's add_todo and list_todos work on the task's todo list", async () =
   assert.equal((await api.listTodos({ taskId }))[0].done, "");
   assert.equal((await setDoneTool.handler({ todo_id: "nope", done: true }, undefined)).isError, true);
   assert.equal(call.title, "Call Jan");
+
+  //Each item records which conversation and tool call added and completed it (the tool call id comes in _meta)
+  const meta = (toolUseId: string) => ({ _meta: { "claudecode/toolUseId": toolUseId } });
+  await addTool.handler({ title: "Rotate the token" }, meta("toolu_add"));
+  const rotate = (await api.listTodos({ taskId })).at(-1)!;
+  assert.deepEqual(rotate.createdBy, { by: "claude", taskId: "", convId: "c0ffee000001", name: "", toolUseId: "toolu_add" }, "a conversation that doesn't exist (anymore) has no name");
+  assert.equal(rotate.doneBy, null);
+  await setDoneTool.handler({ todo_id: rotate.id, done: true }, meta("toolu_done"));
+  assert.deepEqual((await api.listTodos({ taskId })).at(-1)!.doneBy, { by: "claude", taskId: "", convId: "c0ffee000001", name: "", toolUseId: "toolu_done" });
+  await api.updateTodo({ taskId, todoId: rotate.id, done: false });
+  await api.updateTodo({ taskId, todoId: rotate.id, done: true });
+  assert.deepEqual((await api.listTodos({ taskId })).at(-1)!.doneBy, { by: "you" }, "completed again by you");
+  await addTool.handler({ title: "No id" }, undefined);
+  assert.deepEqual((await api.listTodos({ taskId })).at(-1)!.createdBy, { by: "claude", taskId: "", convId: "c0ffee000001", name: "", toolUseId: "" }, "without a tool call id");
   assert.ok(allowedTools.has("mcp__hooivork__set_todo_done"), "allowed without asking");
 
   //Claude is told what the list is for

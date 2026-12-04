@@ -19,7 +19,7 @@ import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
 import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes, maxDraftFiles, maxDraftFilesBytes } from "./drafts.ts";
 import { getBaseUrl } from "./config.ts";
-import { describeWorkFolder, readState, type Conversation, type Task } from "./state.ts";
+import { describeWorkFolder, readState, type Conversation, type Task, type TodoActor } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
 import { addTodo, listTodos, setTodoDone } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
@@ -62,17 +62,24 @@ When the user explicitly asks you to archive this conversation, call archive_thi
 
 When the user marks this conversation as blocked (a message that starts with /blocked), call register_blocker: Hooivork then checks on a schedule whether the blocker is resolved, and tells the user, who continues the conversation. You may also propose a blocker yourself with register_blocker when you can't go on until something outside your control happens (a reply from someone, a pipeline or deploy to finish, a certain time): the user has to accept it first. Don't wait, sleep or poll for such things yourself.`;
 
-/** The todo tools, for the task the conversation belongs to */
-export function todoTools(taskId: string) {
+/** Who calls a tool: Claude in conversation `convId`, with the id of the tool call that Claude Code passes along in the
+    call's _meta (so the todo list can link to that spot in the chat) */
+function claudeActor(convId: string, extra: unknown): TodoActor {
+  const toolUseId = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta?.["claudecode/toolUseId"];
+  return typeof toolUseId === "string" && toolUseId ? { convId, toolUseId } : { convId };
+}
+
+/** The todo tools, for the task the conversation `convId` belongs to */
+export function todoTools(taskId: string, convId: string) {
   return {
     addTodo: tool("add_todo",
       "Add an item to the user's todo list of this workspace, which they see next to this conversation in Hooivork. Use it when the user asks you to remind them of something or to add something to their list. Also use it on your own, before ending your turn, for every step your reply leaves for the user to do: eg. store a secret in 1Password, fill in placeholder config values, rotate a leaked credential, run a command on a server, verify something after a deploy. Tell them you added it. Not for your own work steps. Items have no due date or time: if when matters, say it in the title.",
       {
         title: z.string().describe("Short and actionable, eg. \"Ask Jan to review the migration\" or \"Before the release: update the changelog\"")
       },
-      async ({ title }) => {
+      async ({ title }, extra) => {
         try {
-          await addTodo(taskId, title);
+          await addTodo(taskId, title, claudeActor(convId, extra));
           return { content: [{ type: "text", text: `Added to the todo list: ${title.trim()}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -102,9 +109,9 @@ export function todoTools(taskId: string) {
         todo_id: z.string().describe("The item's id, from list_todos"),
         done: z.boolean().describe("true: completed. false: to do again")
       },
-      async ({ todo_id, done }) => {
+      async ({ todo_id, done }, extra) => {
         try {
-          await setTodoDone(taskId, todo_id, done);
+          await setTodoDone(taskId, todo_id, done, claudeActor(convId, extra));
           const title = (await listTodos(taskId)).find(item => item.id === todo_id)?.title ?? todo_id;
           return { content: [{ type: "text", text: done ? `Completed on the todo list: ${title}` : `Back on the todo list: ${title}` }] };
         } catch (e) {
@@ -355,6 +362,6 @@ export function createToolServer({ cwd, taskId, convId, archive, approveBlocker 
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId, convId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
   });
 }

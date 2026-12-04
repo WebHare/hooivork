@@ -644,6 +644,35 @@ textarea {
   white-space: nowrap;
 }
 
+/* The properties of a todo item (components/TodoDialog.tsx) */
+
+.todo-props__title {
+  resize: vertical;
+}
+
+.todo-props__times {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.todo-props__by {
+  color: var(--muted);
+
+  a {
+    color: var(--accent);
+  }
+}
+
 /* The context menu (components/ContextMenu.tsx) */
 
 .contextmenu {
