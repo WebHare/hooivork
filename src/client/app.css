@@ -1,11 +1,23 @@
+/* Light or dark, as the OS (or browser) prefers: every colour is a light-dark() pair, which follows color-scheme.
+   Colours used in several places are the variables below. The terminal is always dark (terminal.css) */
 :root {
-  --border: #d5d5d8;
-  --bar: #f0f0f2;
-  --accent: #0e639c;
-  --muted: #6b6b70;
-  --error: #b00020;
+  color-scheme: light dark;
+  --text: light-dark(#1f1f1f, #dcdce0);
+  /* The background of lists, chat items and the like */
+  --surface: light-dark(#fff, #1e1e20);
+  /* Buttons, fields */
+  --control: light-dark(#fff, #313135);
+  --control-hover: light-dark(#f4f4f6, #3b3b40);
+  /* Popups floating above the rest */
+  --popover: light-dark(#fff, #2a2a2e);
+  --border: light-dark(#d5d5d8, #414146);
+  --bar: light-dark(#f0f0f2, #28282b);
+  --accent: light-dark(#0e639c, #2f8ae0);
+  --muted: light-dark(#6b6b70, #9a9aa0);
+  --error: light-dark(#b00020, #f2667a);
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color: #1f1f1f;
+  color: var(--text);
+  background: var(--surface);
 }
 
 * {
@@ -34,11 +46,11 @@ button {
   padding: 3px 10px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: #fff;
+  background: var(--control);
   cursor: pointer;
 
   &:hover:not(:disabled) {
-    background: #f4f4f6;
+    background: var(--control-hover);
   }
 
   &:disabled {
@@ -52,14 +64,14 @@ button {
     color: #fff;
 
     &:hover:not(:disabled) {
-      background: #1177bb;
+      background: light-dark(#1177bb, #4a9ee8);
     }
   }
 
   /* A toggle that is on (aria-pressed): tinted and outlined in the accent colour, also when hovered */
   &[aria-pressed="true"],
   &[aria-pressed="true"]:hover:not(:disabled) {
-    background: #e3f0fa;
+    background: light-dark(#e3f0fa, #1d3a52);
     border-color: var(--accent);
     color: var(--accent);
   }
@@ -72,7 +84,7 @@ textarea {
   padding: 4px 6px;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: #fff;
+  background: var(--control);
 }
 
 .app {
@@ -102,9 +114,102 @@ textarea {
   color: var(--error);
 }
 
+/* The update indicator left of the Changes button (components/UpdateIndicator.tsx) */
+.updates {
+  position: relative;
+}
+
+.updates__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+}
+
+.updates__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+
+  .updates__pill--updates > & {
+    background: #0e639c;
+  }
+
+  .updates__pill--dirty > & {
+    background: #f59e0b;
+  }
+
+  .updates__pill--unmerged > & {
+    background: #8b5cf6;
+  }
+}
+
+.updates__pill--updates {
+  font-weight: 600;
+}
+
+.updates__popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 420px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+}
+
+.updates__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 12px;
+
+  & dt {
+    color: var(--muted);
+  }
+
+  & dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.updates__sectionhead {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.updates__list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.updates__error {
+  color: var(--error);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.updates__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .error {
   color: var(--error);
-  background: #fdecee;
+  background: light-dark(#fdecee, #4a1d24);
   border-radius: 5px;
   padding: 5px 10px;
 }
@@ -243,7 +348,7 @@ textarea {
   max-width: 100%;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: #fff;
+  background: var(--control);
   font-size: 12px;
 
   button {
@@ -334,8 +439,8 @@ textarea {
   gap: 8px;
   padding: 8px 12px;
   border-radius: 6px;
-  background: color-mix(in srgb, #fef3c7 92%, transparent);
-  color: #78350f;
+  background: color-mix(in srgb, light-dark(#fef3c7, #3d3110) 92%, transparent);
+  color: light-dark(#78350f, #fcd98a);
   font-size: 13px;
   text-align: center;
   overflow: auto;
@@ -365,18 +470,18 @@ textarea {
 
 .grid {
   /* The selected row: blue while the list has the focus, grey when it doesn't */
-  --grid-selected: #dbe9ff;
-  --grid-border: #ececef;
+  --grid-selected: light-dark(#dbe9ff, #1f3d5c);
+  --grid-border: light-dark(#ececef, #2c2c30);
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
   font-size: 13px;
-  color: #1f1f1f;
-  background: #fff;
+  color: var(--text);
+  background: var(--surface);
 
   &:not(:focus-within) {
-    --grid-selected: #e6e6ea;
+    --grid-selected: light-dark(#e6e6ea, #34343a);
   }
 
   .unread {
@@ -417,7 +522,7 @@ textarea {
   outline: none;
 
   &[data-focus-visible] {
-    box-shadow: inset 0 0 0 1px #8ab4f0;
+    box-shadow: inset 0 0 0 1px light-dark(#8ab4f0, #4a7fc0);
   }
 }
 
@@ -454,7 +559,7 @@ textarea {
   outline: none;
 
   &[data-resizing], &[data-focus-visible] {
-    background: #8ab4f0;
+    background: light-dark(#8ab4f0, #4a7fc0);
   }
 }
 
@@ -464,7 +569,7 @@ textarea {
   cursor: default;
 
   &[data-hovered] {
-    background: #f6f6f8;
+    background: light-dark(#f6f6f8, #2a2a2e);
   }
 
   &[data-selected] {
@@ -472,7 +577,7 @@ textarea {
   }
 
   &[data-focus-visible] {
-    box-shadow: inset 0 0 0 1px #8ab4f0;
+    box-shadow: inset 0 0 0 1px light-dark(#8ab4f0, #4a7fc0);
   }
 
   /* Being dragged, and the row it would be dropped on */
@@ -496,7 +601,7 @@ textarea {
   outline: none;
 
   &[data-focus-visible] {
-    box-shadow: inset 0 0 0 1px #8ab4f0;
+    box-shadow: inset 0 0 0 1px light-dark(#8ab4f0, #4a7fc0);
   }
 
   &:has(.grid__editor) {
@@ -539,7 +644,32 @@ textarea {
 
 .grid .todo--done {
   color: var(--muted);
-  text-decoration: line-through;
+
+  /* The title only, not the mark after it (below) */
+  .grid__content:not(:has(> .todo__by-claude)),
+  .todo__title {
+    text-decoration: line-through;
+  }
+}
+
+/* Marks an item Claude completed, after its title, which ellipsizes before it */
+.grid__content:has(> .todo__by-claude) {
+  display: flex;
+  align-items: baseline;
+}
+
+.todo__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.todo__by-claude {
+  flex: none;
+  margin-left: 6px;
+  color: var(--accent);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* It grows with its text (autogrow.ts) */
@@ -551,6 +681,35 @@ textarea {
   white-space: nowrap;
 }
 
+/* The properties of a todo item (components/TodoDialog.tsx) */
+
+.todo-props__title {
+  resize: vertical;
+}
+
+.todo-props__times {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+.todo-props__by {
+  color: var(--muted);
+
+  a {
+    color: var(--accent);
+  }
+}
+
 /* The context menu (components/ContextMenu.tsx) */
 
 .contextmenu {
@@ -558,7 +717,7 @@ textarea {
   z-index: 100;
   min-width: 160px;
   padding: 4px;
-  background: #fff;
+  background: var(--popover);
   border: 1px solid var(--border);
   border-radius: 6px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
@@ -589,19 +748,19 @@ textarea {
 }
 
 .status--working {
-  color: #c96442;
+  color: light-dark(#c96442, #e0835f);
 }
 
 /* Claude Code still runs and continues by itself when a background task ends: like Working, but quieter */
 .status--background {
-  color: #c96442;
+  color: light-dark(#c96442, #e0835f);
   font-style: italic;
 }
 
 .status--resume,
 .status--input,
 .status--question {
-  color: #b26a00;
+  color: light-dark(#b26a00, #e0a040);
   font-weight: 600;
 }
 
@@ -611,13 +770,13 @@ textarea {
 
 /* A blocker was resolved (or stopped): it waits for you to continue */
 .status--unblocked {
-  color: #2e7d32;
+  color: light-dark(#2e7d32, #6cc070);
   font-weight: 600;
 }
 
 /* Waits for a blocker that Hooivork checks: nothing to do for you */
 .status--blocked {
-  color: #7a5c99;
+  color: light-dark(#7a5c99, #b49ad6);
   font-style: italic;
 }
 
@@ -733,6 +892,51 @@ textarea {
   gap: 14px;
   padding: 16px;
   overflow: auto;
+}
+
+/* The About page of the settings dialog */
+
+.about {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.about dt {
+  color: var(--muted);
+}
+
+.about dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Claude's request to restart the backend */
+
+.restart-request {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 520px;
+}
+
+.restart-request__reason {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.restart-request__impact {
+  font-weight: 600;
+}
+
+.restart-request__impact ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  font-weight: normal;
 }
 
 /* The folders in the workspace dialog */
@@ -879,7 +1083,7 @@ textarea {
   height: 3px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e4e4e7;
+  background: light-dark(#e4e4e7, #3a3a3f);
 }
 
 .usage__track--large {
@@ -954,11 +1158,11 @@ textarea {
 }
 
 .usage__percent--warning {
-  color: #b45309;
+  color: light-dark(#b45309, #f0a050);
 }
 
 .usage__percent--critical {
-  color: #e11d48;
+  color: light-dark(#e11d48, #fb7185);
 }
 
 .usage__popup {
@@ -973,7 +1177,7 @@ textarea {
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: #fff;
+  background: var(--popover);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
 }
 
@@ -1019,8 +1223,8 @@ textarea {
 .usage__warning {
   padding: 6px 8px;
   border-radius: 6px;
-  background: #fef3c7;
-  color: #78350f;
+  background: light-dark(#fef3c7, #3d3110);
+  color: light-dark(#78350f, #fcd98a);
   font-size: 12px;
 }
 
@@ -1114,11 +1318,11 @@ textarea {
 
 .blocker--active .blocker__title,
 .blocker--proposed .blocker__title {
-  color: #7a5c99;
+  color: light-dark(#7a5c99, #b49ad6);
 }
 
 .blocker--resolved .blocker__title {
-  color: #2e7d32;
+  color: light-dark(#2e7d32, #6cc070);
 }
 
 .blocker--stopped .blocker__title {
@@ -1140,6 +1344,29 @@ textarea {
   padding: 0;
   color: var(--accent);
   cursor: pointer;
+}
+
+/* The question of a conversation, below its blockers and above its message box (components/QuestionBar.tsx) */
+.question-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  max-height: 30%;
+  overflow: auto;
+}
+
+.question-bar__text {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.question-bar__title {
+  font-weight: 600;
+  color: light-dark(#b26a00, #e0a040);
 }
 
 /* The properties of a blocker (components/BlockerDialog.tsx) */
@@ -1199,7 +1426,7 @@ textarea {
 
   & tbody tr:hover,
   & tbody tr.selected {
-    background: var(--hover, #f0f4ff);
+    background: var(--hover, light-dark(#f0f4ff, #263445));
   }
 }
 
@@ -1217,7 +1444,7 @@ textarea {
 /* The diff of a changed file, above a Claude conversation (see FileDiff.tsx) */
 .diff {
   overflow: auto;
-  background: #fbfbfc;
+  background: light-dark(#fbfbfc, #1a1a1c);
   font: 12px/1.45 ui-monospace, Menlo, monospace;
 }
 
@@ -1232,15 +1459,15 @@ textarea {
 
 .diff__line--hunk {
   color: var(--accent);
-  background: #eef5fb;
+  background: light-dark(#eef5fb, #1c2a38);
 }
 
 .diff__line--add {
-  background: #e6f7ea;
+  background: light-dark(#e6f7ea, #1b3323);
 }
 
 .diff__line--del {
-  background: #fdeaea;
+  background: light-dark(#fdeaea, #3d1c1f);
 }
 
 /* PathText: shortened by leaving out folders (see shortpath.ts), the end ellipsis only for a last part that's too long */

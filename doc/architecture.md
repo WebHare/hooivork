@@ -1,7 +1,9 @@
 # Architecture
 
 ```
-browser ──HTTP + WebSocket──▶ backend (node src/server/main.ts)
+launcher (node src/server/launcher.ts) ──IPC (fd 3)── starts, restarts
+                                                     ▼
+browser ──HTTP + WebSocket──▶ backend (src/server/main.ts)
 VS Code webview ─▶ extension ─┘
                                ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
@@ -22,9 +24,53 @@ turns**. Nothing is lost on disk: terminals can be resumed and conversations con
 On SIGINT, SIGTERM or SIGHUP it writes an end marker to the log of every running terminal, aborts the running
 turns, stops Vite and exits.
 
+### Restarting the backend
+
+The backend can restart itself, eg. to load a new version: the **Restart backend** button on the About page of the
+Settings dialog (see [settings.md](settings.md)), the API call `restartBackend`.
+
+- `npm run dev`, `npm start` and the `hooivork` command don't run `main.ts` themselves but the **launcher**
+  (`launcher.ts`). It starts the backend as its child process, with the same arguments, and with Node's IPC channel
+  on file descriptor 3 (`stdio: inherit, inherit, inherit, ipc`). The backend's output is the launcher's output.
+- To restart, the backend sends `{ type: "restart" }` over that channel, and once the launcher has it, stops as on
+  SIGTERM (`restart.ts`). When the backend exits after that, the launcher starts it again. A backend that exits
+  without that message (it stopped, or crashed) ends the launcher too, with its exit code: the launcher never
+  restarts a crashed backend by itself.
+- SIGINT, SIGTERM and SIGHUP to the launcher are passed on to the backend; the launcher exits once the backend has
+  stopped. When the launcher disappears (eg. killed with SIGKILL) the IPC channel closes and the backend stops too,
+  so it never keeps the port without a launcher.
+- The launcher imports nothing of the backend: it is the one process that lives on through a restart, so changes to
+  the backend all apply after one, but changes to `launcher.ts` itself only after stopping and starting by hand.
+- A backend started without the launcher (`node src/server/main.ts`) has no channel: it can't restart itself. The
+  About page says so and disables the button, and `restartBackend` fails.
+
+#### Claude asks for a restart
+
+When Claude works on Hooivork itself and changed its backend, it asks for a restart with its `restart_hooivork` tool
+and a reason (see [conversations.md](conversations.md)). The restart is always up to the user:
+
+- The request (the reason, and the conversation and workspace that asked) is kept in memory (`restart.ts`) and
+  pushed to every browser (`restart.request`); a browser that connects later fetches it (`getRestartRequest`).
+- The tool call waits for the answer, so the turn that asked keeps running meanwhile.
+- Every browser shows a modal dialog **Restart Hooivork?** with the reason, who asked, and what a restart would
+  interrupt besides the conversation that asked (`getRestartImpact`): how many other conversations are still
+  working (a running turn, also one that waits for an answer, or a Claude Code background task that outlived its
+  turn), with their names, and how many terminals are running a command. That is fetched again whenever the
+  statuses change (the `changed` push), so it stays up to date while the dialog is open.
+- **Restart now** restarts the backend as the About page's button does: that cuts off the turn that asked too, and
+  the new backend has no request.
+- **Cancel** (or Esc) answers the request in every browser (`dismissRestartRequest`), and the tool call returns
+  that the user cancelled, so Claude can go on.
+- A newer request replaces an older one: the older tool call returns that another conversation asked after it.
+- When the tool call that asked is stopped (eg. Stop on its turn), it stops waiting, but the dialog stays: the
+  backend change still needs the restart, and the user answers it.
+- The VS Code extension's webview doesn't show the dialog.
+
 | File | Purpose |
 |---|---|
+| `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend") |
 | `main.ts` | Startup, the HTTP server, routing, shutdown |
+| `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
 | `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
@@ -34,7 +80,7 @@ turns, stops Vite and exits.
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
 | `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
@@ -48,6 +94,7 @@ turns, stops Vite and exits.
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
+| `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
@@ -86,7 +133,9 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
+| `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, and what a restart would interrupt (see "Restarting the backend") |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
+| `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |
 | `components/CacheExpiredOverlay.tsx` | The overlay over the message box once the prompt cache expired (see conversations.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
@@ -130,7 +179,7 @@ returns (`src/server/api.ts`) is a call. The client imports that object's type, 
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
 both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`), the usage report
-(`usage.ts`) and the format of links to conversations (`links.ts`).
+(`usage.ts`), the update status (`updates.ts`) and the format of links to conversations (`links.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 
@@ -139,6 +188,7 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 | `changed` | to browser | Tasks, conversations or their statuses changed: fetch the lists again |
 | `settings` | to browser | The global settings changed (also in another browser), with the new settings |
 | `usage` | to browser | Claude's plan usage limits were fetched again, with the new report (see usage.md) |
+| `updates` | to browser | The update status of Hooivork's own checkout changed, with the new status (see "The update indicator" in ui.md) |
 | `notify` | to browser | A conversation or terminal wants attention: the browser may show a desktop notification (see notifications.md) |
 | `chat.watch` | to backend | Push the live state of this conversation |
 | `view` | to backend | The conversation or terminal the user has selected, and whether the browser tab is visible (sent again when either changes). Showing it in a visible tab marks it read |

@@ -6,12 +6,12 @@
   min-height: 0;
   overflow-y: auto;
   padding: 16px;
-  background: #f7f7f8;
+  background: light-dark(#f7f7f8, #18181a);
   font-size: 14px;
   line-height: 1.5;
 
   pre {
-    background: #f2f2f2;
+    background: light-dark(#f2f2f2, #2c2c30);
     border-radius: 6px;
     padding: 8px 10px;
     overflow-x: auto;
@@ -21,7 +21,7 @@
   code {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.92em;
-    background: #f2f2f2;
+    background: light-dark(#f2f2f2, #2c2c30);
     border-radius: 4px;
     padding: 1px 4px;
   }
@@ -37,7 +37,7 @@
 
   th,
   td {
-    border: 1px solid #ddd;
+    border: 1px solid light-dark(#ddd, #404045);
     padding: 4px 8px;
   }
 }
@@ -66,13 +66,13 @@
 .chat__item--user {
   align-self: flex-end;
   max-width: 80%;
-  background: #dbe9ff;
+  background: light-dark(#dbe9ff, #1f3a5a);
   padding: 8px 14px;
 }
 
 .chat__item--assistant {
   align-self: stretch;
-  background: #fff;
+  background: var(--surface);
   padding: 10px 16px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
 }
@@ -82,8 +82,8 @@
   max-width: 100%;
   padding: 2px 10px;
   font-size: 12px;
-  color: #666;
-  border-left: 3px solid #d0d0d0;
+  color: light-dark(#666, #a0a0a6);
+  border-left: 3px solid light-dark(#d0d0d0, #48484e);
   border-radius: 0;
 
   code {
@@ -104,7 +104,7 @@
     overflow: auto;
     white-space: pre-wrap;
     font-size: 11.5px;
-    color: #333;
+    color: light-dark(#333, #c8c8cc);
   }
 }
 
@@ -113,7 +113,7 @@
 }
 
 .tool__failed {
-  color: #b00020;
+  color: var(--error);
   font-weight: 600;
 }
 
@@ -123,8 +123,8 @@
   max-width: 100%;
   padding: 2px 10px;
   font-size: 12px;
-  color: #666;
-  border-left: 3px solid #d0d0d0;
+  color: light-dark(#666, #a0a0a6);
+  border-left: 3px solid light-dark(#d0d0d0, #48484e);
   border-radius: 0;
 
   > summary {
@@ -151,7 +151,7 @@
   padding: 2px 10px;
   font-size: 12px;
   font-style: italic;
-  color: #666;
+  color: light-dark(#666, #a0a0a6);
 }
 
 .chat__item--image {
@@ -198,15 +198,15 @@
   figcaption {
     margin-top: 4px;
     font-size: 12px;
-    color: #666;
+    color: light-dark(#666, #a0a0a6);
   }
 }
 
 .chat__item--question {
   align-self: flex-start;
   max-width: 80%;
-  background: #fff7e8;
-  border: 1px solid #f0d9b5;
+  background: light-dark(#fff7e8, #2e2616);
+  border: 1px solid light-dark(#f0d9b5, #5a4a2a);
   padding: 8px 14px;
 }
 
@@ -222,12 +222,12 @@
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
-  color: #8a5a00;
+  color: light-dark(#8a5a00, #e0b060);
 }
 
 .chat-question__answer {
   margin: 6px 0 0;
-  color: #555;
+  color: light-dark(#555, #aaaab0);
   font-size: 13px;
 }
 
@@ -236,8 +236,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #fff;
-  border: 1px solid #e0b46a;
+  background: var(--surface);
+  border: 1px solid light-dark(#e0b46a, #8a6a30);
   border-radius: 12px;
   padding: 12px 16px;
   box-shadow: 0 1px 4px rgb(0 0 0 / 10%);
@@ -276,7 +276,7 @@
 
 .request__description {
   display: block;
-  color: #666;
+  color: light-dark(#666, #a0a0a6);
   font-size: 12.5px;
 }
 
@@ -308,7 +308,7 @@
 }
 
 .request__always {
-  color: #666;
+  color: light-dark(#666, #a0a0a6);
   font-size: 12.5px;
 }
 
@@ -318,7 +318,7 @@
 }
 
 .request__error {
-  color: #b00020;
+  color: var(--error);
 }
 
 .request__buttons {
@@ -333,24 +333,24 @@
 
 .chat__partial::after {
   content: "▍";
-  color: #c96442;
+  color: light-dark(#c96442, #e0835f);
   animation: chat-blink 1s steps(2) infinite;
 }
 
 .chat__status {
-  color: #c96442;
+  color: light-dark(#c96442, #e0835f);
   font-size: 12px;
   animation: chat-pulse 1.5s ease-in-out infinite;
 }
 
 .chat__images-note {
   font-size: 12px;
-  color: #555;
+  color: light-dark(#555, #aaaab0);
 }
 
 .chat__error {
-  color: #b00020;
-  background: #fdecee;
+  color: var(--error);
+  background: light-dark(#fdecee, #4a1d24);
   border-radius: 8px;
   padding: 6px 12px;
 }
@@ -383,7 +383,7 @@
     margin-top: 4px;
     font-size: 11px;
     font-style: italic;
-    color: #555;
+    color: light-dark(#555, #aaaab0);
   }
 }
 
@@ -393,13 +393,13 @@
   padding: 0 4px;
   border: none;
   background: none;
-  color: #555;
+  color: light-dark(#555, #aaaab0);
   font-size: 12px;
   line-height: 18px;
   cursor: pointer;
 
   &:hover {
-    color: #000;
+    color: var(--text);
   }
 }
 
@@ -412,7 +412,7 @@
 
   code {
     color: inherit;
-    background: #eaf2fb;
+    background: light-dark(#eaf2fb, #1f3045);
   }
 }
 
@@ -440,10 +440,10 @@
   margin: 8px -8px 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
   font: normal 400 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #222;
+  color: var(--text);
   text-align: left;
   white-space: normal;
   overflow-wrap: normal;
@@ -547,14 +547,14 @@
   width: 3.5em;
   padding-right: 10px;
   text-align: right;
-  color: #999;
+  color: light-dark(#999, #6a6a70);
   user-select: none;
 }
 
 .fileview__sign {
   flex: none;
   width: 1.2em;
-  color: #888;
+  color: light-dark(#888, #77777d);
   user-select: none;
 }
 
@@ -563,25 +563,25 @@
 }
 
 .fileview__line--add {
-  background: #e6ffec;
+  background: light-dark(#e6f7ea, #1b3323);
 }
 
 .fileview__line--del {
-  background: #ffebe9;
+  background: light-dark(#fdeaea, #3d1c1f);
 }
 
 .fileview__line--hunk {
   color: var(--muted);
-  background: #f3f6fa;
+  background: light-dark(#eef5fb, #1c2a38);
 }
 
 .fileview__line--ref {
-  background: #fff3c4;
+  background: light-dark(#fff3c4, #3d3410);
   box-shadow: inset 3px 0 0 #e0a800;
 }
 
 .fileview__line--add.fileview__line--ref {
-  background: #d4f5dc;
+  background: light-dark(#d4f5dc, #24452e);
 }
 
 .fileview__message {
@@ -624,7 +624,7 @@
   border: 1px solid transparent;
   border-radius: 50%;
   background: none;
-  color: #9a9aa0;
+  color: light-dark(#9a9aa0, #77777d);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -632,8 +632,8 @@
 
   &:hover, &:focus-visible {
     border-color: var(--border);
-    background: #fff;
-    color: #1f1f1f;
+    background: var(--surface);
+    color: var(--text);
   }
 }
 
@@ -660,4 +660,12 @@
     text-align: right;
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* The item a link led to (ChatPane's anchor), for a moment */
+.chat__item--highlighted {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+  transition: outline-color 0.5s;
 }

@@ -15,6 +15,9 @@ import { draftEvents } from "./drafts.ts";
 import type { TerminalRef } from "./terminals.ts";
 import type { Viewers } from "./unread.ts";
 import type { UsageReport } from "../shared/usage.ts";
+import type { UpdateStatus } from "../shared/updates.ts";
+import type { RestartRequest } from "../shared/restart.ts";
+import { restartEvents } from "./restart.ts";
 
 /** Streaming text arrives per token: don't render and send it more often than this */
 const liveInterval = 100;
@@ -230,6 +233,14 @@ export class PushServer extends EventEmitter implements Viewers {
     services.usage?.on("changed", (usage: UsageReport) => {
       for (const client of this.clients)
         client.send({ type: "usage", usage });
+    });
+    services.updates?.on("changed", (status: UpdateStatus) => {
+      for (const client of this.clients)
+        client.send({ type: "updates", status });
+    });
+    restartEvents.on("request", (request: RestartRequest | null) => {
+      for (const client of this.clients)
+        client.send({ type: "restart.request", request });
     });
   }
 

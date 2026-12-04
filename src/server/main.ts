@@ -3,8 +3,10 @@
 
    node src/server/main.ts [--dev [--bypass-lock]] [--port <port>] [--open]
 
-   Installed from npm it runs as `hooivork`: dist/server/main.js, compiled by `npm run build:server` (Node won't
-   strip types from files in node_modules), next to the UI in dist/client. --dev only works in a checkout.
+   Normally started by the launcher (launcher.ts, with the same arguments), which can start it again: see restart.ts.
+   Installed from npm the launcher runs as `hooivork`: dist/server/launcher.js and main.js, compiled by
+   `npm run build:server` (Node won't strip types from files in node_modules), next to the UI in dist/client. --dev
+   only works in a checkout.
 
    --dev          serve the UI through a Vite dev server (a subprocess, see vite.ts) instead of the build in dist/client
    --bypass-lock  with --dev: start Vite even though another one runs for this project (a second backend for testing)
@@ -25,7 +27,9 @@ import { ConversationRunner } from "./conversations.ts";
 import { BlockerRunner } from "./blockers.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
+import { setStopBackend } from "./restart.ts";
 import { UsageMonitor } from "./usage.ts";
+import { UpdateMonitor } from "./updates.ts";
 import { setLastMessage } from "./state.ts";
 import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
@@ -76,7 +80,7 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, blockers: new BlockerRunner };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, updates: new UpdateMonitor, blockers: new BlockerRunner };
   await services.terminals.recoverSessions();
   //Keep the readable log in the task's folder up to date
   services.conversations.on("turnEnded", (taskId: string, convId: string) => {
@@ -85,6 +89,7 @@ async function main() {
   //A turn used some of Claude's plan limits: fetch them again for the usage meter
   services.conversations.on("turnEnded", () => services.usage?.turnEnded());
   services.usage!.start();
+  services.updates!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
   trackUnread([services.conversations, services.terminals, services.blockers!], push);
@@ -170,12 +175,17 @@ async function main() {
     services.conversations.close();
     services.blockers?.close();
     services.usage?.stop();
+    services.updates?.stop();
     vite?.stop();
     process.exit(0);
   }
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   process.on("SIGHUP", stop);
+  setStopBackend(stop);
+  //Under the launcher: when it is gone (eg. killed), nobody would restart us or stop us with it, so stop
+  if (process.send)
+    process.on("disconnect", stop);
 
   server.on("error", e => {
     console.error(`Cannot listen on ${config.host}:${port}: ${e.message}`);

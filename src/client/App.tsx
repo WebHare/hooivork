@@ -13,8 +13,11 @@ import { Grid, type GridColumn } from "./components/Grid.tsx";
 import { Layout } from "./components/Layout.tsx";
 import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
+import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
+import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
+import { requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
@@ -237,12 +240,14 @@ export function App() {
     const hash = conversationHash(link);
     following.current = hash;
     try {
-      const found = await api.resolveConversationLink(link);
+      const found = await api.resolveConversationLink({ taskId: link.taskId, convId: link.convId });
       if (following.current !== hash)
         return; //another link is followed since
       const target = found.taskId ? found : fallback;
       replaceHash(selectionHash(target.taskId, target.convId));
       latest.current.selectLink(target);
+      if (link.anchor && found.convId === link.convId) //the hash loses the spot: the chat is told about it instead
+        requestChatAnchor(found.convId, link.anchor);
       if (found.problem)
         throw new Error(found.problem);
     } finally {
@@ -458,6 +463,7 @@ export function App() {
         <button disabled={!task} onClick={() => setDialog("task")}>Properties</button>
         <button disabled={!task} onClick={() => void deleteTask(task)}>Delete</button>
         <span className="toolbar__spacer" />
+        <UpdateIndicator />
         <button aria-pressed={!changesHidden} onClick={() => setChangesHidden(changesHidden ? "" : "1")}
           title="Show the git commits, changed files and diff above a Claude conversation">Changes</button>
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
@@ -472,6 +478,7 @@ export function App() {
       {dialog === "task" && taskId && <TaskDialog taskId={taskId} onClose={() => setDialog("")} />}
       {dialog === "newTask" && <TaskDialog taskId="" onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog onClose={() => setDialog("")} />}
+      <RestartRequestDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}
         onMoved={targetTaskId => {

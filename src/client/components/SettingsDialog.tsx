@@ -10,6 +10,7 @@ import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
+import { describeRestartImpact, useRestartImpact } from "../restart.ts";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -31,8 +32,8 @@ interface Page {
   render: () => ReactNode;
 }
 
-/** The pages of the dialog, in the order of its sidebar: General, Plugins, and a page for each enabled plugin that
-    has settings */
+/** The pages of the dialog, in the order of its sidebar: General, Blockers, Plugins, a page for each enabled plugin
+    that has settings, and About */
 function getPages(plugins: PluginInfo[]): Page[] {
   return [
     { key: "general", title: "General", render: () => <GeneralSettings /> },
@@ -40,7 +41,8 @@ function getPages(plugins: PluginInfo[]): Page[] {
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
     ...plugins.filter(p => p.enabled && (p.settingFields.length || p.settingsActions.length)).map(p => ({
       key: `plugin:${p.name}`, title: p.title, render: () => <PluginSettings key={p.name} name={p.name} />
-    }))
+    })),
+    { key: "about", title: "About", render: () => <AboutPage /> }
   ];
 }
 
@@ -337,6 +339,74 @@ function YamlField({ id, title, placeholder, hint, stored, onSave }: {
       {hint && <div className="hint">{hint}</div>}
     </div>
   );
+}
+
+type About = Awaited<ReturnType<typeof api.getAbout>>;
+
+/** How long to wait for the backend to come back after a restart */
+const restartTimeoutMs = 60_000;
+
+/** About Hooivork: its version and data folder, and restarting its backend */
+function AboutPage() {
+  const [about, setAbout] = useState<About | null>(null);
+  const [restart, setRestart] = useState<{ state: "restarting" | "done" | "failed"; message: string } | null>(null);
+  const [error, setError] = useState("");
+  const impact = useRestartImpact();
+
+  useEffect(() => {
+    api.getAbout().then(setAbout, (e: Error) => setError(e.message));
+  }, []);
+
+  async function restartBackend() {
+    if (!about || !confirm(`Restart Hooivork's backend?\n\nEvery shell is ended (its terminal can be resumed) and running Claude turns are cut off (their conversations can be continued).${impact ? `\n\n${describeRestartImpact(impact)}` : ""}`))
+      return;
+    setRestart({ state: "restarting", message: "Restarting the backend…" });
+    try {
+      await api.restartBackend();
+    } catch (e) {
+      setRestart({ state: "failed", message: (e as Error).message });
+      return;
+    }
+    //Wait for the new backend: it answers with a different start time
+    const deadline = Date.now() + restartTimeoutMs;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      try {
+        const now = await api.getAbout();
+        if (now.startedAt !== about.startedAt) {
+          setAbout(now);
+          setRestart({ state: "done", message: "The backend has restarted." });
+          return;
+        }
+      } catch {
+        //still stopping or starting
+      }
+    }
+    setRestart({ state: "failed", message: "The backend didn't come back within a minute. Look at the output of the terminal it runs in." });
+  }
+
+  if (error)
+    return <div className="error">{error}</div>;
+  if (!about)
+    return <div className="hint">Loading…</div>;
+  return <>
+    <dl className="about">
+      <dt>Version</dt><dd>{about.version}</dd>
+      <dt>Node.js</dt><dd>{about.nodeVersion}</dd>
+      <dt>Data folder</dt><dd><code>{about.dataDir}</code></dd>
+      <dt>Backend started</dt><dd>{new Date(about.startedAt).toLocaleString()}</dd>
+    </dl>
+    <div className="field">
+      <div><button type="button" disabled={!about.canRestart || restart?.state === "restarting"} onClick={() => void restartBackend()}>
+        {restart?.state === "restarting" ? "Restarting…" : "Restart backend"}
+      </button></div>
+      <div className="hint">{about.canRestart
+        ? "Starts Hooivork's backend again, eg. to load a new version. Every shell is ended and running Claude turns are cut off; nothing on disk is lost."
+        : "The backend wasn't started by Hooivork's launcher (npm run dev, npm start or hooivork), so it can't restart itself. Restart it by hand."}</div>
+      {about.canRestart && impact && restart?.state !== "restarting" && <div className="hint">{describeRestartImpact(impact)}</div>}
+      {restart && restart.state !== "restarting" && <div className={restart.state === "failed" ? "error" : "hint"}>{restart.message}</div>}
+    </div>
+  </>;
 }
 
 /** A button a plugin puts on its settings page (a settings action), with what came of the last click */

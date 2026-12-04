@@ -3,6 +3,8 @@
 
 import type { Settings } from "./settings.ts";
 import type { UsageReport } from "./usage.ts";
+import type { UpdateStatus } from "./updates.ts";
+import type { RestartRequest } from "./restart.ts";
 
 /** Browser to backend */
 export type ClientMessage =
@@ -30,6 +32,10 @@ export type ServerMessage =
   | { type: "plugins" }
   /** Claude's plan usage limits were fetched again (see server/usage.ts) */
   | { type: "usage"; usage: UsageReport }
+  /** The update status of Hooivork's own checkout changed (see server/updates.ts) */
+  | { type: "updates"; status: UpdateStatus }
+  /** Claude asked to restart the backend (the restart_hooivork tool), or that request was answered (null) */
+  | { type: "restart.request"; request: RestartRequest | null }
   | ChatLiveMessage
   | TermDataMessage
   | { type: "term.error"; attachId: number; message: string }

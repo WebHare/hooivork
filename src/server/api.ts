@@ -16,7 +16,7 @@ import { forkSession } from "@anthropic-ai/claude-agent-sdk";
 import { getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
-import { getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
+import { homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -26,9 +26,13 @@ import { describeWorkFolder, findConversation, findConversationTask, getConversa
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
+import type { UpdateMonitor } from "./updates.ts";
+import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { canRestart, dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
+import type { RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
@@ -63,6 +67,8 @@ export interface Services {
   blockers?: BlockerRunner;
   /** Claude's plan usage limits, for the usage meter. Not in the tests: it would start the real Claude Code */
   usage?: UsageMonitor;
+  /** The update status of Hooivork's own checkout, for the update indicator. Not in the tests */
+  updates?: UpdateMonitor;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -321,6 +327,10 @@ function withHandedOverFiles(taskId: string, convId: string, folders: string[]) 
   return existsSync(files) ? [...folders, files] : folders;
 }
 
+/** Hooivork's version, from its package.json (one level above src/ or dist/) */
+const hooivorkVersion = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+const backendStarted = new Date().toISOString();
+
 export function createAPI(services: Services) {
   const { conversations, terminals } = services;
   return {
@@ -379,6 +389,51 @@ export function createAPI(services: Services) {
         }
         return { type: type.type, title: type.title, input: type.input, valueTitle: type.valueTitle ?? "", options, error };
       }));
+    },
+
+    /** About Hooivork, for the About page of the Settings dialog */
+    async getAbout() {
+      return {
+        version: hooivorkVersion,
+        nodeVersion: process.version,
+        dataDir: homeDir,
+        /** When this backend process started (ISO): it changes when the backend restarts */
+        startedAt: backendStarted,
+        /** Whether the backend can restart itself, see restartBackend */
+        canRestart: canRestart()
+      };
+    },
+
+    /** Restart the backend: ends every shell and cuts off running Claude turns, like stopping and starting it by hand.
+        Only when it runs under its launcher (see restart.ts). Answers before it stops */
+    async restartBackend() {
+      await restartBackend();
+    },
+
+    /** What a restart would cut off now: the conversations with a running turn or background task, and the terminals
+        running a command */
+    async getRestartImpact(): Promise<RestartImpact> {
+      const impact: RestartImpact = { conversations: [], terminals: 0 };
+      for (const task of (await readState()).tasks)
+        for (const conv of task.conversations) {
+          if (!isTerminal(conv)) {
+            //A running turn (also one that waits for an answer), or a background task that outlived its turn
+            if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations).status === "background")
+              impact.conversations.push({ taskId: task.id, convId: conv.id, name: conv.name, workspace: task.title });
+          } else if (!conv.archived && (await getConversationStatus(task.id, conv, services)).status === "working")
+            impact.terminals++;
+        }
+      return impact;
+    },
+
+    /** Claude's pending request to restart the backend (the restart_hooivork tool), null if there is none */
+    async getRestartRequest() {
+      return getRestartRequest();
+    },
+
+    /** Cancel Claude's request to restart the backend, in every browser */
+    async dismissRestartRequest({ id }: { id: string }) {
+      dismissRestartRequest(id);
     },
 
     /** Every plugin that exists: whether it's enabled, its settings, and the items it adds to a workspace's context
@@ -542,7 +597,7 @@ export function createAPI(services: Services) {
 
     /** Add an item to the end of the task's todo list. Returns its id */
     async addTodo({ taskId, title }: { taskId: string; title: string }) {
-      return await addTodo(taskId, title);
+      return await addTodo(taskId, title, "you");
     },
 
     /** Change a todo item's title, or mark it done or not done. What's left out stays as it is */
@@ -553,10 +608,13 @@ export function createAPI(services: Services) {
         const todo = getTodo(getTask(state, taskId), todoId);
         if (title !== undefined)
           todo.title = title.trim();
-        if (done && !todo.done)
+        if (done && !todo.done) {
           todo.done = new Date().toISOString();
-        else if (done === false)
+          todo.doneBy = "you";
+        } else if (done === false) {
           delete todo.done;
+          delete todo.doneBy;
+        }
       });
     },
 
@@ -619,6 +677,7 @@ export function createAPI(services: Services) {
             canMove: !terminals.isRunning({ taskId, convId: conv.id }),
             canDismiss: false,
             canSend: false,
+            question: "",
             /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
             archived: conv.archived ?? "",
             /** Its shell has ended: see archiveConversation */
@@ -648,6 +707,9 @@ export function createAPI(services: Services) {
           canMove: !conversations.isActive(conv.id),
           /** It has a question, needs input or has to be resumed: see dismissConversation */
           canDismiss: !conv.archived && dismissable.includes(baseStatus),
+          /** What Claude asked at the end of its last turn, while the status is Has a question because of it (not
+              for a proposed blocker): shown in a bar above the message box. "" otherwise */
+          question: !conv.archived && baseStatus === "question" ? conv.question ?? "" : "",
           //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
           canSend: !conv.archived,
           /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
@@ -1099,6 +1161,18 @@ export function createAPI(services: Services) {
     /** Fetch Claude's plan usage limits now, eg. when you open the usage popup */
     async refreshUsage(): Promise<UsageReport | null> {
       return await services.usage?.refresh() ?? null;
+    },
+
+    /** How Hooivork's own git checkout compares to its main branch (see updates.ts), null when it doesn't run from a
+        checkout or it isn't known yet. Every browser gets it pushed when it changes */
+    async getUpdateStatus(): Promise<UpdateStatus | null> {
+      return services.updates?.current ?? null;
+    },
+
+    /** Look at Hooivork's own checkout again now (and fetch, unless that was done within the last minute), eg. when
+        you open the update indicator's popup */
+    async refreshUpdateStatus(): Promise<UpdateStatus | null> {
+      return await services.updates?.refresh({ fetch: true }) ?? null;
     },
 
     /** The global settings (see settings.ts) */

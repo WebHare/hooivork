@@ -42,6 +42,12 @@ test("the hash of a workspace or conversation", () => {
   assert.equal(conversationHash({ taskId: taskA, convId: "" }), `#!/workspace/${taskA}`);
   assert.deepEqual(parseConversationHash(`#!/workspace/${taskA}/conversation/a1b2c3d4e5f6`), { taskId: taskA, convId: "a1b2c3d4e5f6" });
   assert.deepEqual(parseConversationHash(`#!/workspace/${taskA}`), { taskId: taskA, convId: "" });
+  //A spot in the chat: a tool call's id or a chat item's key, its case kept
+  assert.deepEqual(parseConversationHash(`#!/workspace/${taskA}/conversation/a1b2c3d4e5f6/item/toolu_01AbC`), { taskId: taskA, convId: "a1b2c3d4e5f6", anchor: "toolu_01AbC" });
+  assert.equal(conversationHash({ taskId: taskA, convId: "a1b2c3d4e5f6", anchor: "4f1e-2" }), `#!/workspace/${taskA}/conversation/a1b2c3d4e5f6/item/4f1e-2`);
+  assert.equal(conversationHash({ taskId: taskA, convId: "", anchor: "x" }), `#!/workspace/${taskA}`, "no spot without a conversation");
+  assert.equal(parseConversationHash(`#!/workspace/${taskA}/item/x`), null);
+  assert.equal(parseConversationHash(`#!/workspace/${taskA}/conversation/a1b2c3d4e5f6/item/a b`), null);
   assert.deepEqual(parseConversationHash(`#!/workspace/${taskA.toUpperCase()}/`), { taskId: taskA, convId: "" });
   //Percent-encoded, as VS Code may open it
   assert.deepEqual(parseConversationHash(`#%21%2Fworkspace%2F${taskA}%2Fconversation%2Fa1b2c3d4e5f6`), { taskId: taskA, convId: "a1b2c3d4e5f6" });

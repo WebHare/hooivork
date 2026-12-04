@@ -7,7 +7,8 @@
     <!-- use-credentials: every request needs the access token cookie, also the manifest's (see doc/architecture.md) -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f0f0f2" />
+    <meta name="theme-color" content="#f0f0f2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#28282b" media="(prefers-color-scheme: dark)" />
   </head>
   <body>
     <div id="root"></div>

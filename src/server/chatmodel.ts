@@ -18,6 +18,9 @@ export interface ChatItem {
   messageId?: string;
   /** For a tool call (role "tool"): which tool, and whether it failed. Used to group tool calls (shared/toolgroups.ts) */
   tool?: ToolCallInfo;
+  /** For a tool call (roles "tool" and "question"): its id (eg. "toolu_…"), so a link can lead to it (see the anchor
+      in shared/links.ts) */
+  toolUseId?: string;
 }
 
 /** Claude's built-in tool for asking the user questions (see toolrequests.ts) */
@@ -210,7 +213,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
         if (pending.has(block.id ?? ""))
           return;
-        const item: ChatItem = { key, role: "question", html: renderQuestions(block.input) };
+        const item: ChatItem = { key, role: "question", html: renderQuestions(block.input), ...block.id && { toolUseId: block.id } };
         items.push(item);
         if (block.id)
           questionItems.set(block.id, item);
@@ -218,7 +221,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
         const name = block.name ?? "tool";
         const line = describeToolUse(name, block.input);
         const file = editTools.has(name) && typeof block.input?.file_path === "string" ? block.input.file_path : undefined;
-        const item: ChatItem = { key, role: "tool", html: line, tool: { name, ...file ? { file } : {} } };
+        const item: ChatItem = { key, role: "tool", html: line, tool: { name, ...file ? { file } : {} }, ...block.id && { toolUseId: block.id } };
         items.push(item);
         if (block.id)
           toolItems.set(block.id, { item, line });

@@ -14,8 +14,27 @@ The dialog works like macOS Settings:
   - Below that a page for each enabled plugin that has settings (eg. **WebHare**), built from what the plugin
     describes. When the plugin is disabled (here or in another browser) while its page is shown, the dialog goes
     back to General.
+  - **About**, last: see below.
 - Every change applies (and is stored) right away. There is no OK or Cancel: the ✕ button or Esc just closes the
   dialog. When storing a change fails, the page shows the error.
+
+## About
+
+The About page shows Hooivork's version, the version of Node.js, the data folder and when the backend started, and
+has the **Restart backend** button:
+
+- Below the button it says what a restart would interrupt now (the conversations still working and the terminals
+  running a command), kept up to date like the dialog for Claude's request (see "Restarting the backend" in
+  [architecture.md](architecture.md)).
+- It asks for confirmation first: a restart ends every shell (its terminal can be resumed) and cuts off running
+  Claude turns (their conversations can be continued), in every browser. The confirmation repeats what it would
+  interrupt.
+- Then it asks the backend to restart (see "Restarting the backend" in [architecture.md](architecture.md)), shows
+  "Restarting…" and waits until the backend answers again with a different start time: then it says the backend
+  has restarted, and shows the new start time. When that takes over a minute, or the backend refuses, it shows an
+  error. The rest of the UI reconnects by itself, as after any restart.
+- When the backend wasn't started by the launcher (eg. `node src/server/main.ts`), it can't restart itself: the
+  button is disabled, with a hint to restart it by hand.
 
 ## Storage
 

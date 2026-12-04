@@ -7,7 +7,8 @@ npm install
 npm run dev
 ```
 
-Open the URL it prints. `npm run dev` is `node src/server/main.ts --dev`; add `--open` to open the browser, or
+Open the URL it prints. `npm run dev` is `node src/server/launcher.ts --dev` (the launcher, which runs
+`main.ts` and can restart it, see "Restarting the backend" in [architecture.md](architecture.md)); add `--open` to open the browser, or
 `--port <port>`.
 
 ## What needs a restart
@@ -16,7 +17,8 @@ Open the URL it prints. `npm run dev` is `node src/server/main.ts --dev`; add `-
 |---|---|
 | The UI (`src/client`) | Vite hot-reloads it in the browser. The backend, the shells and the Claude turns are not touched |
 | `vite.config.ts` | Vite restarts itself. The backend keeps running |
-| The backend (`src/server`, `src/plugins`, `src/shared`) | Nothing, until you restart the backend yourself |
+| The backend (`src/server`, `src/plugins`, `src/shared`) | Nothing, until you restart the backend (Settings → About → Restart backend, or by hand) |
+| The launcher (`src/server/launcher.ts`) | Nothing, until you stop and start Hooivork by hand: a restart keeps the launcher |
 | `~/.hooivork/config.yml` | Nothing, until you restart the backend |
 
 Restarting the backend ends all shells (their terminals show a divider and can be resumed) and cuts off running
@@ -28,6 +30,8 @@ folder and port:
 ```sh
 HOOIVORK_HOME=/tmp/hooivork-dev node src/server/main.ts --dev --bypass-lock --port 7799
 ```
+
+To try out restarting, start it with `node src/server/launcher.ts` instead, with the same arguments.
 
 `--bypass-lock` is passed on to Vite: it refuses to start a second dev server for the same project ("Found another
 Vite dev process for this project") unless it gets that flag.
@@ -140,8 +144,8 @@ Hooivork is published to npm as `hooivork`, so it can be installed with `npm ins
 - Node refuses to strip types from files in `node_modules`, so the package can't run `src/server` directly as a
   checkout does. `npm run build` therefore also compiles the backend (`src/server`, `src/shared`, `src/plugins`)
   into `dist/` with `tsconfig.server.json`, rewriting the `.ts` imports to `.js`, and copies `bashrc.sh` next to it.
-  `dist/server/main.js` is the `hooivork` command, and finds the UI in `dist/client` just as `src/server/main.ts`
-  does.
+  `dist/server/launcher.js` is the `hooivork` command; it runs `dist/server/main.js`, which finds the UI in
+  `dist/client` just as `src/server/main.ts` does.
 - The package only contains `dist/` (plus `package.json`, `README.md` and `LICENSE`). `--dev` doesn't work from it.
 - npm may skip node-pty's install scripts; the backend restores the execute bit of node-pty's `spawn-helper` itself.
 

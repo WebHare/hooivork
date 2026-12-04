@@ -27,7 +27,7 @@ and also run `npm run test:live`.
 
 | Path | Contents |
 |---|---|
-| `src/server/` | The backend. Entry point `main.ts` |
+| `src/server/` | The backend. Entry point `main.ts`, started (and restarted) by `launcher.ts` |
 | `src/client/` | The React UI. Entry point `main.tsx`, loaded by `index.html` |
 | `public/` | Static files served as they are: the app manifest and icons |
 | `src/shared/` | Types used by both: the WebSocket protocol, the limits for images |

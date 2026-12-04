@@ -125,6 +125,14 @@ export interface Blocker {
   handled?: string;
 }
 
+/** Who added or completed a todo item: "you" (in the UI), or Claude in a conversation, with the id of its tool call
+    (to link to that spot in the chat). Not set for items from before this was recorded */
+export type TodoActor = "you" | {
+  convId: string;
+  /** The tool call's id (eg. "toolu_…"), if Claude Code passed it */
+  toolUseId?: string;
+};
+
 /** An item on a task's todo list */
 export interface Todo {
   /** Random hex, see newTodoId */
@@ -134,6 +142,10 @@ export interface Todo {
   created: string;
   /** When it was completed (ISO date). Not set while it's still to do */
   done?: string;
+  /** Who added it */
+  createdBy?: TodoActor;
+  /** Who completed it. Not set while it's still to do */
+  doneBy?: TodoActor;
 }
 
 /** A git checkout that Claude made for a conversation's work, eg. a git worktree (see worklocations.ts) */

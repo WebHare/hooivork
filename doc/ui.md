@@ -11,6 +11,16 @@ conversation (or terminal) that was selected there before, also after reloading 
 browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
+### Light and dark
+
+The UI is light or dark as the OS (or the browser) prefers (`prefers-color-scheme`), and switches along right
+away when that changes, without a reload. There is no setting of its own. Both look the same apart from their
+colours; status colours (working, question, blocked, the usage meter, diffs) keep their meaning, adjusted to stay
+readable on a dark background. The terminal is always dark. The browser's own controls (scrollbars, checkboxes,
+dialogs) follow along through `color-scheme`. In CSS every colour is a `light-dark()` pair; colours used in several
+places are variables in `:root` of `app.css` (`--text`, `--surface`, `--control`, `--popover`, `--bar`,
+`--border`, `--accent`, ...). Add new colours the same way, never as a single fixed colour.
+
 Below a chat is the message box. Its footer has two pulldowns, the permission mode and the model, with Send on the
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). For a Claude conversation the
 context meter comes before that: how full its context is and how long its prompt cache stays warm (see "Context and
@@ -193,6 +203,13 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
   `#!/workspace/<workspace id>` for a workspace without a selected conversation. The ids are Hooivork's own: the
   workspace's UUID and the conversation's 12 hex digits in `workspaces.yml` (see [storage.md](storage.md)), not
   Claude's session id. Terminals have links too.
+- **A spot in a conversation.** A link to a conversation can lead to one item in its chat:
+  `…/conversation/<conversation id>/item/<anchor>`, where the anchor is the id of a tool call (`toolu_…`, which
+  stays the same) or a chat item's key (`<transcript entry id>-<block index>`). Following it selects the
+  conversation, scrolls its chat to that item (opening its group of tool calls if it is in one), and outlines it
+  for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
+  transcript was compacted, or it's a terminal), the conversation just opens. The todo list's properties dialog
+  links this way to the tool call that added or completed an item.
 - **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
   its draft id (see "Drafts" above). Before it's sent the link selects the draft; sending it starts the
   conversation under that id, so the hash stays the same and the link now opens the conversation. Claude gets the
@@ -227,6 +244,35 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
 - **The VS Code extension** shows one workspace and has no address bar: the hash isn't used there. A link in its
   chat to a conversation of its own workspace selects it in the view; one to another workspace opens in the
   browser (see [vscode-extension.md](vscode-extension.md)).
+
+### The update indicator
+
+Left of the **Changes** button the toolbar shows how Hooivork's own git checkout (the folder it runs from) compares
+to its main branch. It is only shown when Hooivork runs from a git checkout of its own: not when it is installed
+from npm, nor when its folder is just a folder inside some other repository. (What to show then is still to be
+decided.) It shows one of these, checked in this order:
+
+| Label | When |
+|---|---|
+| **Updates available** | The main branch (`origin/main`, else `origin/master`, else the main branch of another remote) has commits that the checkout doesn't have: it is behind main, or on a branch that is behind main. Also when there are local changes too |
+| **Dirty** | No updates, but there are uncommitted changes (also new, untracked files) |
+| **Unmerged** | No updates and everything is committed, but the checkout has commits that aren't on the main branch of any remote yet: they need an automerge or a pull request |
+| **Up-to-date** | None of these |
+
+Without any main branch it can't tell whether there are updates, and only says Dirty or Up-to-date.
+
+Clicking it opens a popup with the details: what the state means, the folder, the branch and commit, the origin, the
+branch it compares with, when it was fetched last (and why that failed, if it did), the commits on the main branch
+that the checkout lacks, its commits that aren't on a main branch, and its uncommitted changes (at most 20 of each,
+with the total). Opening the popup or **Check now** looks again right away. Escape or clicking elsewhere closes it.
+
+The backend (`updates.ts`) looks at the checkout every minute and pushes the status to the browsers when it
+changed. It doesn't fetch, except when the checkout's `origin` is GitHub's `WebHare/hooivork` (over HTTPS or SSH):
+then it fetches `main` into `origin/main` every 30 minutes (and when you open the popup, at most once a minute), from
+the public HTTPS URL `https://github.com/WebHare/hooivork.git`, also when the checkout uses SSH. It never asks for a
+password: credential helpers, askpass programs and terminal prompts are turned off, so the fetch simply fails (shown
+in the popup) when that repository isn't public. A checkout of any other origin compares with what was fetched last
+by hand.
 
 ## Folders and changes
 
@@ -352,7 +398,7 @@ The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismis
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
 Settings…, Move to workspace…, Remove from workspace…
 
-The todo item's menu: Edit, Mark as done/not done, Delete…
+The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
 
 ## Workspaces
 
@@ -481,13 +527,32 @@ conversations; the two share that column half and half, and the border between t
 - **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list. A long title
   wraps: the field grows with it, up to 30% of the todo list's height, and then scrolls. An item is one line, so a line
   break (eg. in pasted text) becomes a space.
-- **Completing.** Tick the item's checkbox, or press Space on it. A completed item disappears from the list, and
-  the selection moves to the item that takes its place. Unticking it makes it to do again.
+- **Completing.** Tick the item's checkbox, or press Space on it. Unticking it makes it to do again.
 - **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The
   label shows how many there are. The choice is remembered in the browser, for all tasks.
+- **Just completed items stay.** Without Show completed, an item completed since you last looked at the list
+  stays in it, struck through, so you see that it was done (by Claude, or a click of yours) and can undo it. It
+  goes once you've looked and then leave: when you select another workspace (or close or reload the page), the
+  items completed so far count as seen, and are hidden the next time. Looking means the workspace was selected
+  while the window had the focus: an item Claude completes while you're elsewhere (another workspace, another
+  app) still shows when you come back. If the window didn't have the focus when you left, only what was completed
+  before it lost the focus counts as seen. This is remembered in the browser, per workspace
+  (`todos.lastSeen`); a workspace you haven't seen before in this browser counts as seen just then.
+- **✓ Claude** after an item's title marks an item Claude completed, wherever a completed item shows (just
+  completed, or with Show completed). Its tooltip says in which conversation and when.
 - **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
   isn't saved.
 - **Deleting** an item is in its context menu, after confirming.
+- **Properties…** (the last item of its context menu) opens the item's properties dialog:
+  - **Todo**: the title in a text area of a few lines, so a long one is easy to read. It can be edited there too.
+    Enter is OK (Shift+Enter for a new line, which becomes a space when saved, as an item is one line).
+  - **Done**: a checkbox, to complete the item or make it to do again.
+  - **Created** and **Completed**: the date and time, read-only ("Not yet" while it's to do). Below each: who
+    did it, "by you" or "by Claude in *conversation*". The conversation's name links to it: clicking it closes the
+    dialog and opens the conversation, in the workspace it is in now, at the tool call that did it (see "Links to
+    conversations" above). A conversation that no longer exists is
+    named as such, without a link. Items from before this was recorded show only the time.
+  - Nothing is stored until OK.
 - **In the workspace list**, the Todos column shows how many items are still to do (`3`), in both views. It is
   empty when there are none left (or no items at all). Its tooltip says how many are left of how many there are.
 - Changing the todo list doesn't count as updating the workspace: it doesn't change its
@@ -496,6 +561,8 @@ conversations; the two share that column half and half, and the border between t
   `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.
   It also adds, on its own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder
   in a config file), and tells you when it does. When you say you did an item, or ask it to tick one off, it completes
-  it. It doesn't need permission for any of these. It can't change the title or delete items.
+  it. It doesn't need permission for any of these. It can't change the title or delete items. Each item records
+  who added and completed it (you, or Claude in which conversation and tool call), for the properties dialog.
+  Completing an item yourself, also one Claude added, records you; making it to do again forgets who completed it.
 - The items are stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
   same list.

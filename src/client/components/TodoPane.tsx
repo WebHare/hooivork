@@ -1,11 +1,68 @@
 /* The selected task's todo list (see doc/ui.md): tick an item to complete it, click its title to edit it, type
-   below the list to add one. Completed items are hidden unless "Show completed" is ticked */
+   below the list to add one. Completed items are hidden unless "Show completed" is ticked, except those completed
+   since you last looked at the list (see useLastSeen): they stay, struck through, until you leave the workspace */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type TodoRow } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
-import { useStoredState } from "../storedstate.ts";
+import { readStoredJSON, storeJSON, useStoredState } from "../storedstate.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
+import { TodoDialog } from "./TodoDialog.tsx";
+
+/** Per workspace: until when you looked at its todo list, the last time you left the workspace (ISO date) */
+function readLastSeen(): Record<string, string> {
+  const stored = readStoredJSON("todos.lastSeen");
+  return stored && typeof stored === "object" ? stored as Record<string, string> : {};
+}
+
+function storeLastSeen(taskId: string, iso: string) {
+  storeJSON("todos.lastSeen", { ...readLastSeen(), [taskId]: iso });
+}
+
+/** Until when you looked at the workspace's todo list before you selected the workspace this time. Items completed
+    after that are still shown. Looking means: the workspace was selected while the window had the focus. Leaving it
+    (selecting another workspace, closing or reloading the page) stores until when you looked: just now if the
+    window has the focus, else when it lost it. A workspace seen for the first time counts as seen just now */
+function useLastSeen(taskId: string): string {
+  const [lastSeen, setLastSeen] = useState({ taskId: "", iso: "" });
+  useEffect(() => {
+    if (!taskId)
+      return;
+    //Read once per selection: StrictMode runs this again right after a leave() that stored just now
+    setLastSeen(current => {
+      if (current.taskId === taskId)
+        return current;
+      let stored = readLastSeen()[taskId];
+      if (!stored)
+        storeLastSeen(taskId, stored = new Date().toISOString());
+      return { taskId, iso: stored };
+    });
+
+    const looking = () => document.visibilityState === "visible" && document.hasFocus();
+    /** When you last stopped looking while it was selected, "" if you didn't look at it */
+    let seenUntil = "";
+    const stopLooking = () => {
+      seenUntil = new Date().toISOString();
+    };
+    const onVisibility = () => document.visibilityState === "hidden" && stopLooking();
+    const leave = () => {
+      const until = looking() ? new Date().toISOString() : seenUntil;
+      if (until && until > (readLastSeen()[taskId] ?? ""))
+        storeLastSeen(taskId, until);
+    };
+    window.addEventListener("blur", stopLooking);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      leave();
+      window.removeEventListener("blur", stopLooking);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", leave);
+    };
+  }, [taskId]);
+  //Until it's read for a newly selected workspace: nothing completed counts as new
+  return lastSeen.taskId === taskId ? lastSeen.iso : "9999";
+}
 
 export function TodoPane({ taskId, refresh, run }: {
   taskId: string;
@@ -20,6 +77,8 @@ export function TodoPane({ taskId, refresh, run }: {
   const newTitleRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(newTitleRef, newTitle);
   const [showCompleted, setShowCompleted] = useStoredState("todos.showCompleted", "");
+  /** The item whose properties dialog is open */
+  const [properties, setProperties] = useState<TodoRow | null>(null);
 
   useEffect(() => {
     let stopped = false;
@@ -45,20 +104,19 @@ export function TodoPane({ taskId, refresh, run }: {
     };
   }, [taskId, refresh, run]);
 
-  const rows = useMemo(() => showCompleted ? todos : todos.filter(t => !t.done), [todos, showCompleted]);
+  const lastSeen = useLastSeen(taskId);
+  /** Completed items show with "Show completed", and those completed since you last looked always */
+  const rows = useMemo(() => showCompleted ? todos : todos.filter(t => !t.done || t.done > lastSeen), [todos, showCompleted, lastSeen]);
 
   /** Change an item here right away, and then in the backend (which makes the list be fetched again) */
   function update(todo: TodoRow, change: { title?: string; done?: boolean }) {
     setTodos(list => list.map(t => t.id !== todo.id ? t : {
       ...t,
       ...change.title !== undefined && { title: change.title.trim() },
-      ...change.done !== undefined && { done: change.done ? t.done || new Date().toISOString() : "" }
+      ...change.done !== undefined && (change.done
+        ? { done: t.done || new Date().toISOString(), doneBy: t.done ? t.doneBy : { by: "you" as const } }
+        : { done: "", doneBy: null })
     }));
-    //An item that disappears passes the selection on to the one taking its place
-    if (change.done && !showCompleted && todo.id === selected) {
-      const idx = rows.indexOf(todo);
-      setSelected((rows[idx + 1] ?? rows[idx - 1])?.id ?? "");
-    }
     void run(() => api.updateTodo({ taskId, todoId: todo.id, ...change }));
   }
 
@@ -67,7 +125,7 @@ export function TodoPane({ taskId, refresh, run }: {
       return;
     const todoId = await api.addTodo({ taskId, title: newTitle });
     setNewTitle("");
-    setTodos(list => [...list, { id: todoId, title: newTitle.trim(), created: new Date().toISOString(), done: "" }]);
+    setTodos(list => [...list, { id: todoId, title: newTitle.trim(), created: new Date().toISOString(), done: "", createdBy: { by: "you" }, doneBy: null }]);
   });
 
   const deleteTodo = (todo: TodoRow) => run(async () => {
@@ -84,7 +142,12 @@ export function TodoPane({ taskId, refresh, run }: {
     },
     {
       key: "title", name: "Todo", width: "1fr", minWidth: 100, sortValue: t => t.title,
-      render: t => t.title, cellClass: t => t.done ? "todo--done" : undefined,
+      render: t => t.doneBy?.by !== "claude" ? t.title : <>
+        <span className="todo__title">{t.title}</span>
+        {t.doneBy?.by === "claude" && <span className="todo__by-claude"
+          title={`Completed by Claude${t.doneBy.name ? ` in '${t.doneBy.name}'` : ""}, ${new Date(t.done).toLocaleString()}`}>✓ Claude</span>}
+      </>,
+      cellClass: t => t.done ? "todo--done" : undefined,
       edit: { value: t => t.title, save: (t, title) => title.trim() && update(t, { title }), onClick: true }
     }
   ];
@@ -104,7 +167,9 @@ export function TodoPane({ taskId, refresh, run }: {
             { label: "Edit", action: () => edit("title") },
             { label: t.done ? "Mark as not done" : "Mark as done", action: () => update(t, { done: !t.done }) },
             "separator",
-            { label: "Delete…", action: () => void deleteTodo(t) }
+            { label: "Delete…", action: () => void deleteTodo(t) },
+            "separator",
+            { label: "Properties…", action: () => setProperties(t) }
           ]} />
       </div>
       <form className="pane__bar pane__bar--bottom todo__add" onSubmit={e => {
@@ -124,6 +189,7 @@ export function TodoPane({ taskId, refresh, run }: {
           Show completed{todos.some(t => t.done) && ` (${todos.filter(t => t.done).length})`}
         </label>
       </form>
+      {properties && <TodoDialog taskId={taskId} todo={properties} onClose={() => setProperties(null)} />}
     </div>
   );
 }

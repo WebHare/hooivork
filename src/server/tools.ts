@@ -9,6 +9,8 @@
      (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
      active right away after the user's /blocked, otherwise a proposal the user accepts first
+   - restart_hooivork asks the user to restart Hooivork's backend, with a reason, when Claude works on Hooivork itself
+     (restart.ts): every browser shows a dialog for it, and the user decides
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
    always loaded, not deferred behind ToolSearch, so Claude knows it has them. */
 
@@ -17,20 +19,22 @@ import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
 import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes, maxDraftFiles, maxDraftFilesBytes } from "./drafts.ts";
 import { getBaseUrl } from "./config.ts";
-import { describeWorkFolder, readState, type Conversation, type Task } from "./state.ts";
+import { describeWorkFolder, readState, type Conversation, type Task, type TodoActor } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
 import { addTodo, listTodos, setTodoDone } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
+import { requestRestart, type RestartAnswer } from "./restart.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
-    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location"].map(name => `mcp__${toolServerName}__${name}`));
+    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
+    the user to restart the backend (a dialog: the user decides) */
+export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -58,17 +62,24 @@ When the user explicitly asks you to archive this conversation, call archive_thi
 
 When the user marks this conversation as blocked (a message that starts with /blocked), call register_blocker: Hooivork then checks on a schedule whether the blocker is resolved, and tells the user, who continues the conversation. You may also propose a blocker yourself with register_blocker when you can't go on until something outside your control happens (a reply from someone, a pipeline or deploy to finish, a certain time): the user has to accept it first. Don't wait, sleep or poll for such things yourself.`;
 
-/** The todo tools, for the task the conversation belongs to */
-export function todoTools(taskId: string) {
+/** Who calls a tool: Claude in conversation `convId`, with the id of the tool call that Claude Code passes along in the
+    call's _meta (so the todo list can link to that spot in the chat) */
+function claudeActor(convId: string, extra: unknown): TodoActor {
+  const toolUseId = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta?.["claudecode/toolUseId"];
+  return typeof toolUseId === "string" && toolUseId ? { convId, toolUseId } : { convId };
+}
+
+/** The todo tools, for the task the conversation `convId` belongs to */
+export function todoTools(taskId: string, convId: string) {
   return {
     addTodo: tool("add_todo",
       "Add an item to the user's todo list of this workspace, which they see next to this conversation in Hooivork. Use it when the user asks you to remind them of something or to add something to their list. Also use it on your own, before ending your turn, for every step your reply leaves for the user to do: eg. store a secret in 1Password, fill in placeholder config values, rotate a leaked credential, run a command on a server, verify something after a deploy. Tell them you added it. Not for your own work steps. Items have no due date or time: if when matters, say it in the title.",
       {
         title: z.string().describe("Short and actionable, eg. \"Ask Jan to review the migration\" or \"Before the release: update the changelog\"")
       },
-      async ({ title }) => {
+      async ({ title }, extra) => {
         try {
-          await addTodo(taskId, title);
+          await addTodo(taskId, title, claudeActor(convId, extra));
           return { content: [{ type: "text", text: `Added to the todo list: ${title.trim()}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -98,9 +109,9 @@ export function todoTools(taskId: string) {
         todo_id: z.string().describe("The item's id, from list_todos"),
         done: z.boolean().describe("true: completed. false: to do again")
       },
-      async ({ todo_id, done }) => {
+      async ({ todo_id, done }, extra) => {
         try {
-          await setTodoDone(taskId, todo_id, done);
+          await setTodoDone(taskId, todo_id, done, claudeActor(convId, extra));
           const title = (await listTodos(taskId)).find(item => item.id === todo_id)?.title ?? todo_id;
           return { content: [{ type: "text", text: done ? `Completed on the todo list: ${title}` : `Back on the todo list: ${title}` }] };
         } catch (e) {
@@ -288,6 +299,35 @@ export function blockerTool(taskId: string, convId: string, approve: () => boole
     { alwaysLoad: true });
 }
 
+/** The restart_hooivork tool: asks the user to restart Hooivork's backend (see restart.ts) */
+export function restartTool(taskId: string, convId: string) {
+  return tool("restart_hooivork",
+    "Ask the user to restart Hooivork's backend: Hooivork shows them a dialog with your reason, and they choose to restart now or cancel. ONLY for when you work on Hooivork's own source code and a change you made needs a restart to take effect: a change to its backend (src/server, src/shared, src/plugins). UI changes (src/client) are hot-reloaded and need no restart. It waits for the user's answer. A restart ends every shell and cuts off every running Claude turn, this one too (the conversation can be continued after it), so call it as the very last step, after you finished and verified your work (the restarted backend must start) and told the user what you did: you may not get to say anything after it. When the user cancels, it tells you so. It refuses (and tells why) when Hooivork can't restart itself; then ask the user to restart it by hand.",
+    {
+      reason: z.string().describe("Why a restart is needed, shown to the user in the dialog, eg. 'The new restart_hooivork tool only exists after a restart of the backend'. One or two sentences, in the language of the conversation")
+    },
+    async ({ reason }, extra) => {
+      try {
+        if (!reason.trim())
+          throw new Error("Give the reason for the restart");
+        const state = await readState();
+        const task = state.tasks.find(t => t.id === taskId);
+        const conv = task?.conversations.find(c => c.id === convId);
+        const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
+        const { answer } = requestRestart({ reason: reason.trim(), taskId, convId, conversation: conv?.name ?? "", workspace: task?.title ?? "" }, signal);
+        const text: Record<RestartAnswer, string> = {
+          cancelled: "The user cancelled the restart. Hooivork's backend keeps running without your changes to it until it is restarted. Don't ask again unless the user asks you to.",
+          replaced: "Another conversation asked for a restart after you, and the user answers that request instead. Don't ask again unless the user asks you to.",
+          withdrawn: "The request was withdrawn: this tool call was stopped. The dialog stays open for the user to answer."
+        };
+        return { content: [{ type: "text", text: text[await answer] }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+      }
+    },
+    { alwaysLoad: true });
+}
+
 /** The server's instructions for a conversation: toolInstructions, and the conversation's own link */
 export function instructionsFor(taskId: string, convId: string) {
   return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
@@ -322,6 +362,6 @@ export function createToolServer({ cwd, taskId, convId, archive, approveBlocker 
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd))]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId, convId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
   });
 }
