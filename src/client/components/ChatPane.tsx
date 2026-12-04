@@ -12,7 +12,7 @@ import "../chat/chat.css";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
 import { hostOpensFiles, openInEditor, useCanOpenInEditor } from "../editor.ts";
-import { getConversationLink, hostOpensLinks, openConversationLink } from "../links.ts";
+import { getConversationLink, hostOpensLinks, openConversationLink, takeChatAnchor, useChatAnchor } from "../links.ts";
 import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
@@ -47,6 +47,11 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
   const { collapseToolCalls } = useSettings();
   const entries = useMemo(() => collapseToolCalls ? groupToolCalls(items) : items, [items, collapseToolCalls]);
+  /** Whether the items were fetched (at least once) for this conversation */
+  const [loaded, setLoaded] = useState(false);
+  /** A spot a link leads to (see useChatAnchor), and the key of the item shown for it, highlighted for a moment */
+  const anchorRequest = useChatAnchor(convId);
+  const [highlighted, setHighlighted] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -62,6 +67,8 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     setError("");
     setMenu(null);
     setOpenGroups(new Set);
+    setLoaded(false);
+    setHighlighted("");
     stickToBottom.current = true;
     viewer.current?.dispose();
     viewer.current = null;
@@ -73,6 +80,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
       },
       onResult: chat => {
         setItems(chat.items);
+        setLoaded(true);
         setContext(chat.context);
         setTurns(chat.turns ?? []); //a backend from before this change sends none
         setError("");
@@ -127,6 +135,30 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   useEffect(() => {
     onChangeKey?.(changeKey);
   }, [changeKey, onChangeKey]);
+
+  /* Go to the spot a link leads to, once the items are there: open its group of tool calls, and highlight it. It is
+     scrolled into view below, once it's rendered. Not found (eg. compacted away): the chat just opens */
+  useEffect(() => {
+    if (!anchorRequest || !loaded)
+      return;
+    takeChatAnchor(anchorRequest);
+    const item = items.find(i => i.key === anchorRequest.anchor || i.toolUseId === anchorRequest.anchor);
+    if (!item)
+      return;
+    const group = entries.find(entry => isToolGroup(entry) && entry.items.includes(item));
+    if (group)
+      toggleGroup(group.key, true);
+    stickToBottom.current = false;
+    setHighlighted(item.key);
+  }, [anchorRequest, loaded, items, entries]);
+
+  useEffect(() => {
+    if (!highlighted)
+      return;
+    content.current?.querySelector<HTMLElement>(`.chat__item[data-key="${CSS.escape(highlighted)}"]`)?.scrollIntoView({ block: "center" });
+    const timer = setTimeout(() => setHighlighted(""), 2500);
+    return () => clearTimeout(timer);
+  }, [highlighted]);
 
   //Keep showing the latest text, unless the user scrolled up
   useLayoutEffect(() => {
@@ -289,7 +321,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   }
 
   function renderItem(item: ChatItem) {
-    return <div key={item.key} data-key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }}
+    return <div key={item.key} data-key={item.key} className={`chat__item chat__item--${item.role}${item.key === highlighted ? " chat__item--highlighted" : ""}`} dangerouslySetInnerHTML={{ __html: item.html }}
       onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />;
   }
 

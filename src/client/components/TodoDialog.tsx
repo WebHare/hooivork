@@ -1,5 +1,5 @@
 /* A todo item's properties: its text (in a text area, to read and edit a long one), whether it's done, and when and
-   by whom it was added and completed, with a link to the conversation when that was Claude. See
+   by whom it was added and completed, with a link to the conversation (at the tool call) when that was Claude. See
    "Workspace todo lists" in doc/ui.md */
 
 import { useState } from "react";
@@ -18,9 +18,9 @@ function ActorLine({ actor, onOpen }: { actor: TodoRow["createdBy"]; onOpen: (li
     return <div className="todo-props__by">by you</div>;
   if (!actor.taskId)
     return <div className="todo-props__by">by Claude, in a conversation that no longer exists</div>;
-  const link: ConversationLink = { taskId: actor.taskId, convId: actor.convId };
+  const link: ConversationLink = { taskId: actor.taskId, convId: actor.convId, ...actor.toolUseId && { anchor: actor.toolUseId } };
   return <div className="todo-props__by">
-    by Claude in <a href={conversationHash(link)} title="Open the conversation"
+    by Claude in <a href={conversationHash(link)} title={actor.toolUseId ? "Open the conversation at this spot" : "Open the conversation"}
       onClick={event => {
         event.preventDefault();
         onOpen(link);

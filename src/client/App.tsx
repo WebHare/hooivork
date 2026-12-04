@@ -17,6 +17,7 @@ import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
+import { requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
@@ -239,12 +240,14 @@ export function App() {
     const hash = conversationHash(link);
     following.current = hash;
     try {
-      const found = await api.resolveConversationLink(link);
+      const found = await api.resolveConversationLink({ taskId: link.taskId, convId: link.convId });
       if (following.current !== hash)
         return; //another link is followed since
       const target = found.taskId ? found : fallback;
       replaceHash(selectionHash(target.taskId, target.convId));
       latest.current.selectLink(target);
+      if (link.anchor && found.convId === link.convId) //the hash loses the spot: the chat is told about it instead
+        requestChatAnchor(found.convId, link.anchor);
       if (found.problem)
         throw new Error(found.problem);
     } finally {

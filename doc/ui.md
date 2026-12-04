@@ -193,6 +193,13 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
   `#!/workspace/<workspace id>` for a workspace without a selected conversation. The ids are Hooivork's own: the
   workspace's UUID and the conversation's 12 hex digits in `workspaces.yml` (see [storage.md](storage.md)), not
   Claude's session id. Terminals have links too.
+- **A spot in a conversation.** A link to a conversation can lead to one item in its chat:
+  `…/conversation/<conversation id>/item/<anchor>`, where the anchor is the id of a tool call (`toolu_…`, which
+  stays the same) or a chat item's key (`<transcript entry id>-<block index>`). Following it selects the
+  conversation, scrolls its chat to that item (opening its group of tool calls if it is in one), and outlines it
+  for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
+  transcript was compacted, or it's a terminal), the conversation just opens. The todo list's properties dialog
+  links this way to the tool call that added or completed an item.
 - **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
   its draft id (see "Drafts" above). Before it's sent the link selects the draft; sending it starts the
   conversation under that id, so the hash stays the same and the link now opens the conversation. Claude gets the
@@ -523,7 +530,8 @@ conversations; the two share that column half and half, and the border between t
   - **Done**: a checkbox, to complete the item or make it to do again.
   - **Created** and **Completed**: the date and time, read-only ("Not yet" while it's to do). Below each: who
     did it, "by you" or "by Claude in *conversation*". The conversation's name links to it: clicking it closes the
-    dialog and opens the conversation, in the workspace it is in now. A conversation that no longer exists is
+    dialog and opens the conversation, in the workspace it is in now, at the tool call that did it (see "Links to
+    conversations" above). A conversation that no longer exists is
     named as such, without a link. Items from before this was recorded show only the time.
   - Nothing is stored until OK.
 - **In the workspace list**, the Todos column shows how many items are still to do (`3`), in both views. It is
