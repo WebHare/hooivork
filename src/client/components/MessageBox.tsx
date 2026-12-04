@@ -168,7 +168,11 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
           buttonRef={overlayButton} onDismiss={() => {
             cacheExpired.dismiss();
             setTimeout(() => draft.textareaRef.current?.focus()); //once the message box is no longer inert
-          }} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
+          }} onResumeAfterSummary={() => run(async () => {
+            //Leaves what you typed in the message box: it's for after the summary
+            if (conversation)
+              await api.sendMessage({ taskId, convId: conversation.id, text: "/resume-after-summary", images: [], files: [] });
+          })} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
       </div>
       <div className="message__footer">
         <button className="message__attach" title="Attach files" aria-label="Attach files" disabled={!hasWorkspace || cacheExpired.covered} onClick={() => fileInput.current?.click()}>📎</button>

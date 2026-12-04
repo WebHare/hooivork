@@ -26,7 +26,8 @@ message box" below) and two pulldowns, the permission mode and the model, with S
 right and the usage meter left of it (Claude's plan limits, see [usage.md](usage.md)). For a Claude conversation the
 context meter comes before that: how full its context is and how long its prompt cache stays warm (see "Context and
 prompt cache" in [conversations.md](conversations.md)). Once that cache has expired, an overlay covers the message box
-(not its footer) until you dismiss it, so you don't send a message that writes the whole context to the cache again. With a Claude conversation selected they are that conversation's settings and change it right away; with no
+(not its footer) until you dismiss it, so you don't send a message that writes the whole context to the cache again.
+Its buttons: write a message anyway, resume after a summary (`/resume-after-summary`), or archive the conversation. With a Claude conversation selected they are that conversation's settings and change it right away; with no
 conversation selected they are the defaults for new conversations. See "Permission mode and model" and "Starting a
 conversation" in [conversations.md](conversations.md).
 
