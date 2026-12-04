@@ -9,7 +9,8 @@ import { useEffect, useRef, type RefObject } from "react";
 import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { removeDraftFile, useDraft, writeDraft } from "../drafts.ts";
+import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
+import { isRestartCommand, restartFromCommand } from "../restart.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
@@ -85,8 +86,16 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   const sendMessage = () => run(async () => {
     if ((!message.trim() && !attachments.length && !files.length) || !taskId)
       return;
-    const images = toPromptImages(attachments);
     const sent = { taskId, convId: conversation?.id ?? draftId };
+    //"/restart": restart Hooivork's backend and reload the page, instead of sending it to Claude
+    if (isRestartCommand(message) && !attachments.length && !files.length) {
+      await restartFromCommand(async () => {
+        draft.clear(sent);
+        await whenDraftsSaved();
+      });
+      return;
+    }
+    const images = toPromptImages(attachments);
     if (conversation) {
       await api.sendMessage({ taskId, convId: conversation.id, text: message, images });
       draft.clear(sent);

@@ -140,6 +140,11 @@ export function flushDrafts() {
   }
 }
 
+/** Resolves once the drafts sent to the backend so far are saved (or failed), eg. before it restarts */
+export function whenDraftsSaved(): Promise<void> {
+  return saving;
+}
+
 /** The page goes away: hand the changed drafts to the browser, which sends them after the page is gone */
 function flushWhileLeaving() {
   clearTimeout(saveTimer);

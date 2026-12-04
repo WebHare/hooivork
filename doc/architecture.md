@@ -27,7 +27,8 @@ turns, stops Vite and exits.
 ### Restarting the backend
 
 The backend can restart itself, eg. to load a new version: the **Restart backend** button on the About page of the
-Settings dialog (see [settings.md](settings.md)), the API call `restartBackend`.
+Settings dialog (see [settings.md](settings.md)), the `/restart` command in the message box (see below), the API
+call `restartBackend`.
 
 - `npm run dev`, `npm start` and the `hooivork` command don't run `main.ts` themselves but the **launcher**
   (`launcher.ts`). It starts the backend as its child process, with the same arguments, and with Node's IPC channel
@@ -43,6 +44,23 @@ Settings dialog (see [settings.md](settings.md)), the API call `restartBackend`.
   the backend all apply after one, but changes to `launcher.ts` itself only after stopping and starting by hand.
 - A backend started without the launcher (`node src/server/main.ts`) has no channel: it can't restart itself. The
   About page says so and disables the button, and `restartBackend` fails.
+
+#### The /restart command
+
+Sending `/restart` in the message box (of a conversation, or the box that starts a new one) restarts the backend and
+reloads the page, instead of sending it to Claude. Only the command on its own counts (spaces around it are fine): a
+message that merely starts with `/restart`, or has images attached, goes to Claude as usual. Claude Code's own
+`/restart` only works in its interactive terminal app, never through the SDK, so this hides nothing.
+
+- When nothing is working (`getRestartImpact` finds no conversation with a running turn or background task, and
+  no terminal running a command), it restarts right away, without asking.
+- Otherwise it asks first, like the About page's button, with what a restart would interrupt. Cancel keeps
+  `/restart` in the message box.
+- It clears the message box (and waits for that draft to be saved) before it restarts, then waits for the new
+  backend (its start time differs) and reloads the page, so the UI also picks up client changes that hot reloading
+  doesn't. When no new backend answers within a minute, it shows an error.
+- A backend that can't restart itself (not started by the launcher) gives an error, and the message stays.
+- It is handled in the browser (`MessageBox.tsx`, `restart.ts`); the backend's `sendMessage` doesn't know it.
 
 #### Claude asks for a restart
 
@@ -133,7 +151,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
-| `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, and what a restart would interrupt (see "Restarting the backend") |
+| `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, the `/restart` command, and what a restart would interrupt (see "Restarting the backend") |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |
