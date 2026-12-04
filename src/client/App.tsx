@@ -15,6 +15,7 @@ import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx"
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { TaskDialog } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
+import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
@@ -458,6 +459,7 @@ export function App() {
         <button disabled={!task} onClick={() => setDialog("task")}>Properties</button>
         <button disabled={!task} onClick={() => void deleteTask(task)}>Delete</button>
         <span className="toolbar__spacer" />
+        <UpdateIndicator />
         <button aria-pressed={!changesHidden} onClick={() => setChangesHidden(changesHidden ? "" : "1")}
           title="Show the git commits, changed files and diff above a Claude conversation">Changes</button>
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}

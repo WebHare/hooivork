@@ -26,6 +26,8 @@ import { describeWorkFolder, findConversation, findConversationTask, getConversa
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
+import type { UpdateMonitor } from "./updates.ts";
+import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
@@ -63,6 +65,8 @@ export interface Services {
   blockers?: BlockerRunner;
   /** Claude's plan usage limits, for the usage meter. Not in the tests: it would start the real Claude Code */
   usage?: UsageMonitor;
+  /** The update status of Hooivork's own checkout, for the update indicator. Not in the tests */
+  updates?: UpdateMonitor;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -1099,6 +1103,18 @@ export function createAPI(services: Services) {
     /** Fetch Claude's plan usage limits now, eg. when you open the usage popup */
     async refreshUsage(): Promise<UsageReport | null> {
       return await services.usage?.refresh() ?? null;
+    },
+
+    /** How Hooivork's own git checkout compares to its main branch (see updates.ts), null when it doesn't run from a
+        checkout or it isn't known yet. Every browser gets it pushed when it changes */
+    async getUpdateStatus(): Promise<UpdateStatus | null> {
+      return services.updates?.current ?? null;
+    },
+
+    /** Look at Hooivork's own checkout again now (and fetch, unless that was done within the last minute), eg. when
+        you open the update indicator's popup */
+    async refreshUpdateStatus(): Promise<UpdateStatus | null> {
+      return await services.updates?.refresh({ fetch: true }) ?? null;
     },
 
     /** The global settings (see settings.ts) */

@@ -228,6 +228,35 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
   chat to a conversation of its own workspace selects it in the view; one to another workspace opens in the
   browser (see [vscode-extension.md](vscode-extension.md)).
 
+### The update indicator
+
+Left of the **Changes** button the toolbar shows how Hooivork's own git checkout (the folder it runs from) compares
+to its main branch. It is only shown when Hooivork runs from a git checkout of its own: not when it is installed
+from npm, nor when its folder is just a folder inside some other repository. (What to show then is still to be
+decided.) It shows one of these, checked in this order:
+
+| Label | When |
+|---|---|
+| **Updates available** | The main branch (`origin/main`, else `origin/master`, else the main branch of another remote) has commits that the checkout doesn't have: it is behind main, or on a branch that is behind main. Also when there are local changes too |
+| **Dirty** | No updates, but there are uncommitted changes (also new, untracked files) |
+| **Unmerged** | No updates and everything is committed, but the checkout has commits that aren't on the main branch of any remote yet: they need an automerge or a pull request |
+| **Up-to-date** | None of these |
+
+Without any main branch it can't tell whether there are updates, and only says Dirty or Up-to-date.
+
+Clicking it opens a popup with the details: what the state means, the folder, the branch and commit, the origin, the
+branch it compares with, when it was fetched last (and why that failed, if it did), the commits on the main branch
+that the checkout lacks, its commits that aren't on a main branch, and its uncommitted changes (at most 20 of each,
+with the total). Opening the popup or **Check now** looks again right away. Escape or clicking elsewhere closes it.
+
+The backend (`updates.ts`) looks at the checkout every minute and pushes the status to the browsers when it
+changed. It doesn't fetch, except when the checkout's `origin` is GitHub's `WebHare/hooivork` (over HTTPS or SSH):
+then it fetches `main` into `origin/main` every 30 minutes (and when you open the popup, at most once a minute), from
+the public HTTPS URL `https://github.com/WebHare/hooivork.git`, also when the checkout uses SSH. It never asks for a
+password: credential helpers, askpass programs and terminal prompts are turned off, so the fetch simply fails (shown
+in the popup) when that repository isn't public. A checkout of any other origin compares with what was fetched last
+by hand.
+
 ## Folders and changes
 
 For a Claude conversation, the right column shows, above the chat, a section with two columns:

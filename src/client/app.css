@@ -102,6 +102,99 @@ textarea {
   color: var(--error);
 }
 
+/* The update indicator left of the Changes button (components/UpdateIndicator.tsx) */
+.updates {
+  position: relative;
+}
+
+.updates__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+}
+
+.updates__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+
+  .updates__pill--updates > & {
+    background: #0e639c;
+  }
+
+  .updates__pill--dirty > & {
+    background: #f59e0b;
+  }
+
+  .updates__pill--unmerged > & {
+    background: #8b5cf6;
+  }
+}
+
+.updates__pill--updates {
+  font-weight: 600;
+}
+
+.updates__popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 420px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.15);
+}
+
+.updates__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: 12px;
+
+  & dt {
+    color: var(--muted);
+  }
+
+  & dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.updates__sectionhead {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.updates__list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+}
+
+.updates__error {
+  color: var(--error);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.updates__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .error {
   color: var(--error);
   background: #fdecee;

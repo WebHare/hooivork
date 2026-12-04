@@ -48,6 +48,7 @@ turns, stops Vite and exits.
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
+| `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
@@ -87,6 +88,7 @@ increasing delay while it keeps failing). Its output appears in the backend's ou
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
+| `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |
 | `components/CacheExpiredOverlay.tsx` | The overlay over the message box once the prompt cache expired (see conversations.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
@@ -130,7 +132,7 @@ returns (`src/server/api.ts`) is a call. The client imports that object's type, 
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
 both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`), the usage report
-(`usage.ts`) and the format of links to conversations (`links.ts`).
+(`usage.ts`), the update status (`updates.ts`) and the format of links to conversations (`links.ts`).
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 
@@ -139,6 +141,7 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 | `changed` | to browser | Tasks, conversations or their statuses changed: fetch the lists again |
 | `settings` | to browser | The global settings changed (also in another browser), with the new settings |
 | `usage` | to browser | Claude's plan usage limits were fetched again, with the new report (see usage.md) |
+| `updates` | to browser | The update status of Hooivork's own checkout changed, with the new status (see "The update indicator" in ui.md) |
 | `notify` | to browser | A conversation or terminal wants attention: the browser may show a desktop notification (see notifications.md) |
 | `chat.watch` | to backend | Push the live state of this conversation |
 | `view` | to backend | The conversation or terminal the user has selected, and whether the browser tab is visible (sent again when either changes). Showing it in a visible tab marks it read |

@@ -3,6 +3,7 @@
 
 import type { Settings } from "./settings.ts";
 import type { UsageReport } from "./usage.ts";
+import type { UpdateStatus } from "./updates.ts";
 
 /** Browser to backend */
 export type ClientMessage =
@@ -30,6 +31,8 @@ export type ServerMessage =
   | { type: "plugins" }
   /** Claude's plan usage limits were fetched again (see server/usage.ts) */
   | { type: "usage"; usage: UsageReport }
+  /** The update status of Hooivork's own checkout changed (see server/updates.ts) */
+  | { type: "updates"; status: UpdateStatus }
   | ChatLiveMessage
   | TermDataMessage
   | { type: "term.error"; attachId: number; message: string }

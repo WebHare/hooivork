@@ -26,6 +26,7 @@ import { BlockerRunner } from "./blockers.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
 import { UsageMonitor } from "./usage.ts";
+import { UpdateMonitor } from "./updates.ts";
 import { setLastMessage } from "./state.ts";
 import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
@@ -76,7 +77,7 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, blockers: new BlockerRunner };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, updates: new UpdateMonitor, blockers: new BlockerRunner };
   await services.terminals.recoverSessions();
   //Keep the readable log in the task's folder up to date
   services.conversations.on("turnEnded", (taskId: string, convId: string) => {
@@ -85,6 +86,7 @@ async function main() {
   //A turn used some of Claude's plan limits: fetch them again for the usage meter
   services.conversations.on("turnEnded", () => services.usage?.turnEnded());
   services.usage!.start();
+  services.updates!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
   trackUnread([services.conversations, services.terminals, services.blockers!], push);
@@ -170,6 +172,7 @@ async function main() {
     services.conversations.close();
     services.blockers?.close();
     services.usage?.stop();
+    services.updates?.stop();
     vite?.stop();
     process.exit(0);
   }
