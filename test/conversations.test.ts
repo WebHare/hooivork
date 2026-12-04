@@ -382,6 +382,7 @@ test("Claude gets the other folders of the workspace, as they are at the start o
   assert.equal(claude.turns[0].options.cwd, home);
   assert.deepEqual(claude.turns[0].options.additionalDirectories, []);
   assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, "1", "Claude reads their CLAUDE.md files too");
+  assert.ok(claude.turns[0].options.allowedTools?.includes("mcp__hooivork__restart_hooivork"), "Hooivork's tools are allowed by a rule, so auto mode's classifier doesn't refuse them");
 
   const setFolders = (...values: string[]) => api.updateTask({ taskId, title: "Test", folders: values.map(value => ({ type: "folder", value })) });
   await setFolders(home, extra);

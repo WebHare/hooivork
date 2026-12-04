@@ -769,6 +769,9 @@ export class ConversationRunner extends EventEmitter {
           promptSuggestions: true,
           abortController: proc.abort,
           canUseTool: this.canUseTool(proc),
+          /* Hooivork's own tools need no permission (see allowedTools). canUseTool alone isn't enough: in auto mode
+             Claude Code's classifier decides before it would be asked, and can refuse them. Allow rules come first */
+          allowedTools: [...allowedTools],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId) }) },
