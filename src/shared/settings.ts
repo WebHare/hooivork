@@ -16,6 +16,14 @@ export interface Settings {
   /** The editor that Open in editor opens a file in: the id of an editor a plugin adds ("<plugin>:<id>", see
       shared/editors.ts). Empty, or an editor that isn't available: the first one that is */
   editor: string;
+  /** Extra addresses the backend listens on, next to the one in config.yml. See "Listeners" in doc/settings.md */
+  listeners: Listener[];
+}
+
+/** An extra address to listen on: a host name or IP address (IPv6 without brackets), and a port */
+export interface Listener {
+  host: string;
+  port: number;
 }
 
 export const defaultSettings: Settings = {
@@ -24,7 +32,8 @@ export const defaultSettings: Settings = {
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
   blockerModel: "haiku",
-  editor: ""
+  editor: "",
+  listeners: []
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
@@ -40,3 +49,32 @@ export const blockerMaxIntervalRange = [5, 7 * 24 * 60] as const;
 
 /** The shortest time between two checks of a blocker, in minutes */
 export const blockerMinInterval = 5;
+
+const hostnamePattern = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const ipv6Pattern = /^[0-9a-f:.]+$/;
+
+/** A listener's host as it is stored: lower case, an IPv6 address without brackets */
+export function normalizeListenerHost(host: string) {
+  return host.trim().toLowerCase().replace(/^\[(.*)\]$/, "$1");
+}
+
+/** Why this listener can't be stored, or "" if it can. Its host must be normalized (normalizeListenerHost) */
+export function getListenerError(listener: Listener): string {
+  const { host, port } = listener;
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    return "The port must be a number from 1 to 65535";
+  if (typeof host !== "string" || !host)
+    return "Enter a host name or IP address";
+  if (host.includes(":") ? !ipv6Pattern.test(host) : !hostnamePattern.test(host))
+    return `'${host}' isn't a host name or IP address`;
+  /* Hooivork only accepts requests whose Host header is one of its addresses, and a browser never sends the
+     wildcard address there: requests to such a listener would all be refused */
+  if (/^0+(\.0+){3}$/.test(host) || /^[0:]+$/.test(host))
+    return "Listening on every address isn't possible: requests must name the address. Enter a specific host name or IP address";
+  return "";
+}
+
+/** The Host header (also an Origin's host) that a browser sends for this listener */
+export function getListenerHostHeader({ host, port }: Listener) {
+  return `${host.includes(":") ? `[${host}]` : host}:${port}`;
+}

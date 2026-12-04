@@ -1,7 +1,7 @@
 /* The global settings (see shared/settings.ts and doc/settings.md) */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, type Settings } from "../../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, getListenerError, getListenerHostHeader, normalizeListenerHost, type Listener, type Settings } from "../../shared/settings.ts";
 import { chooseEditor } from "../../shared/editors.ts";
 import { availableEditors } from "../editor.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
@@ -39,6 +39,7 @@ function getPages(plugins: PluginInfo[]): Page[] {
     { key: "general", title: "General", render: () => <GeneralSettings /> },
     { key: "blockers", title: "Blockers", render: () => <BlockerSettings /> },
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
+    { key: "listeners", title: "Listeners", render: () => <ListenersSettings /> },
     ...plugins.filter(p => p.enabled && (p.settingFields.length || p.settingsActions.length)).map(p => ({
       key: `plugin:${p.name}`, title: p.title, render: () => <PluginSettings key={p.name} name={p.name} />
     })),
@@ -209,6 +210,121 @@ function BlockerSettings() {
       </select>
       <div className="hint">A smaller model costs less; a larger one is better at checks that need several steps.</div>
     </div>
+    {error && <div className="error">{error}</div>}
+  </>;
+}
+
+type ListenerInfo = Awaited<ReturnType<typeof api.getListeners>>;
+
+/** Whether a listener's host is only reachable from this machine */
+function isLoopback(host: string) {
+  return host === "localhost" || host === "::1" || /^127\./.test(host);
+}
+
+/** The extra addresses the backend listens on (the `listeners` setting), next to the one of config.yml. A change
+    applies right away */
+function ListenersSettings() {
+  const settings = useSettings();
+  const [info, setInfo] = useState<ListenerInfo | null>(null);
+  const [host, setHost] = useState("");
+  const [port, setPort] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const stored = JSON.stringify(settings.listeners);
+
+  //Fetch the states again when the listeners change, also in another browser
+  useEffect(() => {
+    api.getListeners().then(setInfo, (e: Error) => setError(e.message));
+  }, [stored]);
+
+  async function save(listeners: Listener[]) {
+    setBusy(true);
+    setError("");
+    try {
+      await saveSettings({ listeners });
+      setInfo(await api.getListeners());
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function add() {
+    const listener = { host: normalizeListenerHost(host), port: Number(port.trim() || NaN) };
+    const problem = getListenerError(listener);
+    if (problem)
+      return setError(problem);
+    const key = getListenerHostHeader(listener);
+    if (settings.listeners.some(l => getListenerHostHeader(l) === key) || (info?.main && getListenerHostHeader(info.main) === key))
+      return setError(`Hooivork already listens on ${key}`);
+    if (await save([...settings.listeners, listener])) {
+      setHost("");
+      setPort("");
+    }
+  }
+
+  async function retry() {
+    setBusy(true);
+    setError("");
+    try {
+      const listeners = await api.retryListeners();
+      setInfo(current => current && { ...current, listeners });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const statuses = new Map(info?.listeners.map(l => [getListenerHostHeader(l), l]));
+  const anyFailed = info?.listeners.some(l => l.state === "failed");
+
+  return <>
+    <div className="hint">Hooivork can listen on more addresses than the one in config.yml, eg. a name on a VPN. Every address needs the access token: log in there by opening the URL Hooivork printed at startup with this address instead. A change applies right away; removing an address cuts off the browsers connected through it.</div>
+    <div className="listeners-warning">Whoever can reach an address gets a shell as you once they have the token, and the connection isn't encrypted (plain http). Only add addresses on networks you trust, such as a VPN.</div>
+    <div className="field">
+      <div className="field__label">Addresses</div>
+      <table className="listeners">
+        <tbody>
+          {info?.main && <tr>
+            <td><code>http://{getListenerHostHeader(info.main)}/</code></td>
+            <td className="hint">From config.yml</td>
+            <td />
+          </tr>}
+          {settings.listeners.map(listener => {
+            const key = getListenerHostHeader(listener);
+            const status = statuses.get(key);
+            return (
+              <tr key={key}>
+                <td><code>http://{key}/</code></td>
+                <td className={status?.state === "failed" ? "error" : "hint"}>
+                  {!status ? "…" : status.state === "failed" ? `Failed: ${status.error}` : isLoopback(listener.host) ? "Listening" : "Listening (reachable from the network)"}
+                </td>
+                <td><button type="button" disabled={busy} onClick={() => void save(settings.listeners.filter(l => l !== listener))}>Remove</button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {anyFailed && <div><button type="button" disabled={busy} onClick={() => void retry()}>Try again</button></div>}
+    </div>
+    <form className="field" onSubmit={e => {
+      e.preventDefault();
+      void add();
+    }}>
+      <div className="field__label">Add an address</div>
+      <div className="listeners__add">
+        <input type="text" aria-label="Host name or IP address" placeholder="Host name or IP address" value={host} spellCheck={false} autoComplete="off"
+          onChange={e => setHost(e.target.value)} />
+        <input type="number" aria-label="Port" placeholder="Port" min={1} max={65535} step={1} value={port}
+          onChange={e => setPort(e.target.value)} />
+        <button type="submit" disabled={busy || !host.trim() || !port.trim()}>Add</button>
+      </div>
+      <div className="hint">A host name must be one of this machine's own (eg. its name on a VPN); listening on every address (0.0.0.0) isn't possible.</div>
+    </form>
     {error && <div className="error">{error}</div>}
   </>;
 }

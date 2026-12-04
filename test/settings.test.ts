@@ -73,3 +73,22 @@ test("the editor is the one of the setting, otherwise the first, and its URL is 
   assert.equal(editorUrl(nova, "/a b/c&d.ts", 12), "nova://open?path=%2Fa%20b%2Fc%26d.ts&line=12");
   assert.equal(editorUrl(nova, "/a/c.ts"), "nova://open?path=%2Fa%2Fc.ts");
 });
+
+test("the listeners are valid addresses, each once, stored normalized", async () => {
+  assert.deepEqual(defaultSettings.listeners, []);
+  const listeners = [{ host: "127.0.0.2", port: 7800 }, { host: "arnold.example.ts.net", port: 7801 }, { host: "fd7a::1", port: 7802 }];
+  assert.deepEqual((await updateSettings({ listeners })).listeners, listeners);
+  assert.deepEqual((await readSettings()).listeners, listeners);
+  await assert.rejects(updateSettings({ listeners: [{ host: "0.0.0.0", port: 7800 }] }), /Invalid value for setting 'listeners'/);
+  await assert.rejects(updateSettings({ listeners: [{ host: "::", port: 7800 }] }), /Invalid value/);
+  await assert.rejects(updateSettings({ listeners: [{ host: "a b", port: 7800 }] }), /Invalid value/);
+  await assert.rejects(updateSettings({ listeners: [{ host: "localhost", port: 70000 }] }), /Invalid value/);
+  await assert.rejects(updateSettings({ listeners: [{ host: "Localhost", port: 7800 }] }), /Invalid value/, "not normalized");
+  await assert.rejects(updateSettings({ listeners: [{ host: "localhost", port: 7800 }, { host: "localhost", port: 7800 }] }), /Invalid value/, "twice");
+  await assert.rejects(updateSettings({ listeners: "localhost:7800" as unknown as [] }), /Invalid value/);
+
+  //In the file, invalid ones and doubles are left out
+  writeFileSync(path.join(home, "settings.yml"), "listeners:\n  - { host: Arnold.Local, port: 7800 }\n  - { host: arnold.local, port: 7800 }\n  - { host: 0.0.0.0, port: 7801 }\n  - { host: '[::1]', port: 7802 }\n  - nonsense\n");
+  assert.deepEqual((await readSettings()).listeners, [{ host: "arnold.local", port: 7800 }, { host: "::1", port: 7802 }]);
+  await updateSettings({ listeners: [] });
+});

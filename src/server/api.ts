@@ -29,6 +29,8 @@ import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
+import type { Listener } from "../shared/settings.ts";
+import type { ListenerStatus, Listeners } from "./listeners.ts";
 import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Blocker, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
@@ -80,6 +82,8 @@ export interface Services {
   /** Claude Code's commands and skills, for the menu of the message box. Not in most tests: it would start the real
       Claude Code */
   slashCommands?: SlashCommandSource;
+  /** The address of config.yml, and the extra listeners (see listeners.ts). Set by main.ts; not in the tests */
+  listeners?: { main: Listener; listeners: Listeners };
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -1256,6 +1260,21 @@ export function createAPI(services: Services) {
     /** Change global settings. Every browser gets them pushed */
     async updateSettings(changes: Partial<Settings>): Promise<Settings> {
       return await updateSettings(changes);
+    },
+
+    /** The addresses the backend listens on: the one of config.yml, and the state of each extra listener (the
+        `listeners` setting), once its last change has been applied */
+    async getListeners(): Promise<{ main: Listener | null; listeners: ListenerStatus[] }> {
+      const { main = null, listeners } = services.listeners ?? {};
+      return { main, listeners: listeners ? await listeners.getStatus() : [] };
+    },
+
+    /** Try the extra listeners that failed again (eg. once the network they're on is up) */
+    async retryListeners(): Promise<ListenerStatus[]> {
+      if (!services.listeners)
+        return [];
+      await services.listeners.listeners.apply((await readSettings()).listeners);
+      return await services.listeners.listeners.getStatus();
     }
   };
 }

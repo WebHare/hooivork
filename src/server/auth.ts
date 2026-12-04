@@ -1,5 +1,5 @@
 /* Access control. Hooivork gives whoever can reach it a shell as you, so:
-   - it listens on a loopback address only (see config.ts)
+   - it listens on a loopback address only (see config.ts), and on the extra listeners you add (see listeners.ts)
    - every request needs the access token, which is created on first start and kept in ~/.hooivork/token. Opening
      the URL printed at startup (/?token=...) stores it in a cookie
    - the Host and Origin headers must be ours, so a web page on another site can't reach us through the browser
@@ -33,6 +33,8 @@ function isSame(a: string, b: string) {
 export class Auth {
   private token: string;
   private allowedHosts: Set<string>;
+  /** The Host headers of the extra listeners (see listeners.ts) */
+  private extraHosts = new Set<string>();
   /** Browsers don't separate cookies by port, so each instance (eg. a test instance next to the real one) needs its own name */
   private cookieName: string;
 
@@ -42,15 +44,26 @@ export class Auth {
     this.allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`, `${host}:${port}`]);
   }
 
+  /** Also accept these Host headers (eg. "arnold.local:7800"): those of the extra listeners. Replaces the previous
+      ones */
+  setExtraHosts(hosts: string[]) {
+    this.extraHosts = new Set(hosts.map(host => host.toLowerCase()));
+  }
+
+  private isAllowedHost(host: string) {
+    host = host.toLowerCase();
+    return this.allowedHosts.has(host) || this.extraHosts.has(host);
+  }
+
   /** Is this request addressed to us, and not sent by a page of another site? */
   isOurs(req: IncomingMessage) {
-    if (!this.allowedHosts.has(req.headers.host ?? ""))
+    if (!this.isAllowedHost(req.headers.host ?? ""))
       return false;
     const origin = req.headers.origin;
     if (!origin)
       return true;
     try {
-      return this.allowedHosts.has(new URL(origin).host);
+      return this.isAllowedHost(new URL(origin).host);
     } catch {
       return false;
     }

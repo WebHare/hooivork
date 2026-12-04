@@ -16,6 +16,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import * as http from "node:http";
 import { fileURLToPath } from "node:url";
+import type { Duplex } from "node:stream";
 import { parseArgs } from "node:util";
 import sirv from "sirv";
 import { WebSocketServer } from "ws";
@@ -23,6 +24,8 @@ import { createAPI, type Services } from "./api.ts";
 import { Auth, loadToken } from "./auth.ts";
 import { writeChatLog } from "./chatlog.ts";
 import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl } from "./config.ts";
+import { Listeners } from "./listeners.ts";
+import { readSettings, settingsEvents, type Settings } from "./settings.ts";
 import { ConversationRunner } from "./conversations.ts";
 import { SlashCommandSource } from "./slashcommands.ts";
 import { BlockerRunner } from "./blockers.ts";
@@ -115,7 +118,7 @@ async function main() {
     serveStatic = sirv(clientDir, { single: true, etag: true });
   }
 
-  const server = http.createServer((req, res) => {
+  const handleRequest: http.RequestListener = (req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://localhost");
       if (!auth.isOurs(req))
@@ -152,10 +155,10 @@ async function main() {
       else
         res.destroy();
     });
-  });
+  };
 
   const wss = new WebSocketServer({ noServer: true });
-  server.on("upgrade", (req, socket, head) => {
+  const handleUpgrade = (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!auth.isOurs(req) || !auth.hasValidCookie(req)) {
       socket.destroy();
       return;
@@ -166,7 +169,14 @@ async function main() {
       vite.handleUpgrade(req, socket, head); //Vite's HMR connection
     else
       socket.destroy();
-  });
+  };
+
+  const server = http.createServer(handleRequest);
+  server.on("upgrade", handleUpgrade);
+  //The extra addresses of the `listeners` setting, see listeners.ts
+  const listeners = new Listeners({ auth, handleRequest, handleUpgrade });
+  services.listeners = { main: { host: config.host, port }, listeners };
+  settingsEvents.on("changed", (settings: Settings) => void listeners.apply(settings.listeners));
 
   let stopping = false;
   function stop() {
@@ -195,13 +205,18 @@ async function main() {
     vite?.stop();
     process.exit(1);
   });
-  server.listen(port, config.host, () => {
+  server.listen(port, config.host, async () => {
     const url = getBaseUrl();
     const plugins = getLoadedPlugins().map(p => p.name).join(", ") || "none";
     console.log(`Hooivork is running${args.dev ? " (development: the UI is served by Vite)" : ""}`);
     console.log(`  Open:    ${url}?token=${encodeURIComponent(auth.getToken())}`);
     console.log(`  Data:    ${homeDir}`);
     console.log(`  Plugins: ${plugins}`);
+    try {
+      await listeners.apply((await readSettings()).listeners);
+    } catch (e) {
+      console.error(`Cannot read the settings for the extra listeners: ${(e as Error).message}`);
+    }
     if (args.open)
       execFile(process.platform === "darwin" ? "open" : "xdg-open", [`${url}?token=${encodeURIComponent(auth.getToken())}`], () => { });
   });

@@ -1013,6 +1013,58 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+/* The Listeners page of the settings dialog */
+
+.listeners-warning {
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: light-dark(#fef3c7, #3d3110);
+  color: light-dark(#78350f, #fcd98a);
+}
+
+.listeners {
+  width: 100%;
+  border-collapse: collapse;
+
+  & td {
+    padding: 4px 12px 4px 0;
+    vertical-align: middle;
+  }
+
+  /* The address, and the Remove button, stay on one line; the state takes the room that is left */
+  & td:first-child {
+    white-space: nowrap;
+  }
+
+  & td:nth-child(2) {
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  & td:last-child {
+    padding-right: 0;
+    white-space: nowrap;
+  }
+
+  & td.error {
+    padding: 2px 8px;
+  }
+}
+
+.listeners__add {
+  display: flex;
+  gap: 8px;
+
+  & input[type="text"] {
+    flex: 1;
+    min-width: 0;
+  }
+
+  & input[type="number"] {
+    width: 8em;
+  }
+}
+
 /* Claude's request to restart the backend */
 
 .restart-request {
