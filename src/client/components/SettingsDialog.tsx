@@ -48,9 +48,9 @@ function getPages(plugins: PluginInfo[]): Page[] {
 
 /** The settings dialog, like macOS Settings: a sidebar with pages on the left, and every change applies right away
     (there is no OK or Cancel) */
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
+export function SettingsDialog({ initialPage = "general", onClose }: { initialPage?: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [page, setPage] = useState("general");
+  const [page, setPage] = useState(initialPage);
   const pages = getPages(usePlugins());
 
   useEffect(() => {

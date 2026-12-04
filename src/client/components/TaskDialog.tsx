@@ -5,9 +5,16 @@ import { api, type FolderInfo, type WorkFolderTypeInfo } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
 import { AddFolder } from "./AddFolder.tsx";
 
-/** `taskId` empty: add a new workspace, and call `onAdded` with its id. */
-export function TaskDialog({ taskId, onClose, onAdded }: { taskId: string; onClose: () => void; onAdded?: (taskId: string) => void }) {
-  const [loaded, setLoaded] = useState(!taskId);
+/** A new workspace's title and folders to start the dialog with */
+export interface NewTaskPrefill {
+  title: string;
+  folders: Array<{ type: string; value: string }>;
+}
+
+/** `taskId` empty: add a new workspace, and call `onAdded` with its id. `prefill`: fill in a new workspace's title and
+    folders (eg. from the welcome page) */
+export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: string; prefill?: NewTaskPrefill; onClose: () => void; onAdded?: (taskId: string) => void }) {
+  const [loaded, setLoaded] = useState(!taskId && !prefill);
   const [title, setTitle] = useState("");
   /** The primary folder first, with what they resolve to */
   const [folders, setFolders] = useState<FolderInfo[]>([]);
@@ -16,19 +23,27 @@ export function TaskDialog({ taskId, onClose, onAdded }: { taskId: string; onClo
 
   useEffect(() => {
     let stopped = false;
-    Promise.all([taskId ? api.getTask({ taskId }) : null, api.getWorkFolderTypes()]).then(([task, loadedTypes]) => {
+    Promise.all([
+      taskId ? api.getTask({ taskId }) : null,
+      api.getWorkFolderTypes(),
+      !taskId && prefill ? api.resolveFolders({ folders: prefill.folders }) : null
+    ]).then(([task, loadedTypes, prefilledFolders]) => {
       if (stopped)
         return;
       setTypes(loadedTypes);
       if (task) {
         setTitle(task.title);
         setFolders(task.folders);
+      } else if (prefill && prefilledFolders) {
+        setTitle(prefill.title);
+        setFolders(prefilledFolders);
       }
       setLoaded(true);
     }, (e: Error) => !stopped && setLoadError(e.message));
     return () => {
       stopped = true;
     };
+    //prefill is only read when the dialog opens
   }, [taskId]);
 
   const dialogTitle = taskId ? "Workspace properties" : "New workspace";

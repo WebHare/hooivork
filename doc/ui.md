@@ -440,6 +440,22 @@ conversations, terminals and todo list. The code calls workspaces *tasks* (`Task
 
 The dialog has the title and the folders. A title is required. Nothing is stored until OK.
 
+### Welcome
+
+While there are no workspaces (a new installation, or after deleting the last one), the chat pane shows a welcome
+page instead of "Select a workspace". It goes away as soon as a workspace exists. It says:
+
+- **Settings › Plugins**: a link that opens the Settings dialog on its Plugins page, to enable the software you work
+  with.
+- **Add a workspace**: a link that opens the New workspace dialog, like the toolbar button. And **set one up for your
+  home folder**: the same dialog filled in with the title "Home" and your home folder as its only folder. You can
+  still change it, nothing is stored until Add.
+- **A warning when Claude probably can't start.** The backend (`getWelcome`, `checkClaude` in `claude.ts`) looks
+  for the Claude Code executable the Agent SDK starts (the native binary in its package for this platform), runs
+  its `auth status` with the environment conversations get, and warns when it is missing, can't be started, or
+  isn't logged in, with what to do about it. Without a warning, it notes when there is no `claude` command on the
+  PATH (needed to continue a conversation in a terminal, not for Hooivork's own conversations).
+
 ### Folders
 
 - **The primary folder** is the first one, marked Primary. Claude conversations and terminals of the workspace start
