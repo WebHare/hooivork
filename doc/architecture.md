@@ -97,6 +97,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
+| `summaryresume.ts`, `summarizer.ts` | `/resume-after-summary`: the command, the message a new session starts with and what is kept of each time it was used; and asking Haiku for the summary of a transcript (see "Resuming after a summary" in conversations.md) |
 | `blockers.ts` | Blockers: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |

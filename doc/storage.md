@@ -202,6 +202,14 @@ tasks:
             lastFinding: No reply yet.  # what the last check found
             ended: ...                  # optional: when it was resolved or stopped
             handled: ...                # optional: when you continued or dismissed it; then it's only history
+        summaryResumes:                 # optional: each /resume-after-summary, see "Resuming after a summary" in conversations.md
+          - at: 2026-12-04T09:12:00.000Z
+            sessionId: 7c1d02aa-91f3-...  # the Claude session that was summarized (sessionId above: the one after it)
+            before: { responses: 212, input: 4100, output: 96000, cacheRead: 31000000, cacheWrite: 820000, costUsd: 24.31 }
+                                        # what the whole conversation had used until then (estimated; unpricedModels:
+                                        # the models that aren't in the cost)
+            model: claude-haiku-5-5     # the model that wrote the summary
+            summary: { responses: 1, input: 88000, output: 1900, cacheRead: 0, cacheWrite: 0, costUsd: 0.0098 }
       - id: b126d0c25465
         type: terminal                  # a terminal (no type: a Claude conversation)
         name: Fix the frobnicator shell

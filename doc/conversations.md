@@ -360,6 +360,90 @@ one of your messages: right click the message (your bubble in the chat) and choo
   files (Claude Code's checkpoints) isn't copied, and the files in the folder aren't reset: the fork goes on with them
   as they are now.
 
+## Resuming after a summary
+
+A long conversation makes every message expensive: the whole context is sent (or read from the cache) again each
+time. Sending `/resume-after-summary` to a conversation replaces that context by a summary of it, and goes on from
+there:
+
+1. The backend takes the conversation's transcript so far and asks **Haiku** to summarize it.
+2. It starts a **new Claude session** for the conversation with that summary, wrapped in a message that tells
+   Claude it is a summary of the previous conversation, which we intend to continue, and asks it to reply with a
+   short recap and one line about what's next, without starting on any work.
+3. Claude's reply is that recap, so you know where you are and how to go on. Your next message continues from it.
+
+It is the same conversation in Hooivork (its name, settings, blockers, work locations, files and draft stay), and
+**the chat keeps everything**: you can scroll back through the whole conversation, even though it is gone from
+Claude's context. Only Claude starts again, knowing just the summary. The old session is left as it was: its
+transcript stays in `~/.claude/projects/` (the chat reads it from there), and the step shows its id, so it can
+still be continued by hand (`claude --resume <id>`).
+
+**The command.** Only `/resume-after-summary` on its own counts (spaces around it are fine); anything else that
+starts with it goes to Claude as a message. It is refused, and stays in the message box:
+
+- with images or files attached;
+- as the message that starts a new conversation, or for a conversation whose session hasn't started;
+- while Claude works on the conversation (a turn runs, or Claude Code is kept for background tasks): wait for it or
+  stop it first;
+- for an archived conversation.
+
+**One turn.** From sending the command until Claude's recap is one turn (status Working, Stop and Esc work):
+
+- While the summary is written the chat still shows the conversation so far, with the command as your message and
+  "Summarizing the conversation…" below it. No Claude Code runs yet. A message sent meanwhile is refused ("The
+  conversation is being summarized"), and stays in the message box.
+- Then Claude Code starts without a session to resume, with the conversation's working folder, additional folders,
+  permission mode and model. The conversation switches to the new session when Claude Code reports it (as for a new
+  conversation). The command itself isn't kept in the chat: the step takes its place.
+- **Stopping** while the summary is written, or a summary that **fails** (an error of the model, no answer within 5
+  minutes, nothing to summarize), ends the turn and leaves the conversation in its session, as it was: a failure
+  shows as the turn's error ("Cannot summarize the conversation: …"), and the command can be sent again. The same
+  goes for a turn that ends before Claude Code reported its new session.
+
+**In the chat** all of this is one collapsed step, below the conversation so far and above Claude's recap:
+**Resumed after a summary**, with on the same line how much the context shrank: "context 412k → 9.4k tokens".
+The first is the context at the end of the session that was summarized, the second the context at the end of the
+first turn of the new session (the summary and Claude's recap; "…" while that turn runs). Both are worked out from
+the transcripts, like the context meter's. The costs aren't on the line, only in the details. Opening it shows:
+
+- a table of the responses, tokens (input, cache read, cache write, output) and cost of the **conversation before
+  the summary** and of the **summary** (with the model that wrote it);
+- when it was summarized, and the id of the Claude session the conversation was in before;
+- the summary itself, rendered as Markdown. The instructions for Claude around it aren't shown.
+
+The chat shows the sessions of the conversation one after the other (`getConversationSessions` in
+`summaryresume.ts`): the ones that were summarized, oldest first, each read from its own transcript, then the
+current one. Used more than once, the command gives one step per time, each where it happened. The step isn't a
+message of yours: it can't be forked from, and neither can the messages above the last step (a fork copies the
+current session's transcript, which doesn't have them). Links to a spot in the chat (a tool call) still find the
+ones before a summary. The readable log (see "The log in the task's folder") has the whole conversation too, with
+the same steps.
+
+**Usage.** The $ of each turn (see "Usage per turn") is worked out per session, so "so far" starts again at the
+step: for the turn of the summary's message (Claude reading the summary and writing its recap) it is just that
+turn, and it counts up from there. The turns above the step keep their $, counting up to the step. The context
+meter shows the current session's context: the new, short one. What came before is also kept with the conversation (`summaryResumes` in `workspaces.yml`, see `summaryresume.ts`), one entry
+per time the command was used:
+
+- `before`: what the conversation had used until then: the "so far" of the summarized session's last turn (an
+  estimate at API prices, subagents included), plus, when the command was used before, what the earlier entry had
+  as `before` and the cost of its summary. So it is the whole conversation, however often it was summarized.
+- `summary`, `model`: what writing the summary used, with the cost as Claude Code reported it for that request.
+- `sessionId`: the session that was summarized, `at`: when.
+
+The step shows the last entry of another session than the current one. An entry of the current session is of an
+attempt whose new session never started: it is ignored, and replaced when the command is used again.
+
+**The summary** (`summarizer.ts`) is written from the transcript as text: what you and Claude wrote in full (each
+message up to 12,000 characters), tool calls and their results cut short (400 and 600 characters), images as
+"[image]", notices marked as not typed by you. Thinking and what subagents did are left out. At most 400,000
+characters go to the model: of a longer conversation the start (a fifth: the task you set) and the end (where things
+stand) are kept, in whole messages, and the middle is left out with a note saying so. The model is asked for what
+you want and the instructions that still apply, what was done (with exact paths, branches, commands, URLs), what
+was found out or decided, where things stand and what is still open. Like the check after a turn (see "What Claude
+wants after a turn") it runs through the Agent SDK on your Claude login, with model `haiku`, without tools or
+settings, and without saving a session.
+
 ## Suggested next prompt
 
 Like the VS Code extension, the message box shows Claude Code's guess at what you'll send next as its
@@ -544,6 +628,9 @@ the context meter's, so they survive a restart:
 - Subagents count too: their transcripts (`listSubagents`, `getSubagentMessages`) are read along, and each of their
   responses counts for the last turn that had started when it came in.
 - The chat starts again after a compaction, and so does "so far".
+- It starts again after `/resume-after-summary` too: the conversation is in a new session then. The turns before it
+  keep their $, and what the conversation used until then is shown in the step of the summary (see "Resuming after
+  a summary").
 - Claude Code doesn't write costs into the transcript, so they are estimated from the token counts at Anthropic's API
   prices (the table of models in `src/server/models.ts`, kept up to date by hand): input, output and cache reads at the model's own
   prices, cache writes at 1.25× the input price for 5 minutes and 2× for an hour (writes that don't tell their
@@ -810,5 +897,10 @@ Has a question aren't Done.
 - A blocker check can do whatever the user's own Claude Code settings allow without asking. Its instructions tell it
   to only read, and the tools that edit files are never allowed, but a Bash command or MCP tool that the user
   allowed and that changes something isn't stopped by Hooivork.
+- After `/resume-after-summary` Claude knows only what the summary says: details the summary left out are gone
+  for it, though you still see them in the chat. The messages from before it can't be forked from, and they are
+  read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
+  checkpoints of files and its todo list don't carry over to the new
+  session, and background tasks can't either: the command is refused while they run.
 - Stop drops the messages sent while Claude works that it hasn't read yet, instead of putting them back in the
   message box (cancelling one first does put it back).

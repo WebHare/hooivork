@@ -17,7 +17,11 @@ import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
 import { getResultContextWindow } from "./contextstats.ts";
-import { recordContextWindows } from "./models.ts";
+import { loadModels, recordContextWindows } from "./models.ts";
+import { readTranscript } from "./chatmodel.ts";
+import { getTurnUsage, readSubagentTranscripts } from "./turnusage.ts";
+import { createSummarizer, type Summarizer } from "./summarizer.ts";
+import { addSummaryResume, getResumePrompt, resumeAfterSummaryCommand, toStoredUsage, type StoredUsage } from "./summaryresume.ts";
 
 export interface LiveState {
   convId: string;
@@ -123,6 +127,9 @@ export interface RunnerOptions {
   sessionTitle?: TitleFunction | null;
   /** While a turn runs and Claude Code has no title for the session yet: how often to look for one */
   titlePollMs?: number;
+  /** Writes the summary for /resume-after-summary (see summarizer.ts). null: the command isn't available. Defaults to
+      Haiku through the SDK, but to null when a fake `query` is given */
+  summarize?: Summarizer | null;
 }
 
 /** The content of a message for Claude: just the text, or with images the images followed by the text (if any) */
@@ -233,6 +240,9 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   archiveAfterTurn?: boolean;
   /** The user sent /blocked in this turn: the next blocker Claude registers is accepted (see approveBlocker) */
   blockerApproved?: boolean;
+  /** The turn is /resume-after-summary and its summary is still being written: no Claude Code runs for it yet (see
+      startSummaryResume) */
+  summarizing?: boolean;
 }
 
 /** Emits "live" (convId) on every change of a conversation's live state, "status" when a turn starts or ends or
@@ -250,6 +260,7 @@ export class ConversationRunner extends EventEmitter {
   private classify: Classifier | null;
   private sessionTitle: TitleFunction | null;
   private titlePollMs: number;
+  private summarize: Summarizer | null;
   /** Stores the turn states and dismissals one at a time, see storeTurnState */
   private turnStateQueue: Promise<unknown> = Promise.resolve();
 
@@ -261,11 +272,15 @@ export class ConversationRunner extends EventEmitter {
     this.classify = options.classify !== undefined ? options.classify : options.query ? null : createClassifier(sdkQuery);
     this.sessionTitle = options.sessionTitle !== undefined ? options.sessionTitle : options.query ? null : getSessionTitle;
     this.titlePollMs = options.titlePollMs ?? 2000;
+    this.summarize = options.summarize !== undefined ? options.summarize : options.query ? null : createSummarizer(sdkQuery);
   }
 
   close() {
     for (const proc of this.processes.values())
       proc.abort.abort();
+    for (const live of this.conversations.values())
+      if (live.summarizing)
+        live.abort?.abort();
   }
 
   getLive(convId: string): LiveState {
@@ -409,6 +424,8 @@ export class ConversationRunner extends EventEmitter {
   startTurn(options: StartTurnOptions) {
     const existing = this.conversations.get(options.convId);
     if (existing?.running) {
+      if (existing.summarizing)
+        throw new Error("The conversation is being summarized: send your message once Claude has answered");
       this.queueMessage(existing, options.prompt, options.images ?? [], options.files ?? []);
       if (options.blockerCommand)
         existing.blockerApproved = true;
@@ -457,6 +474,92 @@ export class ConversationRunner extends EventEmitter {
     this.storeTurnState(live.convId, true);
     void this.setQuestion(live, null); //the user answers it with this turn, or moved on
     this.pollTitle(live);
+  }
+
+  /** Whether /resume-after-summary can start for a conversation now. Throws why not */
+  checkCanSummarize(conv: { id: string; sessionId: string }) {
+    if (!this.summarize)
+      throw new Error(`${resumeAfterSummaryCommand} isn't available here`);
+    if (!conv.sessionId)
+      throw new Error("This conversation has nothing to summarize yet");
+    if (this.isActive(conv.id))
+      throw new Error(`Claude is still working on this conversation: send ${resumeAfterSummaryCommand} when it's done (or stop it first)`);
+  }
+
+  /** /resume-after-summary: go on with the conversation in a new Claude session that starts from a summary of its
+      current one (`options.sessionId`). One turn, with `options.prompt` (the command) as its prompt: first the summary
+      is written (no Claude Code runs yet, the turn's activity says so), then a new session is started with the
+      summary, which Claude answers with a recap. The conversation only switches to the new session when Claude Code
+      reports it, so a turn that is stopped or fails before that leaves the conversation as it was */
+  startSummaryResume(options: StartTurnOptions) {
+    this.checkCanSummarize({ id: options.convId, sessionId: options.sessionId });
+    const live: LiveConversation = {
+      convId: options.convId,
+      taskId: options.taskId,
+      running: true,
+      partial: "",
+      activity: "Summarizing the conversation…",
+      error: "",
+      prompt: options.prompt,
+      queued: [],
+      requests: [],
+      transcriptVersion: (this.conversations.get(options.convId)?.transcriptVersion ?? 0) + 1,
+      suggestion: "",
+      abort: new AbortController,
+      waiting: new Map,
+      stopped: false,
+      finalText: "",
+      queuedImages: new Map,
+      queuedFiles: new Map,
+      summarizing: true
+    };
+    this.conversations.set(options.convId, live);
+    this.emit("live", live.convId);
+    this.emit("status");
+    this.storeTurnState(live.convId, true);
+    void this.setQuestion(live, null);
+    void this.summarizeAndResume(live, options, this.summarize!);
+  }
+
+  private async summarizeAndResume(live: LiveConversation, options: StartTurnOptions, summarize: Summarizer) {
+    const signal = live.abort!.signal;
+    let prompt = "";
+    try {
+      await loadModels();
+      const [messages, subagents] = await Promise.all([readTranscript(options.sessionId, options.cwd), readSubagentTranscripts(options.sessionId, options.cwd)]);
+      const total = getTurnUsage(messages, subagents).at(-1)?.total;
+      const before: StoredUsage = total ? toStoredUsage(total) : { responses: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
+      signal.throwIfAborted(); //stopped while the transcript was read
+      const summary = await summarize(messages, signal);
+      signal.throwIfAborted();
+      await updateState(state => {
+        const conv = getConversation(state, live.taskId, live.convId);
+        if (conv.sessionId !== options.sessionId)
+          throw new Error("the conversation changed meanwhile");
+        conv.summaryResumes = addSummaryResume(conv, before, summary);
+      });
+      prompt = getResumePrompt(summary.text);
+    } catch (e) {
+      if (!live.stopped && !signal.aborted)
+        live.error = `Cannot summarize the conversation: ${(e as Error).message}`;
+    }
+    if (this.conversations.get(live.convId) !== live)
+      return;
+    if (prompt && !live.stopped && !signal.aborted) {
+      //The same turn goes on: Claude Code starts a new session with the summary
+      live.running = false;
+      live.summarizing = false;
+      this.startTurn({ ...options, sessionId: "", prompt, images: [], files: [], blockerCommand: false });
+      return;
+    }
+    //Stopped or failed: the conversation stays in its session
+    live.summarizing = false;
+    this.changed(live, { running: false, activity: "", abort: null }, true);
+    this.emit("status");
+    this.storeTurnState(live.convId);
+    this.emit("turnEnded", live.taskId, live.convId);
+    if (live.error)
+      this.attention(live, "error", `Error: ${live.error}`);
   }
 
   private queueMessage(live: LiveConversation, text: string, images: PromptImage[], files: SentFile[]) {

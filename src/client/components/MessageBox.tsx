@@ -130,7 +130,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       <div className="message__input">
         <div className="message__covered" inert={cacheExpired.covered}>
           <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
-            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files${conversation ? ", /blocked <what> when it has to wait" : ""})`}
+            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files${conversation ? ", /blocked <what> when it has to wait, /resume-after-summary to shorten the context" : ""})`}
             textareaRef={draft.textareaRef} onChange={text => {
               //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
               if (!conversation && !draftId && text)

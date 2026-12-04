@@ -8,7 +8,9 @@ import { mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { findForkPoint, messagesToChatItems, readTranscript, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, getContextTokens, readTranscript, renderSummaryStep, sessionsToChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { getConversationSessions, isResumeAfterSummaryCommand, parseResumePrompt, resumeAfterSummaryCommand, type SummaryResume } from "./summaryresume.ts";
+import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
 import { getTurnUsage, readSubagentTranscripts, type TurnUsage } from "./turnusage.ts";
@@ -314,6 +316,13 @@ async function getAdditionalFolders(taskId: string, convId: string, cwd: string)
     }
   }
   return folders;
+}
+
+/** What is known of the summary step whose message Claude hasn't written to its transcript yet: what was recorded
+    of it, and the context of the session it summarized */
+function getPendingStep(resume: SummaryResume | undefined, sessions: ReadonlyArray<{ sessionId: string; messages: readonly TranscriptMessage[] }>): SummaryStep {
+  const summarized = sessions.find(session => session.sessionId === resume?.sessionId);
+  return { resume, contextBefore: summarized && getContextTokens(summarized.messages) };
 }
 
 /** The work folders of a conversation, the only folders the file viewer may read from */
@@ -739,17 +748,27 @@ export function createAPI(services: Services) {
       const conv = getConversation(state, taskId, convId);
       const folders = await getConversationFolders(getTask(state, taskId), conv);
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
-      const [messages, subagents] = await Promise.all([readTranscript(conv.sessionId, conv.cwd), readSubagentTranscripts(conv.sessionId, conv.cwd)]);
-      const items = messagesToChatItems(messages, new Set(live.requests.map(request => request.id)), folders);
+      //All sessions the conversation was in: the ones summarized by /resume-after-summary stay in the chat, to scroll back to
+      const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({
+        ...session,
+        messages: await readTranscript(session.sessionId, conv.cwd),
+        subagents: await readSubagentTranscripts(session.sessionId, conv.cwd)
+      })));
       await loadModels();
-      const context = getContextStats(messages, conv.contextWindow);
-      const turns = getTurnUsage(messages, subagents);
+      const items = sessionsToChatItems(sessions, new Set(live.requests.map(request => request.id)), folders);
+      //The context is the current session's. The usage of each session's turns counts up from its own start
+      const context = getContextStats(sessions.at(-1)!.messages, conv.contextWindow);
+      const turns = sessions.flatMap(session => getTurnUsage(session.messages, session.subagents));
       //Show the prompt of a running turn until Claude has written it to the transcript
       const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
       if (pending) {
-        const html = renderUserText(pending);
-        if (items.findLast(item => item.role === "user")?.html !== html)
-          items.push({ key: "pending", role: "user", html });
+        //The summary a new session starts from (/resume-after-summary) is shown as a step, like the transcript's
+        const summary = parseResumePrompt(pending);
+        const item: ChatItem = summary !== null
+          ? { key: "pending", role: "summary", html: renderSummaryStep(summary, getPendingStep(conv.summaryResumes?.at(-1), sessions), folders) }
+          : { key: "pending", role: "user", html: renderUserText(pending) };
+        if (items.findLast(found => found.role === item.role)?.html !== item.html)
+          items.push(item);
       }
       return { convId, transcriptVersion: live.transcriptVersion, items, context, turns };
     },
@@ -782,6 +801,8 @@ export function createAPI(services: Services) {
       let prompt = data.prompt;
       if (parseBlockedCommand(prompt) !== null)
         throw new Error("/blocked marks a conversation that has started as blocked: send it to that conversation");
+      if (isResumeAfterSummaryCommand(prompt))
+        throw new Error(`${resumeAfterSummaryCommand} continues a conversation that has started: send it to that conversation`);
       if (!prompt.trim() && !images.length && !sentFiles.length && !data.draftId)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
@@ -889,6 +910,10 @@ export function createAPI(services: Services) {
       const checkedFiles = checkPromptFiles(sentFiles);
       if (!text.trim() && !images.length && !checkedFiles.length)
         return;
+      //"/resume-after-summary": go on in a new Claude session that starts from a summary (see summaryresume.ts)
+      const summaryResume = isResumeAfterSummaryCommand(text);
+      if (summaryResume && (images.length || checkedFiles.length))
+        throw new Error(`${resumeAfterSummaryCommand} can't take images or files: send them with your next message`);
       //"/blocked <what>": Claude registers the blocker (see blockers.ts)
       const blockedReason = parseBlockedCommand(text);
       if (blockedReason !== null)
@@ -898,6 +923,8 @@ export function createAPI(services: Services) {
         if (isTerminal(found))
           throw new Error("Cannot send a message to a terminal");
         checkNotArchived(found);
+        if (summaryResume)
+          conversations.checkCanSummarize(found);
         delete found.unread;
         found.lastMessage = new Date().toISOString();
         touchTask(getTask(state, taskId));
@@ -911,6 +938,10 @@ export function createAPI(services: Services) {
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
+      if (summaryResume) {
+        conversations.startSummaryResume({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text.trim(), model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" });
+        return;
+      }
       try {
         conversations.startTurn({ taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "", blockerCommand: blockedReason !== null });
       } catch (e) {

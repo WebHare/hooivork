@@ -9,6 +9,7 @@ import * as path from "node:path";
 import * as YAML from "yaml";
 import { expandHome, paths } from "./config.ts";
 import { getWorkFolderType } from "./plugins.ts";
+import type { SummaryResume } from "./summaryresume.ts";
 
 /** A folder of a task. `type` is "folder" (value: its path) or a type added by a plugin, see plugins.ts */
 export interface WorkFolder {
@@ -66,6 +67,9 @@ export interface Conversation {
   blockers?: Blocker[];
   /** The git checkouts Claude listed for the conversation, in the order they were listed (see worklocations.ts) */
   workLocations?: WorkLocation[];
+  /** Each time the conversation went on in a new Claude session after a summary (/resume-after-summary, see
+      summaryresume.ts), oldest first. `sessionId` is the session that started from the last one */
+  summaryResumes?: SummaryResume[];
 }
 
 export type TurnState = "working" | "input" | "error";

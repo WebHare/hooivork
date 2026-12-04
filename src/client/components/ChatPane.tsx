@@ -24,8 +24,9 @@ function getMessageId(entry: ChatItem | ToolGroup<ChatItem>) {
   return isToolGroup(entry) ? "" : entry.key.replace(/-(\d+|images)$/, "");
 }
 
+/** What Claude does now: the tool it uses, or what the backend says as it is (ending in "…", eg. "Thinking…") */
 function describeActivity(activity: string) {
-  return activity && activity !== "Thinking…" && activity !== "Starting…" ? `Using ${activity}…` : activity || "Working…";
+  return activity && !activity.endsWith("…") ? `Using ${activity}…` : activity || "Working…";
 }
 
 /** `onSuggestion` gets Claude Code's guess at the next prompt whenever it changes ("" while there is none). `onFork`

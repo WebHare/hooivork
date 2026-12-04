@@ -8,7 +8,7 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../shared/toolgroups.ts";
-import { escapeHTML, getChatItems, type ChatItem } from "./chatmodel.ts";
+import { escapeHTML, getConversationChatItems, type ChatItem } from "./chatmodel.ts";
 import { getConversationLogPath, getTaskDir } from "./config.ts";
 import { getConversationFolders } from "./filelinks.ts";
 import { readSettings } from "./settings.ts";
@@ -47,6 +47,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chat-question p { margin: 0 0 4px; }
 .chat-question__header { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #8a5a00; }
 .chat-question__answer { margin: 6px 0 0; color: #555; font-size: 13px; }
+.summary { align-self: stretch; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
+.chat-summary > summary { cursor: pointer; }
+.chat-summary__usage { display: block; max-width: 100%; margin: 6px 0; overflow-x: auto; white-space: nowrap; }
+.chat-summary__usage th { text-align: left; }
+.chat-summary__usage td { text-align: right; }
+.chat-summary__text { margin-top: 6px; padding: 8px 14px; background: #fff; border-radius: 8px; color: #1f1f1f; font-size: 13px; }
+.chat-summary__text h1, .chat-summary__text h2, .chat-summary__text h3 { margin: 12px 0 4px; font-size: 1.1em; }
 .chat-image { margin: 0; }
 .chat-image img { display: block; max-width: 100%; border-radius: 8px; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
 .chat-image img + img { margin-top: 8px; }
@@ -113,7 +120,7 @@ export async function writeChatLog(taskId: string, convId: string): Promise<stri
   const conv = task?.conversations.find(c => c.id === convId);
   if (!task || !conv || conv.type === "terminal")
     return null;
-  const items = await getChatItems(conv.sessionId, conv.cwd, new Set, await getConversationFolders(task, conv));
+  const items = await getConversationChatItems(conv, new Set, await getConversationFolders(task, conv));
   if (!items.length)
     return null; //no transcript (yet). Don't replace an earlier log by an empty one
 
