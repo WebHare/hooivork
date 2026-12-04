@@ -11,5 +11,5 @@
 | [usage.md](usage.md) | The usage meter: Claude's 5-hour, weekly and model-specific plan limits |
 | [notifications.md](notifications.md) | Desktop notifications when a conversation or terminal wants you |
 | [vscode-extension.md](vscode-extension.md) | The VS Code extension: one workspace in a VS Code view, on the same backend |
-| [plugins.md](plugins.md) | Enabling plugins, the plugin interface, and the WebHare and VS Code plugins |
+| [plugins.md](plugins.md) | Enabling plugins, the plugin interface, and the WebHare, VS Code and Nova plugins |
 | [development.md](development.md) | Working on Hooivork: hot reloading, testing, known limitations, ideas |

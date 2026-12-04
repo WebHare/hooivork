@@ -15,7 +15,6 @@ import { open, realpath, stat } from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
 import type MarkdownIt from "markdown-it";
-import { editorUrl } from "../shared/settings.ts";
 type Markdown = InstanceType<typeof MarkdownIt>;
 import type { Conversation, Task } from "./state.ts";
 import { resolveWorkFolder } from "./state.ts";
@@ -109,9 +108,10 @@ export function resolveFileRef(env: FileLinkEnv, file: string): string | null {
 }
 
 /** The link for the editor, used when the UI doesn't handle the click itself (eg. in the chat log). Always VS Code's:
-    the rendered HTML is kept, so it can't follow the editor setting. The UI opens the editor of the setting */
+    the rendered HTML is kept, so it can't follow the editor setting or the enabled plugins. The UI opens the editor
+    of the setting */
 function fallbackEditorUrl(file: string, line?: number) {
-  return editorUrl("vscode", file, line);
+  return `vscode://file${encodeURI(file)}${line ? `:${line}` : ""}`;
 }
 
 function markFileLink(attrs: Array<[string, string]>, file: string, ref: FileRef) {

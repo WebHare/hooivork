@@ -11,7 +11,7 @@ process.env.HOOIVORK_HOME = home; //before config.ts is loaded
 after(() => rmSync(home, { recursive: true, force: true }));
 
 const { readSettings, updateSettings, settingsEvents, defaultSettings } = await import("../src/server/settings.ts");
-const { editorUrl } = await import("../src/shared/settings.ts");
+const { chooseEditor, editorUrl } = await import("../src/shared/editors.ts");
 
 test("settings default when there is no settings file", async () => {
   assert.deepEqual(await readSettings(), defaultSettings);
@@ -46,14 +46,30 @@ test("the blocker settings are whole numbers in their range, and a known model",
   await assert.rejects(updateSettings({ blockerModel: "gpt" as "haiku" }), /Invalid value for setting 'blockerModel'/);
 });
 
-test("the editor setting is a known editor, and gives that editor's URL", async () => {
-  assert.equal(defaultSettings.editor, "vscode");
-  assert.equal((await updateSettings({ editor: "nova" })).editor, "nova");
-  assert.equal((await readSettings()).editor, "nova");
-  await assert.rejects(updateSettings({ editor: "emacs" as "nova" }), /Invalid value for setting 'editor'/);
+test("the editor setting is an editor's id, and old values are read as the editors of their plugins", async () => {
+  assert.equal(defaultSettings.editor, "");
+  assert.equal((await updateSettings({ editor: "nova:nova" })).editor, "nova:nova");
+  assert.equal((await readSettings()).editor, "nova:nova");
+  assert.equal((await updateSettings({ editor: "" })).editor, "");
+  await assert.rejects(updateSettings({ editor: "emacs" }), /Invalid value for setting 'editor'/);
+  await assert.rejects(updateSettings({ editor: 12 as unknown as string }), /Invalid value for setting 'editor'/);
 
-  assert.equal(editorUrl("vscode", "/a b/c.ts", 12), "vscode://file/a%20b/c.ts:12");
-  assert.equal(editorUrl("vscode", "/a/c.ts"), "vscode://file/a/c.ts");
-  assert.equal(editorUrl("nova", "/a b/c&d.ts", 12), "nova://open?path=%2Fa%20b%2Fc%26d.ts&line=12");
-  assert.equal(editorUrl("nova", "/a/c.ts"), "nova://open?path=%2Fa%2Fc.ts");
+  writeFileSync(path.join(home, "settings.yml"), "editor: nova\n");
+  assert.equal((await readSettings()).editor, "nova:nova");
+  writeFileSync(path.join(home, "settings.yml"), "editor: vscode\n");
+  assert.equal((await readSettings()).editor, "vscode:vscode");
+});
+
+test("the editor is the one of the setting, otherwise the first, and its URL is made from its template", () => {
+  const vscode = { id: "vscode:vscode", title: "VS Code", url: "vscode://file{path}", lineUrl: "vscode://file{path}:{line}" };
+  const nova = { id: "nova:nova", title: "Nova", url: "nova://open?path={pathParam}", lineUrl: "nova://open?path={pathParam}&line={line}" };
+  assert.equal(chooseEditor([vscode, nova], "nova:nova"), nova);
+  assert.equal(chooseEditor([vscode, nova], ""), vscode);
+  assert.equal(chooseEditor([nova], "vscode:vscode"), nova, "a disabled editor's choice falls back to the one there is");
+  assert.equal(chooseEditor([], "vscode:vscode"), null);
+
+  assert.equal(editorUrl(vscode, "/a b/c.ts", 12), "vscode://file/a%20b/c.ts:12");
+  assert.equal(editorUrl(vscode, "/a/c.ts"), "vscode://file/a/c.ts");
+  assert.equal(editorUrl(nova, "/a b/c&d.ts", 12), "nova://open?path=%2Fa%20b%2Fc%26d.ts&line=12");
+  assert.equal(editorUrl(nova, "/a/c.ts"), "nova://open?path=%2Fa%2Fc.ts");
 });

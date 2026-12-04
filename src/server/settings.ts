@@ -6,13 +6,16 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editors, sendKeys, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, sendKeys, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 
 export { defaultSettings, type Settings };
 
 /** Emits "changed" (the new Settings) after the settings file was written */
 export const settingsEvents = new EventEmitter;
+
+/** The values `editor` had in settings.yml before plugins added the editors, and the editor they stand for now */
+const legacyEditors: Readonly<Record<string, string>> = { vscode: "vscode:vscode", nova: "nova:nova" };
 
 /** A whole number in the range, or undefined */
 function inRange(value: unknown, [min, max]: readonly [number, number]): number | undefined {
@@ -27,8 +30,15 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
     blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
     blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,
-    editor: editors.some(([editor]) => editor === input.editor) ? input.editor as Settings["editor"] : defaultSettings.editor
+    editor: validEditor(input.editor) ?? defaultSettings.editor
   };
+}
+
+/** An editor's id. Any plugin's: its plugin may be disabled now, the choice is kept for when it's enabled again */
+function validEditor(value: unknown): string | undefined {
+  if (typeof value !== "string")
+    return undefined;
+  return value === "" || editorIdPattern.test(value) ? value : undefined;
 }
 
 export async function readSettings(): Promise<Settings> {
@@ -40,7 +50,11 @@ export async function readSettings(): Promise<Settings> {
       return { ...defaultSettings };
     throw e;
   }
-  return validate((YAML.parse(text) ?? {}) as Partial<Settings>);
+  const stored = (YAML.parse(text) ?? {}) as Partial<Settings>;
+  //Before plugins added the editors, the setting was "vscode" or "nova"
+  if (typeof stored.editor === "string" && Object.hasOwn(legacyEditors, stored.editor))
+    stored.editor = legacyEditors[stored.editor];
+  return validate(stored);
 }
 
 let queue: Promise<unknown> = Promise.resolve();

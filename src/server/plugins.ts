@@ -3,7 +3,8 @@
    A plugin can add working folder types: ways to point a task at a folder other than by its path (eg. "the WebHare
    module named X", which keeps working when that module moves). And it can add workspace actions: items in the
    context menu of a workspace (eg. "Open in VS Code"), and settings actions: buttons on its page in the Settings
-   dialog (eg. "Reinstall the extension in VS Code"). And it can follow changes to a workspace's properties.
+   dialog (eg. "Reinstall the extension in VS Code"). It can add editors that files are opened in from the chat
+   (Open in editor). And it can follow changes to a workspace's properties.
 
    Which plugins are enabled, and their settings, is stored in ~/.hooivork/plugins.yml and changed in the Settings
    dialog. A change applies right away: the enabled plugins are created again with their new settings. */
@@ -13,6 +14,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
 import { expandHome, paths, type Config } from "./config.ts";
+import type { EditorInfo } from "../shared/editors.ts";
 
 export interface WorkFolderType {
   /** Stored in workspaces.yml as workFolder.type. Plugins prefix it with their name, eg. "webhare:module" */
@@ -66,11 +68,19 @@ export interface SettingsAction {
   run(): Promise<string>;
 }
 
+/** An editor that files can be opened in from the chat (Open in editor). The browser opens its URL, which the
+    operating system hands to the editor, so it only needs this description. See shared/editors.ts for the URLs */
+export interface FileEditor extends Omit<EditorInfo, "id"> {
+  /** Unique within the plugin. The UI (and the setting `editor`) knows it as "<plugin name>:<id>" */
+  id: string;
+}
+
 export interface Plugin {
   name: string;
   workFolderTypes?: WorkFolderType[];
   workspaceActions?: WorkspaceAction[];
   settingsActions?: SettingsAction[];
+  editors?: FileEditor[];
   /** Called after a workspace's properties (its title or folders) were changed, eg. to update a file made for it.
       An error it throws is logged; the change stands */
   workspaceChanged?(context: WorkspaceContext): Promise<void>;
@@ -109,7 +119,8 @@ export interface PluginModule {
 /** The plugins that exist. They're only created when they're enabled */
 const available: Record<string, () => Promise<PluginModule>> = {
   webhare: () => import("../plugins/webhare/index.ts"),
-  vscode: () => import("../plugins/vscode/index.ts")
+  vscode: () => import("../plugins/vscode/index.ts"),
+  nova: () => import("../plugins/nova/index.ts")
 };
 
 /** What plugins.yml holds for a plugin */
@@ -139,6 +150,7 @@ let loadErrors = new Map<string, string>();
 let workFolderTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
 let workspaceActions = new Map<string, { plugin: string; action: WorkspaceAction }>();
 let settingsActions = new Map<string, { plugin: string; action: SettingsAction }>();
+let editors = new Map<string, { plugin: string; editor: FileEditor }>();
 
 /** Emits "changed" after plugins were enabled, disabled or got other settings */
 export const pluginEvents = new EventEmitter;
@@ -163,6 +175,7 @@ async function apply() {
   const newTypes = new Map<string, WorkFolderType>([[folderType.type, folderType]]);
   const newActions = new Map<string, { plugin: string; action: WorkspaceAction }>();
   const newSettingsActions = new Map<string, { plugin: string; action: SettingsAction }>();
+  const newEditors = new Map<string, { plugin: string; editor: FileEditor }>();
   for (const [name, plugin] of Object.entries(stored)) {
     if (!plugin?.enabled)
       continue;
@@ -180,6 +193,8 @@ async function apply() {
         newActions.set(`${name}:${action.id}`, { plugin: name, action });
       for (const action of created.settingsActions ?? [])
         newSettingsActions.set(`${name}:${action.id}`, { plugin: name, action });
+      for (const editor of created.editors ?? [])
+        newEditors.set(`${name}:${editor.id}`, { plugin: name, editor });
     } catch (e) {
       console.error(`Cannot load plugin '${name}': ${(e as Error).message}`);
       newErrors.set(name, (e as Error).message);
@@ -191,6 +206,7 @@ async function apply() {
   workFolderTypes = newTypes;
   workspaceActions = newActions;
   settingsActions = newSettingsActions;
+  editors = newEditors;
 }
 
 /** Load the enabled plugins at startup */
@@ -226,7 +242,7 @@ export function updatePlugin(name: string, change: { enabled?: boolean; settings
 }
 
 /** Every plugin that exists, for the Settings dialog: whether it's enabled, its settings, and the workspace and
-    settings actions it adds while it is loaded */
+    settings actions and editors it adds while it is loaded */
 export async function listPlugins() {
   return await Promise.all(Object.entries(available).map(async ([name, load]) => {
     const module = await load();
@@ -241,7 +257,8 @@ export async function listPlugins() {
       settings: stored[name]?.settings ?? {},
       settingFields: module.settingFields ?? [],
       workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, toolbar: Boolean(action.toolbar) })),
-      settingsActions: [...settingsActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, hint: action.hint ?? "" }))
+      settingsActions: [...settingsActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, hint: action.hint ?? "" })),
+      editors: [...editors].filter(([, e]) => e.plugin === name).map(([id, { editor }]): EditorInfo => ({ id, title: editor.title, url: editor.url, lineUrl: editor.lineUrl }))
     };
   }));
 }

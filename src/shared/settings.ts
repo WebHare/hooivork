@@ -13,8 +13,9 @@ export interface Settings {
   blockerMaxInterval: number;
   /** The model that checks blockers */
   blockerModel: "haiku" | "sonnet" | "opus";
-  /** The editor that Open in editor opens a file in (in the browser, through the editor's URL scheme) */
-  editor: "vscode" | "nova";
+  /** The editor that Open in editor opens a file in: the id of an editor a plugin adds ("<plugin>:<id>", see
+      shared/editors.ts). Empty, or an editor that isn't available: the first one that is */
+  editor: string;
 }
 
 export const defaultSettings: Settings = {
@@ -23,21 +24,15 @@ export const defaultSettings: Settings = {
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
   blockerModel: "haiku",
-  editor: "vscode"
+  editor: ""
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
 
 export const blockerModels: ReadonlyArray<readonly [Settings["blockerModel"], string]> = [["haiku", "Haiku"], ["sonnet", "Sonnet"], ["opus", "Opus"]];
 
-export const editors: ReadonlyArray<readonly [Settings["editor"], string]> = [["vscode", "VS Code"], ["nova", "Nova"]];
-
-/** The URL that opens `file` (an absolute path) at `line` in the editor. The operating system hands it to the editor */
-export function editorUrl(editor: Settings["editor"], file: string, line?: number) {
-  if (editor === "nova")
-    return `nova://open?path=${encodeURIComponent(file)}${line ? `&line=${line}` : ""}`;
-  return `vscode://file${encodeURI(file)}${line ? `:${line}` : ""}`;
-}
+/** The form of an editor's id, "<plugin>:<id>" */
+export const editorIdPattern = /^[a-z0-9_-]+:[a-z0-9_-]+$/i;
 
 /** The ranges of the number settings: [minimum, maximum] */
 export const blockerMaxChecksRange = [1, 1000] as const;

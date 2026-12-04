@@ -1,7 +1,9 @@
 /* The global settings (see shared/settings.ts and doc/settings.md) */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, editors, type Settings } from "../../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, type Settings } from "../../shared/settings.ts";
+import { chooseEditor } from "../../shared/editors.ts";
+import { availableEditors } from "../editor.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
 import { parseSettingsYaml } from "../../shared/settingsyaml.ts";
 import { api, type PluginInfo } from "../api.ts";
@@ -81,6 +83,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 /** Settings that apply everywhere. Each change is saved right away */
 function GeneralSettings() {
   const settings = useSettings();
+  const editors = availableEditors(usePlugins());
+  const editor = chooseEditor(editors, settings.editor);
   const [support, setSupport] = useState(getNotificationSupport);
   const [notify, setNotify] = useState(() => isNotificationsOn() && support === "granted");
   const [testResult, setTestResult] = useState("");
@@ -129,13 +133,17 @@ function GeneralSettings() {
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">Open in editor</legend>
-      {editors.map(([value, label]) => (
-        <label key={value} className="radio">
-          <input type="radio" name="editor" checked={settings.editor === value} onChange={() => changeEditor(value)} />
-          {label}
-        </label>
-      ))}
-      <div className="hint">The editor that opens a file you open from the chat (Open in editor, or Cmd/Ctrl+click on a file link). In the VS Code extension the file always opens in VS Code itself.</div>
+      {editors.length > 1
+        ? editors.map(e => (
+          <label key={e.id} className="radio">
+            <input type="radio" name="editor" checked={editor === e} onChange={() => changeEditor(e.id)} />
+            {e.title}
+          </label>
+        ))
+        : <div>{editor ? `Files open in ${editor.title}.` : "There is no editor to open files in."}</div>}
+      <div className="hint">
+        The editor that opens a file you open from the chat (Open in editor, or Cmd/Ctrl+click on a file link). Plugins add the editors: enable one on the Plugins page to add its editor here. In the VS Code extension the file always opens in VS Code itself.
+      </div>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">Notifications</legend>

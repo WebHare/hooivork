@@ -11,7 +11,7 @@ import { api, type ChatItem, type ContextStats, type TurnUsage } from "../api.ts
 import "../chat/chat.css";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
-import { hostOpensFiles, openInEditor } from "../editor.ts";
+import { hostOpensFiles, openInEditor, useCanOpenInEditor } from "../editor.ts";
 import { getConversationLink, hostOpensLinks, openConversationLink } from "../links.ts";
 import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
@@ -154,10 +154,12 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  //Without an editor (no plugin adds one) there is no Open in editor
+  const canOpen = useCanOpenInEditor();
   const viewerSource: ViewerSource = {
     loadFile: (file, line) => api.getFileView({ taskId, convId, path: file, line }),
     loadDiff: file => api.getFileDiff({ taskId, convId, path: file }),
-    openInEditor
+    openInEditor: canOpen ? openInEditor : undefined
   };
 
   /** Where a file link is: its chat item and its index among the item's file links. null in the streaming text */
@@ -224,9 +226,10 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
       return; //not found in the work folders
     const line = Number(link.dataset.line) || undefined;
     //In VS Code, or with Cmd/Ctrl, open it in the editor. The streaming text changes too often to put a viewer in it
-    if (hostOpensFiles() || event.metaKey || event.ctrlKey || !getRefPosition(link))
+    const viewable = getRefPosition(link) !== null;
+    if (canOpen && (hostOpensFiles() || event.metaKey || event.ctrlKey || !viewable))
       openInEditor(file, line);
-    else
+    else if (viewable)
       toggleViewer(link);
   }
 
@@ -239,7 +242,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     const isOpen = viewer.current?.getLink() === link;
     const items: MenuItem[] = [
       { label: isOpen ? "Close the viewer" : "View here", action: () => toggleViewer(link), disabled: !viewable },
-      { label: "Open in editor", action: () => openInEditor(file, line) },
+      ...canOpen ? [{ label: "Open in editor", action: () => openInEditor(file, line) }] : [],
       "separator",
       { label: "Copy path", action: () => void navigator.clipboard.writeText(file + (line ? `:${line}` : "")) }
     ];
