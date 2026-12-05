@@ -361,7 +361,10 @@ All lists (workspaces, conversations and todo items) behave the same. They are b
 on its rows (React Aria's `useDragAndDrop`); the conversation list and the workspace list use that to move a
 conversation, see "Moving a conversation" below.
 
-- **One selected row.** Clicking a row selects it, and so does moving to it with the keyboard. The selection stays on
+- **One selected row.** Clicking a row selects it, and so does moving to it with the keyboard. With touch (a
+  tablet), a tap selects the row too, and a double tap opens it like a double click. A long press can drag the row
+  (in the conversation list). React Aria's own touch behaviour (a tap opens the row, a long press selects) is not
+  used, so touch and mouse work the same. The selection stays on
   the same workspace or conversation when the list is sorted again (eg. because a workspace was updated).
 - **Focus.** The selected row is blue while the list has the keyboard focus, and grey when it doesn't, so you can
   see which list the keyboard works on.
