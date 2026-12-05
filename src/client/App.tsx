@@ -28,9 +28,12 @@ import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storeds
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
 import { getSelectedFolder, rememberSelectedFolder, type SelectedFolder } from "./selectedfolders.ts";
 import { getChangesRefreshKey, noChangeKeys, reportChangeKey, type ChangeKeys } from "./changeskey.ts";
+import { useStableCallback } from "./stablecallback.ts";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
+
+const taskRowKey = (t: TaskRow) => t.id;
 
 /** The conversation last selected in each workspace (task id → conversation id), remembered in the browser so
     switching back to a workspace selects it again */
@@ -373,6 +376,32 @@ export function App() {
     }
   ], []);
 
+  /* The lists render again only when their props change (memo), and selecting a conversation shouldn't change those
+     of the workspaces list and the todo list. So their callbacks are stable (useStableCallback) */
+  const onTaskSelect = useStableCallback(selectTask);
+  const onTaskOpen = useStableCallback(() => setDialog("task"));
+  const taskEmptyMenu = useStableCallback(() => [{ label: "New workspace", action: () => {
+    setNewTaskPrefill(undefined);
+    setDialog("newTask");
+  } }]);
+  const onTaskDrop = useStableCallback((t: TaskRow, data: string) => {
+    const from = JSON.parse(data) as { taskId: string; convId: string };
+    if (from.taskId !== t.id)
+      void moveConversation(from, t.id);
+  });
+  const taskDrop = useMemo(() => ({ type: conversationDragType, onDrop: onTaskDrop }), [onTaskDrop]);
+  const taskMenu = useStableCallback((t: TaskRow) => [
+    { label: "New conversation", action: () => newConversation(t.id) },
+    { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
+    { label: "Open in Terminal", action: () => void run(() => api.openTaskInTerminal({ taskId: t.id })) },
+    ...workspaceActions.length ? ["separator" as const] : [],
+    ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ taskId: t.id, actionId: a.id })) })),
+    "separator" as const,
+    { label: "Properties…", action: () => setDialog("task") },
+    "separator" as const,
+    { label: "Delete…", action: () => void deleteTask(t) }
+  ]);
+
   const tasksPanel = (
     <div className="pane">
       <div className="pane__bar pane__header">
@@ -380,30 +409,9 @@ export function App() {
         <button className="pane__collapse" title="Collapse the workspaces column" onClick={() => setWorkspacesCollapsed("1")}>«</button>
       </div>
       <div className="list">
-        <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={t => t.id} selected={taskId} onSelect={selectTask}
-          onOpen={() => setDialog("task")} emptyMenu={() => [{ label: "New workspace", action: () => {
-            setNewTaskPrefill(undefined);
-            setDialog("newTask");
-          } }]} empty="No workspaces yet. Add one with New workspace."
-          drop={{
-            type: conversationDragType,
-            onDrop: (t, data) => {
-              const from = JSON.parse(data) as { taskId: string; convId: string };
-              if (from.taskId !== t.id)
-                void moveConversation(from, t.id);
-            }
-          }}
-          menu={t => [
-            { label: "New conversation", action: () => newConversation(t.id) },
-            { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ taskId: t.id }))) },
-            { label: "Open in Terminal", action: () => void run(() => api.openTaskInTerminal({ taskId: t.id })) },
-            ...workspaceActions.length ? ["separator" as const] : [],
-            ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ taskId: t.id, actionId: a.id })) })),
-            "separator",
-            { label: "Properties…", action: () => setDialog("task") },
-            "separator",
-            { label: "Delete…", action: () => void deleteTask(t) }
-          ]} />
+        <Grid id="tasks" columns={taskColumns} rows={tasks} rowKey={taskRowKey} selected={taskId} onSelect={onTaskSelect}
+          onOpen={onTaskOpen} emptyMenu={taskEmptyMenu} empty="No workspaces yet. Add one with New workspace."
+          drop={taskDrop} menu={taskMenu} />
       </div>
     </div>
   );
@@ -411,11 +419,13 @@ export function App() {
   /** The drafts for new conversations, at the top of the list: the selected workspace's, or with all workspaces
       listed every one's */
   const startedAt = useMemo(() => new Date().toISOString(), []);
-  const newRowItems = newDraftRows.flatMap(row => {
-    const t = tasks.find(t => t.id === row.taskId);
-    return t && (showAll || t.id === taskId) ? [makeNewRow(t, row, startedAt)] : [];
-  });
-  const listRows = newRowItems.length ? [...newRowItems, ...shownConversations] : shownConversations;
+  const listRows = useMemo(() => {
+    const newRowItems = newDraftRows.flatMap(row => {
+      const t = tasks.find(t => t.id === row.taskId);
+      return t && (showAll || t.id === taskId) ? [makeNewRow(t, row, startedAt)] : [];
+    });
+    return newRowItems.length ? [...newRowItems, ...shownConversations] : shownConversations;
+  }, [newDraftRows, tasks, showAll, taskId, startedAt, shownConversations]);
 
   const workspaceSelect = collapsed && <div className="pane__bar pane__header">
     <select className="pane__select" aria-label="Workspace" value={showAll ? allWorkspaces : taskId} onChange={e => {
@@ -436,19 +446,33 @@ export function App() {
   const changesFolder = shownFolders?.find(f => f.id === folderSel.folder)?.checkout ? folderSel.folder : "";
   const changesRefreshKey = getChangesRefreshKey(changeKeys, conversationId);
 
+  const onConversationSelect = useStableCallback(selectConversation);
+  const onShowArchivedChange = useStableCallback((show: boolean) => setShowArchived(show ? "1" : ""));
+  const onOpenNewRow = useStableCallback((c: ConversationItem) => {
+    setConvId(c.id);
+    setFocusRequest(n => n + 1);
+  });
+  const onDiscardNewRow = useStableCallback(discardNewRow);
+  const onConversationSettings = useStableCallback(() => setDialog("conversationSettings"));
+  const onNewConversation = useStableCallback(() => newConversation(taskId));
+  const onMoveConversation = useStableCallback(() => setDialog("moveConversation"));
+  const onArchiveConversation = useStableCallback((c: ConversationItem) => void archiveConversation(c));
+  const onUnarchiveConversation = useStableCallback((c: ConversationItem) => void unarchiveConversation(c));
+  const onRemoveConversation = useStableCallback((c: ConversationItem) => void removeConversation(c));
+  //The changes above the chat (memo too): selecting a folder, an entry of its commit list or a changed file
+  const onFolderSelect = useStableCallback((id: string) => setFolderSel({ folder: id, commit: "", file: "" }));
+  const onCommitSelect = useStableCallback((commit: string) => setFolderSel(sel => ({ ...sel, commit, file: "" })));
+  const onFileChange = useStableCallback((file: string) => setFolderSel(sel => ({ ...sel, file })));
+
   const conversationsAndTodos = (
     <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
-      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={selectConversation} showWorkspace={showAll}
+      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} showWorkspace={showAll}
         header={workspaceSelect} hint={taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
-        archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={show => setShowArchived(show ? "1" : "")}
-        onOpenNewRow={c => {
-          setConvId(c.id);
-          setFocusRequest(n => n + 1);
-        }}
-        onDiscardNewRow={discardNewRow} onSettings={() => setDialog("conversationSettings")}
-        onNew={task ? () => newConversation(taskId) : undefined}
-        onMove={tasks.length >= 2 ? () => setDialog("moveConversation") : undefined}
-        onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)} run={run} />,
+        archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={onShowArchivedChange}
+        onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
+        onNew={task ? onNewConversation : undefined}
+        onMove={tasks.length >= 2 ? onMoveConversation : undefined}
+        onArchive={onArchiveConversation} onUnarchive={onUnarchiveConversation} onRemove={onRemoveConversation} run={run} />,
       <TodoPane key="todos" taskId={taskId} refresh={refresh} run={run} />
     ]}</Layout>
   );
@@ -472,8 +496,8 @@ export function App() {
         setFocusRequest(n => n + 1);
       }}
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)}
-      folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={id => setFolderSel({ folder: id, commit: "", file: "" })}
-      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={commit => setFolderSel(sel => ({ ...sel, commit, file: "" }))} selectedFile={folderSel.file} onFileChange={file => setFolderSel(sel => ({ ...sel, file }))} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
+      folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={onFolderSelect}
+      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
   );
 
   return (

@@ -11,7 +11,7 @@
    - with touch, a tap selects the row and a double tap opens it, like the mouse
    - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`) */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, useDragAndDrop, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
 import { readStoredJSON, storeJSON } from "../storedstate.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
@@ -111,7 +111,7 @@ function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
-export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop }: GridProps<R>) {
+function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop }: GridProps<R>) {
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => readLayout(id));
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
@@ -462,3 +462,6 @@ function TextEditor({ value, onDone }: { value: string; onDone: (value: string |
       }} />
   );
 }
+
+/** Memoized: it only renders again when its props change, so pass stable callbacks (see stablecallback.ts) */
+export const Grid = memo(GridImpl) as typeof GridImpl;

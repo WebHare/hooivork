@@ -2,14 +2,14 @@
    the work locations Claude listed for the conversation (worktrees), by path. Selecting one shows its changes (see ChangedFiles and "Folders
    and changes" in doc/ui.md) */
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import { api, type FolderRow } from "../api.ts";
 import type { Run } from "../conversations.ts";
 import { AddWorkLocation } from "./AddWorkLocation.tsx";
 import { Grid, type GridColumn } from "./Grid.tsx";
 import { PathText } from "./PathText.tsx";
 
-export function FolderList({ taskId, convId, folders, selected, onSelect, run }: {
+function FolderListImpl({ taskId, convId, folders, selected, onSelect, run }: {
   /** The workspace's folders, or null while they're fetched */
   taskId: string;
   convId: string;
@@ -45,3 +45,6 @@ export function FolderList({ taskId, convId, folders, selected, onSelect, run }:
     </div>
   );
 }
+
+/** Memoized: it only renders again when its props change, so pass stable callbacks (see stablecallback.ts) */
+export const FolderList = memo(FolderListImpl);

@@ -174,9 +174,17 @@ entrypoints (see [commands.md](commands.md)).
 | `components/CacheExpiredOverlay.tsx` | The overlay over the message box once the prompt cache expired (see conversations.md) |
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
+| `stablecallback.ts` | Callbacks that keep their identity from render to render, for the props of the lists (see below) |
 | `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
 | `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
+
+The lists (`Grid`, and `ConversationList`, `TodoPane`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
+wrapped in `memo()`: they only render again when their props change. Selecting another conversation renders `App`
+several times (the selection, then the folders, the chat's first live state), and rendering every list along with it
+made switching slow. So whoever renders a list passes it stable props: callbacks from `useStableCallback`
+(`stablecallback.ts`), and rows and columns kept with `useMemo`. A new function or array on every render quietly
+undoes this.
 
 The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the conversation last selected in each task, the column
 widths and order of each list and the width of the terminal's command log are remembered in the browser's
