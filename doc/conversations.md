@@ -574,7 +574,9 @@ record of it). While its form is open the question itself isn't repeated in the 
   whether a turn is running, and the activity.
 - Reading a transcript is too expensive to do for every streamed token. So `transcriptVersion` only increases when
   the transcript may have changed (a turn starts or ends, a complete message arrived), and the browser fetches the
-  items again when the version in `chat.live` differs from the one it fetched with.
+  items again when the version in `chat.live` differs from the one it fetched with. When a chat opens, it fetches
+  its items right away, without waiting for the first `chat.live`: that one only causes another fetch if its
+  version is newer than the one fetched.
 - It fetches one at a time: versions that arrive meanwhile are fetched when that fetch is done. A fetch that hasn't
   finished after 20 seconds no longer holds up the next version, and its late answer is ignored
   (`src/client/chat/versionedfetch.ts`). Otherwise a single lost answer would leave the chat showing only the live

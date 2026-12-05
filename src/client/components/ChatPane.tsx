@@ -88,6 +88,8 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
       },
       onError: e => setError(e.message)
     });
+    //Fetch right away, without waiting for the live state: it only fetches again if its version is newer
+    fetcher.want(0);
 
     const unsubscribe = socket.subscribe(msg => {
       if (msg.type !== "chat.live" || msg.convId !== convId)
@@ -95,7 +97,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
       setLive(msg);
       fetcher.want(msg.transcriptVersion);
     });
-    //The backend answers a watch with the current live state, which also triggers the first fetch
+    //The backend answers a watch with the current live state
     const watch = () => socket.send({ type: "chat.watch", convId });
     const unlisten = socket.onConnection(connected => connected && watch());
     watch();
