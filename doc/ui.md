@@ -348,6 +348,9 @@ The changes are fetched again (the commit list, the list of files and the select
 - after each tool use of the conversation, when its transcript changes (Claude's tool results come back);
 - when Claude waits for you (a question, a permission request), and when its turn ends.
 
+Selecting a conversation fetches them once: the first live state of its chat (which comes right after) is where it
+starts, not a change (`src/client/changeskey.ts`).
+
 The diff is only sent again when the file changed: its version is its git status and its modification time. A refresh
 without a change keeps the diff on screen as it is, so it doesn't flash.
 

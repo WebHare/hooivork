@@ -4,7 +4,7 @@
    ConversationList, ConversationPane and TodoPane. The URL's hash follows the selection, and the selection the hash
    (see "Links to conversations" in doc/ui.md) */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type FolderRow, type TaskRow } from "./api.ts";
 import { ConversationDialog } from "./components/ConversationDialog.tsx";
 import { ConversationList } from "./components/ConversationList.tsx";
@@ -27,6 +27,7 @@ import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
 import { getSelectedFolder, rememberSelectedFolder, type SelectedFolder } from "./selectedfolders.ts";
+import { getChangesRefreshKey, noChangeKeys, reportChangeKey, type ChangeKeys } from "./changeskey.ts";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -80,8 +81,8 @@ export function App() {
   const [convId, setConvId] = useState(() => startLink ? startLink.convId : taskId ? rememberedConversation(taskId) : "");
   /** The folder and changed file selected in the workspace (remembered per workspace, see selectedfolders.ts) */
   const [folderSel, setFolderSel] = useState<SelectedFolder>(() => taskId ? getSelectedFolder(taskId) : { folder: "", commit: "", file: "" });
-  /** What the chat last reported about its turn: the changes of the selected folder are fetched again when it changes */
-  const [changeKey, setChangeKey] = useState("");
+  /** What the chat reported about its turn: the changes of the selected folder are fetched again when it changes */
+  const [changeKeys, setChangeKeys] = useState<ChangeKeys>(noChangeKeys);
   /** The folders of the selected workspace, with the workspace they were fetched for: until they are, none are shown */
   const [folderRows, setFolderRows] = useState<{ taskId: string; rows: FolderRow[] }>({ taskId: "", rows: [] });
   /** "1": the git changes above a Claude conversation are hidden (see the toolbar's Changes button) */
@@ -114,6 +115,8 @@ export function App() {
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
   const conversation = shownConversations.find(c => c.id === convId);
+  const conversationId = conversation?.id ?? "";
+  const onChangeKey = useCallback((key: string) => setChangeKeys(state => reportChangeKey(state, conversationId, key)), [conversationId]);
   /** The selected draft for a new conversation, "" if none */
   const draftId = isNewDraftId(convId) ? convId : "";
 
@@ -431,7 +434,7 @@ export function App() {
   /** The selected folder, if it is a git checkout: its changed files and the diff of the selected one show above a
       Claude conversation */
   const changesFolder = shownFolders?.find(f => f.id === folderSel.folder)?.checkout ? folderSel.folder : "";
-  const changesRefreshKey = `${conversation?.id ?? ""}/${changeKey}`;
+  const changesRefreshKey = getChangesRefreshKey(changeKeys, conversationId);
 
   const conversationsAndTodos = (
     <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
@@ -470,7 +473,7 @@ export function App() {
       }}
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)}
       folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={id => setFolderSel({ folder: id, commit: "", file: "" })}
-      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={commit => setFolderSel(sel => ({ ...sel, commit, file: "" }))} selectedFile={folderSel.file} onFileChange={file => setFolderSel(sel => ({ ...sel, file }))} changesRefreshKey={changesRefreshKey} onChangeKey={setChangeKey} run={run} />
+      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={commit => setFolderSel(sel => ({ ...sel, commit, file: "" }))} selectedFile={folderSel.file} onFileChange={file => setFolderSel(sel => ({ ...sel, file }))} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
   );
 
   return (

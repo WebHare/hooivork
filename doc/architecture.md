@@ -158,6 +158,7 @@ entrypoints (see [commands.md](commands.md)).
 | `components/AddFolder.tsx` | The folder picker with Add and Cancel, for a workspace's folders and the folder list's Add folder… |
 | `components/FileDiff.tsx` | The diff of the selected changed file of the selected commit list entry, above a Claude conversation |
 | `selectedfolders.ts` | The folder, commit list entry and changed file selected last in each workspace, remembered in this browser |
+| `changeskey.ts` | When the changes above a conversation are fetched again: when the chat's turn changes, not for its first live state |
 | `components/Layout.tsx` | Resizable panels |
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |
