@@ -1,25 +1,55 @@
 # Hooivork
 
-A browser UI for running Claude Code on many pieces of work at once. Hooivork keeps your work in **workspaces**,
-each with its own folders, Claude Code conversations, terminals and todo list, and shows which of them need you.
+**Always too much on your plate? Running 15 or more Claude conversations at once?**
 
-- **Workspaces.** A workspace is a piece of work with a title and the folders it works in: a primary folder where
-  conversations and terminals start, and any number of other folders that Claude gets access to as well. The list
-  of workspaces shows the status of each one's most urgent conversation.
-- **Claude conversations**, run through the Claude Agent SDK on your existing Claude Code login and shown as a
-  chat. You answer Claude's questions and permission requests in the chat ("Always allow" included), can send a
-  message while Claude is still working, and change the model or permission mode. Every conversation shows its
-  status: Working, Needs your input, Has a question, Background task, Done. "Claude in Terminal" continues it in the
-  `claude` command line.
-- **Terminals.** Bash shells in the browser. A terminal is its recorded output, not a process: it survives a
-  restart of Hooivork and can be resumed with a new shell in the folder where it ended.
-- **Todo lists.** Every workspace has a todo list for the things you still have to do yourself. Ask Claude to remind
-  you of something and it puts it on the list.
-- **Notifications.** Optional desktop notifications when a conversation or terminal needs you while you're looking
-  elsewhere.
-- **An app of its own.** Chrome and other Chromium browsers can install Hooivork as an app, in a window of its own.
-- **Plugins** for specific environments and tools, such as [WebHare](#working-with-webhare) and
-  [VS Code](#opening-a-workspace-in-vs-code). Enable them in Settings.
+Hooivork organizes your Claude Code conversations into workspaces. It always shows which conversation needs you,
+and helps you stay within your usage limits. It runs in your browser, on your existing Claude Code login.
+
+![Hooivork: workspaces with their status, the conversations of one, and a chat with a question waiting for you](doc/images/screenshot.png)
+
+### See at a glance what needs you
+
+- **Every conversation has a clear status**: Working, Needs your input, Has a question, Blocked, Background task,
+  Done. No need to open each one to find out where it is.
+- **Questions hidden in Claude's last message are caught.** When Claude ends a turn with "Which file should I
+  change?", a small model notices and marks the conversation *Has a question* instead of Done.
+- **A waiting count** in the tab title, on the favicon and on the dock icon of the installed app: how many
+  conversations, in all workspaces, wait for you.
+- **Each workspace shows its most urgent conversation**, so you triage from the list of workspaces.
+- **Unread markers** for conversations that finished while you were looking elsewhere, and **desktop
+  notifications**, only when you aren't looking at Hooivork.
+- **Dismiss** a question you don't want to act on, so it stops asking for attention.
+
+### Park work that waits for someone else
+
+- **Blockers.** Send `/blocked waiting for the pipeline of PR 96` and Hooivork checks it on a schedule. When it's
+  resolved the conversation becomes *Unblocked*. Claude never continues by itself, so you see what it does.
+- **Background tasks** keep running after the turn ends; the status shows what they're doing.
+- **Survives restarts.** A conversation that was cut off shows *Resume*, never Done.
+
+### Stay within your usage limits
+
+- **A usage meter** for the 5-hour, weekly and model-specific limits, with a pace line that shows when you're on
+  track to hit a limit before it resets.
+- **A context and cache meter**: how full the context is, and how long until the prompt cache expires, so you know
+  whether your next message is cheap.
+- **The cost of every turn**, and of the conversation so far. `/resume-after-summary` replaces a long, expensive
+  context by a summary.
+
+### And more
+
+- **Workspaces** with their own folders, conversations, terminals and todo list, and a git view of their commits,
+  changes and diffs, including the worktrees Claude makes.
+- **A chat for Claude** with questions and permission requests ("Always allow" included), messages while Claude
+  works, model and permission mode, forking from any of your messages, and "Claude in Terminal" to continue in
+  the `claude` command line.
+- **Drafts**: every conversation keeps its unsent message, and Claude can draft a new conversation for you, in any
+  workspace, that you send when you like.
+- **Todo lists**: Claude puts the things you have to do yourself on the workspace's list.
+- **Terminals** in the browser that survive a restart and can be resumed.
+- **An app of its own**: Chrome and other Chromium browsers can install Hooivork in a window of its own.
+- **A VS Code extension** that shows a workspace inside VS Code, and **plugins** for
+  [WebHare](#working-with-webhare) and [VS Code](#opening-a-workspace-in-vs-code). Enable them in Settings.
 
 ## Getting started
 
