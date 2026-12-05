@@ -165,6 +165,7 @@ entrypoints (see [commands.md](commands.md)).
 | `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
+| `chat/bottomup.ts` | Which entries of a chat are drawn: from the bottom up, more as you scroll up (see "Showing it" in conversations.md) |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, the `/restart` command, and what a restart would interrupt (see "Restarting the backend") |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |

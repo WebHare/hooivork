@@ -583,6 +583,16 @@ record of it). While its form is open the question itself isn't repeated in the 
   status ("Using Bash…") for the rest of the conversation, without the messages and tool calls that came in since.
 - The prompt of a running turn is shown as a user bubble until Claude has written it to the transcript.
 - The chat keeps scrolling to the bottom if you were at the bottom.
+- The chat is drawn **bottom up** (`src/client/chat/bottomup.ts`), so opening a long one stays fast. All its items
+  are fetched, but when it opens only the entries at the bottom are drawn: enough to fill the visible area and one
+  screen more (a batch of 20 entries at a time; a group of tool calls is one entry). As you scroll up to within a
+  screen of the top, the next 20 earlier entries are added above, until the first one. Adding them doesn't move
+  what you look at: the entry at the top of the view stays where it was. Entries that were drawn stay drawn (until
+  you select another conversation), so the inline file viewer, open groups and selected text are never taken away.
+  - A link to an item that isn't drawn yet (see "Links to conversations" in [ui.md](ui.md)) draws down to it first.
+  - The browser's find in page only finds what is drawn. So ⌘F (Ctrl+F) first draws all of the chat, keeping what
+    you look at in place, and then the browser opens its find bar. Where the page doesn't get the key (eg. VS Code's
+    webview handles it itself), find only sees what was drawn.
 
 ### Context and prompt cache
 

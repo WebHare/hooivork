@@ -9,6 +9,7 @@ import type { ChatLiveMessage } from "../../shared/protocol.ts";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
 import { api, type ChatItem, type ContextStats, type TurnUsage } from "../api.ts";
 import "../chat/chat.css";
+import { useBottomUp } from "../chat/bottomup.ts";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
 import { hostOpensFiles, openInEditor, useCanOpenInEditor } from "../editor.ts";
@@ -48,14 +49,17 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
   const { collapseToolCalls } = useSettings();
   const entries = useMemo(() => collapseToolCalls ? groupToolCalls(items) : items, [items, collapseToolCalls]);
-  /** Whether the items were fetched (at least once) for this conversation */
-  const [loaded, setLoaded] = useState(false);
+  /** The conversation whose items were fetched (at least once): until they are for this one, they aren't loaded */
+  const [loadedFor, setLoadedFor] = useState("");
+  const loaded = loadedFor === convId;
   /** A spot a link leads to (see useChatAnchor), and the key of the item shown for it, highlighted for a moment */
   const anchorRequest = useChatAnchor(convId);
   const [highlighted, setHighlighted] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
+  /** Which entries are drawn: from the bottom up, see chat/bottomup.ts */
+  const bottomUp = useBottomUp({ count: entries.length, ready: loaded, resetKey: convId, scroller, content, sticksToBottom: () => stickToBottom.current });
   /** The open inline viewer of a file reference. Kept across renders: when React replaces a message's HTML, the
       viewer is put back at the same reference */
   const viewer = useRef<FileViewer | null>(null);
@@ -68,7 +72,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     setError("");
     setMenu(null);
     setOpenGroups(new Set);
-    setLoaded(false);
+    setLoadedFor("");
     setHighlighted("");
     stickToBottom.current = true;
     viewer.current?.dispose();
@@ -81,7 +85,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
       },
       onResult: chat => {
         setItems(chat.items);
-        setLoaded(true);
+        setLoadedFor(convId);
         setContext(chat.context);
         setTurns(chat.turns ?? []); //a backend from before this change sends none
         setError("");
@@ -148,12 +152,15 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     const item = items.find(i => i.key === anchorRequest.anchor || i.toolUseId === anchorRequest.anchor);
     if (!item)
       return;
-    const group = entries.find(entry => isToolGroup(entry) && entry.items.includes(item));
-    if (group)
+    const index = entries.findIndex(entry => entry === item || (isToolGroup(entry) && entry.items.includes(item)));
+    const group = entries[index];
+    if (group && isToolGroup(group))
       toggleGroup(group.key, true);
     stickToBottom.current = false;
+    if (index >= 0)
+      bottomUp.showIndex(index); //it may not be drawn yet
     setHighlighted(item.key);
-  }, [anchorRequest, loaded, items, entries]);
+  }, [anchorRequest, loaded, items, entries, bottomUp.showIndex]);
 
   useEffect(() => {
     if (!highlighted)
@@ -339,23 +346,24 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     </details>;
   }
 
-  /** The entries, with the usage of each turn ($) after its last entry: before the entry that starts the next turn,
-      or at the end. Not for a turn that still runs */
+  /** The entries that are drawn (from `bottomUp.first` on), with the usage of each turn ($) after its last entry:
+      before the entry that starts the next turn, or at the end. Not for a turn that still runs */
   function renderEntries() {
     const turnsById = new Map(turns.filter(turn => turn.messageId).map(turn => [turn.messageId, turn]));
     const rendered: React.ReactNode[] = [];
     let current: TurnUsage | null = null;
-    for (const entry of entries) {
+    for (const [index, entry] of entries.entries()) {
       const messageId = getMessageId(entry);
       const starts = turnsById.get(messageId);
       if (starts && starts !== current) {
-        if (current)
+        if (current && index > bottomUp.first) //the turn's last entry is drawn
           rendered.push(<TurnUsageBadge key={`usage-${current.messageId}`} usage={current} />);
         current = starts;
       }
-      rendered.push(isToolGroup(entry) ? renderGroup(entry) : renderItem(entry));
+      if (index >= bottomUp.first)
+        rendered.push(isToolGroup(entry) ? renderGroup(entry) : renderItem(entry));
     }
-    if (current && !live?.running && current === turns.at(-1))
+    if (current && !live?.running && current === turns.at(-1) && rendered.length)
       rendered.push(<TurnUsageBadge key={`usage-${current.messageId}`} usage={current} />);
     return rendered;
   }
@@ -363,6 +371,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   function onScroll() {
     const node = scroller.current!;
     stickToBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    bottomUp.onScroll();
   }
 
   return (

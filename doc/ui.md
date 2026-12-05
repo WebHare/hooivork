@@ -220,8 +220,8 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
 - **A spot in a conversation.** A link to a conversation can lead to one item in its chat:
   `…/conversation/<conversation id>/item/<anchor>`, where the anchor is the id of a tool call (`toolu_…`, which
   stays the same) or a chat item's key (`<transcript entry id>-<block index>`). Following it selects the
-  conversation, scrolls its chat to that item (opening its group of tool calls if it is in one), and outlines it
-  for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
+  conversation, scrolls its chat to that item (drawing the chat down to it if it is further up than what was drawn,
+  and opening its group of tool calls if it is in one), and outlines it for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
   transcript was compacted, or it's a terminal), the conversation just opens. The todo list's properties dialog
   links this way to the tool call that added or completed an item.
 - **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
