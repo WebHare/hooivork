@@ -668,6 +668,8 @@ textarea {
   height: 26px;
   outline: none;
   cursor: default;
+  /* A double tap opens the row (Grid.tsx), so the browser mustn't zoom on it */
+  touch-action: manipulation;
 
   &[data-hovered] {
     background: light-dark(#f6f6f8, #2a2a2e);

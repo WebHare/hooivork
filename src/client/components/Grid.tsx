@@ -8,14 +8,18 @@
    - the selection is dimmed while the list doesn't have the focus (in app.css)
    - a context menu: right click, the context menu key or Shift+F10
    - double click or Enter opens the row; in a list with a cell you can edit, Enter, F2 or a click edits it
+   - with touch, a tap selects the row and a double tap opens it, like the mouse
    - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`) */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, useDragAndDrop, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
 import { readStoredJSON, storeJSON } from "../storedstate.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 
 type ColumnSize = NonNullable<ColumnProps["width"]>;
+
+/** How soon a second tap on the same row must follow the first to open it */
+const doubleTapMs = 400;
 
 export interface GridColumn<R> {
   key: string;
@@ -241,8 +245,52 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
   }, [editing]);
 
   const editColumn = columns.find(c => c.edit);
-
   const findRow = (key: Key) => sortedRows.find(r => rowKey(r) === String(key));
+
+  /* Opening a row: Enter, a double click, or with touch (or a pen) a double tap. We don't use React Aria's
+     onRowAction: with touch it runs the action on a single tap and selects only on a long press, which also switches
+     the list to "toggle" selection for good. Without it, a tap selects like a click and a long press can drag */
+  const lastPointerType = useRef("");
+  const lastTap = useRef<{ key: string; time: number } | null>(null);
+
+  function openRow(key: string) {
+    const row = findRow(key);
+    if (row && !editColumn)
+      onOpen?.(row);
+  }
+
+  /** The key of the row an event happened in, if it's a row of this list */
+  function eventRowKey(event: SyntheticEvent): string | null {
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, button"))
+      return null;
+    const tr = target.closest<HTMLElement>("tbody tr[data-key]");
+    return tr && container.current?.contains(tr) ? tr.dataset.key ?? null : null;
+  }
+
+  //In the capture phase: React Aria stops clicks on the rows from bubbling
+  function onRowClick(event: MouseEvent) {
+    if (lastPointerType.current !== "touch" && lastPointerType.current !== "pen")
+      return;
+    const key = eventRowKey(event);
+    if (key === null)
+      return;
+    const now = Date.now(), previous = lastTap.current;
+    const doubleTap = previous?.key === key && now - previous.time < doubleTapMs;
+    lastTap.current = doubleTap ? null : { key, time: now };
+    if (doubleTap)
+      openRow(key);
+  }
+
+  function onRowDoubleClick(event: MouseEvent) {
+    //A double tap is handled by onRowClick (some browsers also send a dblclick for it)
+    if (lastPointerType.current === "touch" || lastPointerType.current === "pen")
+      return;
+    const key = eventRowKey(event);
+    if (key !== null)
+      openRow(key);
+  }
+
   const { dragAndDropHooks } = useDragAndDrop<{ id: string; row: R }>({
     ...drag ? { getItems: (_keys, items) => items.map(item => drag.items(item.row)) } : {},
     ...drop ? {
@@ -265,6 +313,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
   /* Keys for the selected row. React Aria's rows don't take key handlers, so we catch them on the way to the row,
      before the table handles them */
   function onKeyDownCapture(event: KeyboardEvent) {
+    lastPointerType.current = "keyboard";
     const target = event.target as HTMLElement;
     if (editing || !selectedRow || !target.closest("tbody") || target.closest("input, textarea, select, button"))
       return;
@@ -284,11 +333,16 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
     } else if ((event.key === "Enter" || event.key === "F2") && editColumn) {
       handled();
       setEditing({ row: selected, column: editColumn.key });
+    } else if (event.key === "Enter" && onOpen && !event.repeat) {
+      handled();
+      onOpen(selectedRow);
     }
   }
 
   return (
-    <div className="grid" onKeyDownCapture={onKeyDownCapture} onContextMenu={event => {
+    <div className="grid" onKeyDownCapture={onKeyDownCapture} onPointerDownCapture={event => {
+      lastPointerType.current = event.pointerType;
+    }} onClickCapture={onRowClick} onDoubleClickCapture={onRowDoubleClick} onContextMenu={event => {
       //A row has handled its own
       const target = event.target as HTMLElement;
       if (event.defaultPrevented || !emptyMenu || target.closest("tr, thead"))
@@ -314,12 +368,7 @@ export function Grid<R>({ id, columns, rows, rowKey, defaultSort, selected, onSe
               onSelect(String(key));
           }}
           sortDescriptor={sort && sortColumn ? { column: sort.column, direction: sort.direction } : undefined}
-          onSortChange={changeSort}
-          onRowAction={key => {
-            const row = sortedRows.find(r => rowKey(r) === String(key));
-            if (row && !editColumn)
-              onOpen?.(row);
-          }}>
+          onSortChange={changeSort}>
           <TableHeader>
             {columns.map((c, idx) => (
               <Column key={c.key} id={c.key} isRowHeader={idx === 0} allowsSorting={Boolean(c.sortValue)} textValue={c.name}
