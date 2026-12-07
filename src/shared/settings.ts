@@ -1,5 +1,7 @@
 /* The global settings, used by the backend (server/settings.ts, which stores them) and the UI. See doc/settings.md */
 
+import { models, permissionModes } from "./conversations.ts";
+
 export interface Settings {
   /** Which key sends the message in the message box. "mod-enter": ⌘Enter (Ctrl+Enter), Enter adds a new line.
       "enter": Enter, Shift+Enter adds a new line */
@@ -19,6 +21,12 @@ export interface Settings {
   /** The editor that Open in editor opens a file in: the id of an editor a plugin adds ("<plugin>:<id>", see
       shared/editors.ts). Empty, or an editor that isn't available: the first one that is */
   editor: string;
+  /** The permission mode new conversations start with: "last" (lastUsed) the one last chosen for a new conversation
+      in this browser, "" Claude Code's default, or one of permissionModes */
+  newConversationPermissionMode: string;
+  /** The model new conversations start with: "last" (lastUsed) the one last chosen for a new conversation in this
+      browser, "" Claude Code's default, or one of models */
+  newConversationModel: string;
   /** Extra addresses the backend listens on, next to the one in config.yml. See "Listeners" in doc/settings.md */
   listeners: Listener[];
 }
@@ -37,12 +45,25 @@ export const defaultSettings: Settings = {
   blockerModel: "haiku",
   blockerTools: [],
   editor: "",
+  newConversationPermissionMode: "last",
+  newConversationModel: "last",
   listeners: []
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
 
 export const blockerModels: ReadonlyArray<readonly [Settings["blockerModel"], string]> = [["haiku", "Haiku"], ["sonnet", "Sonnet"], ["opus", "Opus"]];
+
+/** The value of newConversationPermissionMode and newConversationModel that uses the last choice */
+export const lastUsed = "last";
+
+export function isNewConversationPermissionMode(value: unknown): value is string {
+  return typeof value === "string" && (value === lastUsed || value === "" || permissionModes.includes(value));
+}
+
+export function isNewConversationModel(value: unknown): value is string {
+  return typeof value === "string" && (value === lastUsed || value === "" || models.some(([model]) => model === value));
+}
 
 /** The form of an MCP tool's name, as Claude Code gives it */
 export const mcpToolNamePattern = /^mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+$/;

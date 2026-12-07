@@ -8,7 +8,8 @@ to every browser: they're stored by the backend, not in the browser.
 The dialog works like macOS Settings:
 
 - A sidebar on the left lists its pages; clicking one shows it on the right. It always opens on **General**.
-  - **General**: the settings below, and whether this browser shows notifications.
+  - **General**: the send key, collapsing tool calls, the editor, the model and permission mode for new
+    conversations, and whether this browser shows notifications.
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
   - **Listeners**: the extra addresses the backend listens on, see below.
@@ -89,6 +90,23 @@ plugin VS Code and the Nova plugin Nova. The setting stores the editor's id, `<p
 - In the VS Code extension the file always opens in that VS Code window, whatever this setting says.
 - The href of a file link in the rendered chat stays VS Code's URL: it is only used where the UI doesn't handle the
   click (eg. the chat log), and the rendered HTML isn't redone when the setting or the plugins change.
+
+## New conversations (`newConversationModel`, `newConversationPermissionMode`)
+
+The model and permission mode a new conversation starts with (see "Starting a conversation" in
+[conversations.md](conversations.md)), under **New conversations** on the General page.
+
+| Value | Effect |
+|---|---|
+| `last` (default, **Last used**) | The last choice in the footer pulldown while no conversation (or a draft) was selected, remembered per browser. This is how it worked before the setting existed |
+| `""` (**(default model)**, **(default mode)**) | Claude Code's own default |
+| a model (`fable`, `opus`, …) or permission mode (`auto`, `plan`, …) | Always that one |
+
+- With any value but `last`, a choice in the footer pulldown only applies to the next conversation you start;
+  then the pulldown shows the setting again. So choosing an expensive model for one conversation doesn't stick.
+- The two settings are independent: eg. a fixed model with the last used permission mode.
+- A value that isn't `last`, `""` or one of the choices of the footer pulldown is refused (and read from the file
+  as `last`).
 
 ## Blockers (`blockerMaxChecks`, `blockerMaxInterval`, `blockerModel`, `blockerTools`)
 

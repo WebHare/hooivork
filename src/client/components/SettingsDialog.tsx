@@ -1,7 +1,8 @@
 /* The global settings (see shared/settings.ts and doc/settings.md) */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, getListenerError, getListenerHostHeader, normalizeListenerHost, type Listener, type Settings } from "../../shared/settings.ts";
+import { models, permissionModes } from "../../shared/conversations.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, getListenerError, lastUsed, getListenerHostHeader, normalizeListenerHost, type Listener, type Settings } from "../../shared/settings.ts";
 import { chooseEditor } from "../../shared/editors.ts";
 import { availableEditors } from "../editor.ts";
 import { formatCommand, parseCommand } from "../../shared/commandline.ts";
@@ -117,6 +118,11 @@ function GeneralSettings() {
     saveSettings({ editor }).catch((e: Error) => setError(e.message));
   }
 
+  function changeNewConversation(changes: Partial<Pick<Settings, "newConversationPermissionMode" | "newConversationModel">>) {
+    setError("");
+    saveSettings(changes).catch((e: Error) => setError(e.message));
+  }
+
   return <>
     <fieldset className="field">
       <legend className="field__label">Sending a message</legend>
@@ -133,6 +139,26 @@ function GeneralSettings() {
         <input type="checkbox" checked={settings.collapseToolCalls} onChange={e => changeCollapseToolCalls(e.target.checked)} />
         Collapse consecutive tool calls into one line with a summary, eg. "Read 3 files, ran 2 commands"
       </label>
+    </fieldset>
+    <fieldset className="field">
+      <legend className="field__label">New conversations</legend>
+      <div className="settings__choices">
+        <label htmlFor="setting-newConversationModel">Model</label>
+        <select id="setting-newConversationModel" value={settings.newConversationModel} onChange={e => changeNewConversation({ newConversationModel: e.target.value })}>
+          <option value={lastUsed}>Last used</option>
+          <option value="">(default model)</option>
+          {models.map(([model, title]) => <option key={model} value={model}>{title}</option>)}
+        </select>
+        <label htmlFor="setting-newConversationPermissionMode">Permission mode</label>
+        <select id="setting-newConversationPermissionMode" value={settings.newConversationPermissionMode} onChange={e => changeNewConversation({ newConversationPermissionMode: e.target.value })}>
+          <option value={lastUsed}>Last used</option>
+          <option value="">(default mode)</option>
+          {permissionModes.map(mode => <option key={mode} value={mode}>{mode}</option>)}
+        </select>
+      </div>
+      <div className="hint">
+        What a new conversation starts with. "Last used" keeps the last choice in the footer below the message box (remembered per browser). With any other value every new conversation starts with it: a different choice in the footer then only applies to the next conversation you start.
+      </div>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">Open in editor</legend>

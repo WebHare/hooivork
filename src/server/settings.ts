@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, mcpToolNamePattern, getListenerHostHeader, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, mcpToolNamePattern, getListenerHostHeader, isNewConversationModel, isNewConversationPermissionMode, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 
 export { defaultSettings, type Settings };
@@ -32,6 +32,8 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,
     blockerTools: validToolNames(input.blockerTools),
     editor: validEditor(input.editor) ?? defaultSettings.editor,
+    newConversationPermissionMode: isNewConversationPermissionMode(input.newConversationPermissionMode) ? input.newConversationPermissionMode : defaultSettings.newConversationPermissionMode,
+    newConversationModel: isNewConversationModel(input.newConversationModel) ? input.newConversationModel : defaultSettings.newConversationModel,
     listeners: validListeners(input.listeners)
   };
 }

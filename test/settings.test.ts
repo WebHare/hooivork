@@ -100,3 +100,19 @@ test("the tools for blocker checks are MCP tool names, each once", async () => {
   await assert.rejects(updateSettings({ blockerTools: "mcp__GitLab__x" as never }), /Invalid value/);
   await updateSettings({ blockerTools: [] });
 });
+
+test("the settings for new conversations are 'last', Claude Code's default, or one of the choices", async () => {
+  assert.equal(defaultSettings.newConversationModel, "last");
+  assert.equal(defaultSettings.newConversationPermissionMode, "last");
+  const updated = await updateSettings({ newConversationModel: "sonnet", newConversationPermissionMode: "" });
+  assert.equal(updated.newConversationModel, "sonnet");
+  assert.equal(updated.newConversationPermissionMode, "");
+  assert.equal((await updateSettings({ newConversationPermissionMode: "plan" })).newConversationPermissionMode, "plan");
+  assert.equal((await updateSettings({ newConversationModel: "last" })).newConversationModel, "last");
+  await assert.rejects(updateSettings({ newConversationModel: "gpt" }), /Invalid value for setting 'newConversationModel'/);
+  await assert.rejects(updateSettings({ newConversationPermissionMode: "anything" }), /Invalid value for setting 'newConversationPermissionMode'/);
+  writeFileSync(path.join(home, "settings.yml"), "newConversationModel: gpt\nnewConversationPermissionMode: 3\n");
+  const read = await readSettings();
+  assert.equal(read.newConversationModel, "last");
+  assert.equal(read.newConversationPermissionMode, "last");
+});

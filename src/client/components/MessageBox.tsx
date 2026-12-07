@@ -5,13 +5,14 @@
    It is a component of its own so that typing only rerenders the message box: its draft is its state, and
    rerendering the whole ConversationPane on each key (the chat, the diff) made typing lag */
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
 import { clientCommands } from "virtual:hooivork-commands";
 import { matchCommand } from "../../shared/commands.ts";
+import { lastUsed } from "../../shared/settings.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
@@ -51,14 +52,30 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   run: Run;
 }) {
   const settings = useSettings();
-  /** The permission mode and model for new conversations: the ones you last started a conversation with, or chose in
-      the footer below the message box while no conversation was selected */
+  /** The permission mode and model for new conversations, per the settings newConversationPermissionMode and
+      newConversationModel: with "Last used" the one last chosen in the footer below the message box while no
+      conversation was selected (remembered in this browser), otherwise the one of the setting. A choice in the footer
+      then only applies to the next conversation you start (oneOff), so a costly choice isn't kept by accident */
   const [storedPermissionMode, setStoredPermissionMode] = useStoredState("newConversation.permissionMode", "");
   const [storedModel, setStoredModel] = useStoredState("newConversation.model", "");
-  const newConversationDefaults = validDefaults({ permissionMode: storedPermissionMode, model: storedModel });
-  const setNewConversationDefaults = ({ permissionMode, model }: NewConversationDefaults) => {
-    setStoredPermissionMode(permissionMode);
-    setStoredModel(model);
+  const [oneOff, setOneOff] = useState<Partial<NewConversationDefaults>>({});
+  const fixedPermissionMode = settings.newConversationPermissionMode !== lastUsed;
+  const fixedModel = settings.newConversationModel !== lastUsed;
+  useEffect(() => setOneOff({}), [settings.newConversationPermissionMode, settings.newConversationModel]);
+  const newConversationDefaults = validDefaults({
+    permissionMode: fixedPermissionMode ? oneOff.permissionMode ?? settings.newConversationPermissionMode : storedPermissionMode,
+    model: fixedModel ? oneOff.model ?? settings.newConversationModel : storedModel
+  });
+  const setNewConversationDefaults = (change: Partial<NewConversationDefaults>) => {
+    if (change.permissionMode !== undefined && !fixedPermissionMode)
+      setStoredPermissionMode(change.permissionMode);
+    if (change.model !== undefined && !fixedModel)
+      setStoredModel(change.model);
+    setOneOff(current => ({
+      ...current,
+      ...change.permissionMode !== undefined && fixedPermissionMode && { permissionMode: change.permissionMode },
+      ...change.model !== undefined && fixedModel && { model: change.model }
+    }));
   };
   /** What you typed in the message box, with the images and other files pasted or dropped into it: each conversation has its own,
       and so has each draft for a new conversation (see drafts.ts) */
@@ -113,6 +130,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       draft.clear(sent);
     } else {
       const newConvId = await api.startConversation({ taskId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId } });
+      setOneOff({});
       draft.clear(sent);
       onStarted(newConvId);
     }
@@ -128,7 +146,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     if (claudeConversation)
       void run(() => api.updateConversation({ taskId: claudeConversation.taskId, convId: claudeConversation.id, ...change }));
     else
-      setNewConversationDefaults({ ...newConversationDefaults, ...change });
+      setNewConversationDefaults(change);
   };
   const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
   /** The menu of slash commands while the message is "/" and the start of a name (CommandMenu.tsx) */

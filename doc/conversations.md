@@ -306,10 +306,17 @@ Claude can prepare a new conversation, in its own workspace or another one, with
 
 The permission mode and model come from the **defaults for new conversations**:
 
-- The defaults are what the footer pulldowns show while a draft for a new conversation, or no conversation, is selected. Changing
-  them there changes the defaults, so the pulldowns keep their last value.
-- They are remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
-  `hooivork.newConversation.model`), not in the backend. Initially both are Claude Code's own default.
+- The defaults are what the footer pulldowns show while a draft for a new conversation, or no conversation, is
+  selected.
+- Where they come from is set per pulldown with the settings `newConversationModel` and
+  `newConversationPermissionMode` (see "New conversations" in [settings.md](settings.md)):
+  - **Last used** (the default): changing the pulldown changes the default, so the pulldown keeps its last value.
+    It is remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
+    `hooivork.newConversation.model`), not in the backend. Initially it is Claude Code's own default.
+  - Any other value (Claude Code's default, or a specific mode or model): every new conversation starts with it.
+    Changing the pulldown then only applies to the next conversation you start (in this browser tab): once it has
+    started, or when the setting changes, the pulldown goes back to the setting. So choosing an expensive model once
+    doesn't stick. The remembered last choice isn't changed either.
 - A remembered value that can no longer be chosen (eg. a model that was dropped from the list) counts as Claude Code's default.
 
 ## Changing a conversation
