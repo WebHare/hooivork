@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, getListenerHostHeader, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, mcpToolNamePattern, getListenerHostHeader, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 
 export { defaultSettings, type Settings };
@@ -30,6 +30,7 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
     blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
     blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,
+    blockerTools: validToolNames(input.blockerTools),
     editor: validEditor(input.editor) ?? defaultSettings.editor,
     listeners: validListeners(input.listeners)
   };
@@ -52,6 +53,13 @@ function validListeners(value: unknown): Listener[] {
     result.push(listener);
   }
   return result;
+}
+
+/** The valid MCP tool names, each once. Anything else is left out */
+function validToolNames(value: unknown): string[] {
+  if (!Array.isArray(value))
+    return [];
+  return [...new Set(value.filter((name): name is string => typeof name === "string" && mcpToolNamePattern.test(name)))];
 }
 
 /** An editor's id. Any plugin's: its plugin may be disabled now, the choice is kept for when it's enabled again */

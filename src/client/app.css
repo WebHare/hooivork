@@ -1187,6 +1187,46 @@ textarea {
   align-items: center;
 }
 
+/* Settings > Blockers: the MCP tools a check may use */
+.blockertools__bar,
+.blockertools__actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.blockertools__bar input {
+  flex: 1;
+}
+
+.blockertools__server {
+  padding: 4px 0;
+}
+
+.blockertools__server summary {
+  cursor: pointer;
+}
+
+.blockertools__actions {
+  margin: 4px 0 4px 18px;
+}
+
+.blockertools__tool {
+  margin-left: 18px;
+}
+
+.blockertools__tag {
+  font-size: 0.85em;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--muted-bg, rgba(127, 127, 127, 0.15));
+  color: var(--muted);
+}
+
+.blockertools__tag--writes {
+  color: var(--error);
+}
+
 /* An archived conversation or terminal: read-only, only listed when "Show archived conversations" is ticked */
 .grid .conversation--archived {
   color: var(--muted);

@@ -21,6 +21,7 @@ import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes,
 import { getBaseUrl } from "./config.ts";
 import { describeWorkFolder, readState, type Conversation, type Task, type TodoActor } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
+import { splitMcpToolName } from "../shared/settings.ts";
 import { addTodo, listTodos, setTodoDone } from "./todos.ts";
 import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
@@ -258,11 +259,23 @@ export function archiveTool(archive: () => string) {
     { alwaysLoad: true });
 }
 
+/** The MCP tools a blocker check may use (the setting blockerTools), for the description of register_blocker */
+export function describeCheckMcpTools(names: readonly string[]) {
+  if (!names.length)
+    return "no MCP tools (the user can allow some in Hooivork's settings)";
+  const byServer = new Map<string, string[]>();
+  for (const name of names) {
+    const { server, tool } = splitMcpToolName(name);
+    byServer.set(server, [...byServer.get(server) ?? [], tool]);
+  }
+  return `of the MCP tools only ${[...byServer].map(([server, tools]) => `${server}: ${tools.join(", ")}`).join("; ")}`;
+}
+
 /** The register_blocker tool. `approve` tells whether the user asked for the blocker with /blocked in this turn (it
     uses that up): then it is checked right away, otherwise it is a proposal */
-export function blockerTool(taskId: string, convId: string, approve: () => boolean) {
+export function blockerTool(taskId: string, convId: string, approve: () => boolean, checkMcpTools: readonly string[] = []) {
   return tool("register_blocker",
-    "Register what this conversation waits for, so Hooivork checks it on a schedule and tells the user when it is resolved; the user then continues the conversation (you never continue by yourself). Call it when the user marks the conversation as blocked with /blocked; then it's checked right away. You may also call it yourself when you can't go on until something outside your control happens; that's a proposal the user must accept first, so tell them. The check runs WITHOUT this conversation's context, by a smaller model that may only read: files, web pages, git/gh/glab commands that only read (eg. git log, gh pr view, glab ci list, gh api GET) and curl GET, but no other shell commands; MCP tools (eg. GitLab) only if the user's settings allow them without asking: check_prompt must say exactly what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved. A blocker that only waits for a time (eg. 'at 9:00 update the server') needs no check: use kind 'time' with the time in first_check_at. After each check that finds it still blocked, the interval doubles, up to max_interval_minutes.",
+    `Register what this conversation waits for, so Hooivork checks it on a schedule and tells the user when it is resolved; the user then continues the conversation (you never continue by yourself). Call it when the user marks the conversation as blocked with /blocked; then it's checked right away. You may also call it yourself when you can't go on until something outside your control happens; that's a proposal the user must accept first, so tell them. The check runs WITHOUT this conversation's context, by a smaller model that may only read: files, web pages, git/gh/glab commands that only read (eg. git log, gh pr view, glab ci list, gh api GET) and curl GET, but no other shell commands; ${describeCheckMcpTools(checkMcpTools)}: check_prompt must say exactly what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved. A blocker that only waits for a time (eg. 'at 9:00 update the server') needs no check: use kind 'time' with the time in first_check_at. After each check that finds it still blocked, the interval doubles, up to max_interval_minutes.`,
     {
       summary: z.string().describe("At most a few words, shown in the conversation's status, eg. 'wait for #3298', 'wait for CI of !96', 'wait until 9:00'. In the language of the conversation"),
       kind: z.enum(["check", "time"]).describe("check: a check finds out whether it's resolved. time: it's resolved at first_check_at"),
@@ -357,11 +370,11 @@ export function workLocationTools(taskId: string, convId: string, cwd: string) {
 
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
     see archiveTool, `approveBlocker`: see blockerTool */
-export function createToolServer({ cwd, taskId, convId, archive, approveBlocker }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean }) {
+export function createToolServer({ cwd, taskId, convId, archive, approveBlocker, checkMcpTools = [] }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean; checkMcpTools?: readonly string[] }) {
   return createSdkMcpServer({
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId, convId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
+    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId, convId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
   });
 }

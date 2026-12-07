@@ -8,6 +8,7 @@ import { EventEmitter } from "node:events";
 import type { PromptImage } from "../shared/images.ts";
 import type { SentFile } from "../shared/files.ts";
 import { withSentFiles } from "./promptfiles.ts";
+import { readSettings } from "./settings.ts";
 import { getClaudeEnv } from "./claude.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
@@ -758,6 +759,8 @@ export class ConversationRunner extends EventEmitter {
     try {
       //The settings may have been changed while it waited for the previous process
       const { permissionMode, model } = proc.settings;
+      //register_blocker tells Claude which MCP tools a blocker check may use
+      const checkMcpTools = await readSettings().then(settings => settings.blockerTools, () => []);
       proc.bypassAllowed = permissionMode === "bypassPermissions";
       const messages = this.query({
         prompt: proc.input,
@@ -774,7 +777,7 @@ export class ConversationRunner extends EventEmitter {
           allowedTools: [...allowedTools],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId) }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
           ...(model ? { model } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkReadOnlyCommand, splitCommand } from "../src/server/readonlycommands.ts";
-import { bashHook } from "../src/server/blockers.ts";
+import { checkHook } from "../src/server/blockers.ts";
 
 const allowed = [
   "git log --oneline -5 origin/main",
@@ -77,10 +77,20 @@ test("Quotes keep shell operators as text", () => {
 });
 
 test("The hook allows a check's Bash command that only reads and denies others", async () => {
-  const run = (command: string) => bashHook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } } as never, "t1", { signal: new AbortController().signal });
+  const hook = checkHook(["mcp__GitLab__get_work_item"]);
+  const run = (command: string) => hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } } as never, "t1", { signal: new AbortController().signal });
   const ok = await run("git log -1") as { hookSpecificOutput: { permissionDecision: string } };
   assert.equal(ok.hookSpecificOutput.permissionDecision, "allow");
   const no = await run("git commit -m x") as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
   assert.equal(no.hookSpecificOutput.permissionDecision, "deny");
   assert.match(no.hookSpecificOutput.permissionDecisionReason, /only reads|only run/);
+});
+
+test("The hook allows the tools that read and the opted-in MCP tools, and denies all others", async () => {
+  const hook = checkHook(["mcp__GitLab__get_work_item"]);
+  const decide = async (tool_name: string) => (await hook({ hook_event_name: "PreToolUse", tool_name, tool_input: {} } as never, "t1", { signal: new AbortController().signal }) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision;
+  for (const tool of ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", "mcp__GitLab__get_work_item"])
+    assert.equal(await decide(tool), "allow", tool);
+  for (const tool of ["Write", "Edit", "Agent", "mcp__GitLab__save_note", "mcp__vscode-mcp__write_file"])
+    assert.equal(await decide(tool), "deny", tool);
 });

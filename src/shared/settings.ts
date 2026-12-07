@@ -13,6 +13,9 @@ export interface Settings {
   blockerMaxInterval: number;
   /** The model that checks blockers */
   blockerModel: "haiku" | "sonnet" | "opus";
+  /** The MCP tools (mcp__<server>__<tool>) a blocker check may use, next to the built-in tools that only read. See
+      "Checking" under Blockers in doc/conversations.md */
+  blockerTools: string[];
   /** The editor that Open in editor opens a file in: the id of an editor a plugin adds ("<plugin>:<id>", see
       shared/editors.ts). Empty, or an editor that isn't available: the first one that is */
   editor: string;
@@ -32,6 +35,7 @@ export const defaultSettings: Settings = {
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
   blockerModel: "haiku",
+  blockerTools: [],
   editor: "",
   listeners: []
 };
@@ -39,6 +43,16 @@ export const defaultSettings: Settings = {
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
 
 export const blockerModels: ReadonlyArray<readonly [Settings["blockerModel"], string]> = [["haiku", "Haiku"], ["sonnet", "Sonnet"], ["opus", "Opus"]];
+
+/** The form of an MCP tool's name, as Claude Code gives it */
+export const mcpToolNamePattern = /^mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+$/;
+
+/** An MCP tool's name split into its server and tool. Server names don't contain "__" */
+export function splitMcpToolName(name: string): { server: string; tool: string } {
+  const rest = name.slice("mcp__".length);
+  const at = rest.indexOf("__");
+  return { server: rest.slice(0, at), tool: rest.slice(at + 2) };
+}
 
 /** The form of an editor's id, "<plugin>:<id>" */
 export const editorIdPattern = /^[a-z0-9_-]+:[a-z0-9_-]+$/i;

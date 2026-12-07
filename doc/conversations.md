@@ -864,13 +864,24 @@ is a **proposal**: it isn't checked until you accept it. The conversation shows 
   answer `RESOLVED`, `BLOCKED` or `UNKNOWN` on a line of its own, followed by what it found in at most 3 sentences.
   An answer without one of those counts as unknown.
 - It runs in the conversation's folder, with the workspace's other folders as additional directories, and loads the
-  user's settings (`settingSources` user, project and local), so it has their MCP servers (eg. GitLab) and what
-  they allowed without asking. It runs in permission mode `dontAsk`: what isn't allowed is denied, nobody is asked.
-  `Read`, `Grep`, `Glob`, `WebFetch` and `WebSearch` are always allowed, `Write`, `Edit`, `MultiEdit`,
-  `NotebookEdit`, `Task` and `Agent` never.
-- A check may run shell commands that only read, and no others (`readonlycommands.ts`, enforced by a `PreToolUse`
-  hook on `Bash`, which comes before the permission rules: a command the user's settings allow, like `git commit`,
-  is still refused, and an allowed one runs without asking). Allowed are: git commands that only read (`log`,
+  user's settings (`settingSources` user, project and local) for their MCP servers (eg. GitLab).
+- Which tools it may use is decided by Hooivork alone, not by the user's Claude Code settings: a `PreToolUse` hook
+  without a matcher decides about every tool call, and a hook comes before the permission rules, so an allow rule
+  in the settings (eg. `Bash(git commit *)` or an MCP tool) doesn't let a check use more. The model can't get
+  around it: Claude Code runs the hook before each tool call, whatever the model asks for. A check has:
+  - the built-in tools `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `ToolSearch` (to load deferred MCP tools)
+    and `Bash` (for the commands below). It doesn't have the other built-in tools at all (the SDK's `tools`
+    option), so it doesn't try them;
+  - the MCP tools you opt in to in Settings > Blockers (the setting `blockerTools`, see [settings.md](settings.md)).
+    The page lists the MCP servers of your Claude Code settings and their tools (asked from a Claude Code started
+    for it, `mcptools.ts`, in your home folder: a project's `.mcp.json` servers aren't listed), marked read-only,
+    may change or destructive as the server says (MCP's `readOnlyHint` and `destructiveHint`). Every other MCP tool
+    is denied, with the list of opted-in tools in the reason. `register_blocker` names the opted-in tools per
+    server, so Claude knows what it can tell the check to use.
+
+  Anything the hook didn't allow is denied (permission mode `dontAsk`), nobody is asked.
+- A check may run shell commands that only read, and no others (`readonlycommands.ts`, checked by the hook: a
+  command the user's settings allow, like `git commit`, is still refused, and an allowed one runs without asking). Allowed are: git commands that only read (`log`,
   `show`, `status`, `diff`, `ls-remote`, `branch`/`tag` only listing, …), gh and glab commands that view or list
   (`gh pr view`, `gh pr checks`, `glab mr view`, `glab ci list`, …) and their `api` command with only GET and no
   fields, and curl without sending data or writing files; their output may be piped into `jq`, `grep`, `head`,
@@ -949,9 +960,8 @@ Has a question aren't Done.
   tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
-- A blocker check can use the MCP tools that the user's own Claude Code settings allow without asking. Its
-  instructions tell it to only read, but an MCP tool that the user allowed and that changes something isn't stopped
-  by Hooivork (Bash is: see "Checking" under Blockers). And the main Claude doesn't know which MCP tools those are.
+- A blocker check is told to only read, but an MCP tool you opted in to for checks that can change something isn't
+  stopped from doing that. Whether a tool only reads is what its server says.
 - After `/resume-after-summary` Claude knows only what the summary says: details the summary left out are gone
   for it, though you still see them in the chat. The messages from before it can't be forked from, and they are
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
