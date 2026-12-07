@@ -5,6 +5,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, type TodoRow } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
+import { askConfirm } from "../confirm.ts";
 import { readStoredJSON, storeJSON, useStoredState } from "../storedstate.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 import { TodoDialog } from "./TodoDialog.tsx";
@@ -129,7 +130,7 @@ function TodoPaneImpl({ taskId, refresh, run }: {
   });
 
   const deleteTodo = (todo: TodoRow) => run(async () => {
-    if (confirm(`Delete '${todo.title}' from the todo list?`))
+    if (await askConfirm(`Delete '${todo.title}' from the todo list?`, "Delete"))
       await api.deleteTodo({ taskId, todoId: todo.id });
   });
 

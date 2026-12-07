@@ -5,15 +5,29 @@ import { vscode } from "./transport.ts"; //first: see there
 import type { ExtensionMessage, WebviewSetup } from "../../shared/webview.ts";
 import type { ConversationLink } from "../../shared/links.ts";
 import { setFileOpener } from "../editor.ts";
+import { setConfirmer } from "../confirm.ts";
 
 const selectListeners = new Set<(convId: string) => void>();
+const pendingConfirms = new Map<number, (ok: boolean) => void>();
+let nextConfirmId = 1;
 
 window.addEventListener("message", (event: MessageEvent<ExtensionMessage>) => {
   const msg = event.data;
   if (msg.type === "select")
     for (const listener of selectListeners)
       listener(msg.convId);
+  if (msg.type === "confirmed") {
+    pendingConfirms.get(msg.id)?.(msg.ok);
+    pendingConfirms.delete(msg.id);
+  }
 });
+
+//The webview's sandbox has no modals (confirm() returns false without asking): the extension asks instead
+setConfirmer((message, action) => new Promise(resolve => {
+  const id = nextConfirmId++;
+  pendingConfirms.set(id, resolve);
+  vscode.postMessage({ type: "confirm", id, message, action });
+}));
 
 //A click on a file reference opens it in VS Code, next to the view
 setFileOpener((file, line) => vscode.postMessage({ type: "openFile", path: file, ...line ? { line } : {} }));

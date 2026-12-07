@@ -80,6 +80,15 @@ file path, which it turns into a `file:` URI itself: never a URI from the webvie
 another scheme that does more than show a file. The link's context menu still offers **View here** for the inline
 viewer, and the other items as in the browser.
 
+## Confirmations
+
+What asks for confirmation in the browser (discarding a draft for a new conversation that has a message or files,
+removing a conversation or terminal, deleting a todo) asks for it in the view too, as a modal VS Code dialog. A
+webview can't show `confirm()` itself: its sandbox has no modals, so `confirm()` returns false without asking, and
+the action could never be done. The UI asks through `askConfirm` (`src/client/confirm.ts`); in the view that sends
+`confirm` to the extension, which asks with `showWarningMessage` (modal, the first line as the question, the rest
+as details, and a button named after the action) and answers with `confirmed`.
+
 ## Links to conversations
 
 The view has no address bar, so it doesn't keep a hash (see "Links to conversations" in [ui.md](ui.md)). A link
