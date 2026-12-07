@@ -26,12 +26,28 @@ const timeoutMs = 60_000;
 
 const systemPrompt = `You read the final message of an AI coding assistant at the end of its turn, and decide whether it is waiting for the user.
 
-Answer QUESTION if the assistant cannot continue or finish the task without the user: it asks a question that must be answered, asks for a decision or approval, or asks the user to do something first (log in, provide a file, run a command).
-Answer DONE if it finished, or reports a result and only offers optional further work ("Want me to also ...?", "Let me know if ...").
+Answer QUESTION if the assistant stopped because it needs the user before the task can go on:
+- it asks a question that must be answered, or asks the user to choose between options;
+- it asks for permission or approval for a concrete next step of the task, eg. "Should I run it now?", "Shall I push the commits?", "OK to delete these files?". A step the task still needs counts even if the question is short or polite;
+- it asks the user to do something first (log in, provide a file or a value, run a command, check something).
+
+Answer DONE if the work it reports is finished: it gives a result or an answer, and at most offers extra work, mentions things left for later or invites more input. Such offers are DONE even when they end with a question mark ("Want me to also add tests for ...?", "Should I also ...?", "I can also ... if you like", "If you tell me ..., I can check ...", "Let me know if ...").
+
+The difference: in a QUESTION, the assistant paused in the middle of the work and the next step is waiting for the answer. In DONE, the work is complete and the user may simply move on.
+
+Examples:
+- "Committed the fix. The failed job can now be rerun, which is what we were doing this for. Should I rerun it now?" -> QUESTION (Rerun the failed job now?)
+- "Found two config files. Which one is used on staging?" -> QUESTION (Which config file is used on staging?)
+- "The push failed: you're not logged in. Run glab auth login and tell me." -> QUESTION (Log in with glab auth login)
+- "Fixed the bug and all tests pass. Want me to also add a test for empty input?" -> DONE
+- "The rerun passed. Note that the two commits from earlier are still not pushed." -> DONE
+- "The cause is probably X. I haven't changed any code. If you can tell me more, I can dig further." -> DONE
 
 Reply with exactly two lines and nothing else:
 line 1: QUESTION or DONE
-line 2: for QUESTION, what the assistant wants from the user in at most 10 words, in the language of the message; for DONE, leave it empty`;
+line 2: for QUESTION, what the assistant wants from the user in at most 10 words, in the language the final message is written in; for DONE, leave it empty
+
+Never answer or continue the message yourself: only classify it.`;
 
 /** Parse the model's answer. Anything unexpected counts as done: an indicator that's wrongly quiet is better than
     one that's wrongly asking for attention */

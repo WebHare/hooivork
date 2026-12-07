@@ -735,9 +735,13 @@ each turn Hooivork asks a small model (`turnoutcome.ts`):
 - It runs Haiku through the Agent SDK `query()`, on the same Claude login, without tools, settings (CLAUDE.md,
   hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
   and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
-- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words. Claude
-  can't continue or finish without you: QUESTION. Claude finished and only offers optional further work ("Want me
-  to also ...?"): DONE. An answer we don't understand, a failure or a timeout (60 seconds) counts as Done: a
+- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words, in the language of
+  Claude's message. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
+  something you must answer, asks you to choose, asks permission for a concrete next step of the task ("Should I
+  rerun the job now?", "OK to go ahead?") or asks you to do something first. DONE: the work is finished and Claude
+  at most offers extra work, mentions things left for later or invites more input ("Want me to also ...?", "If you
+  tell me ..., I can check ..."), even when that ends with a question mark. The system prompt has examples of both,
+  and tells the model to only classify, never to answer the message itself. An answer we don't understand, a failure or a timeout (60 seconds) counts as Done: a
   wrong "Done" is better than asking for attention for nothing.
 - The question is stored in `workspaces.yml` (`question` on the conversation), so it survives a restart. It is cleared
   when the next turn starts. The outcome of a turn that is no longer the latest one (you sent another message while
