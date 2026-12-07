@@ -15,6 +15,7 @@ import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx"
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
+import { McpDialog } from "./components/McpDialog.tsx";
 import { TaskDialog, type NewTaskPrefill } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
@@ -536,6 +537,7 @@ export function App() {
       {dialog === "newTask" && <TaskDialog taskId="" prefill={newTaskPrefill} onClose={() => setDialog("")} onAdded={selectTask} />}
       {dialog === "settings" && <SettingsDialog initialPage={settingsPage} onClose={() => setDialog("")} />}
       <RestartRequestDialog />
+      <McpDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} tasks={tasks} onClose={() => setDialog("")}
         onMoved={targetTaskId => {

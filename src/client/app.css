@@ -1235,6 +1235,59 @@ textarea {
   color: var(--error);
 }
 
+/* The /mcp dialog: the MCP servers of a conversation */
+.mcpservers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mcpservers__list {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.mcpservers__bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mcpservers__server summary {
+  cursor: pointer;
+}
+
+.mcpservers__status {
+  margin-left: 6px;
+  font-size: 0.85em;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--muted-bg, rgba(127, 127, 127, 0.15));
+  color: var(--muted);
+}
+
+.mcpservers__status--failed,
+.mcpservers__status--needs-auth {
+  color: var(--error);
+}
+
+.mcpservers__details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 6px 18px;
+}
+
+.mcpservers__tool {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* An archived conversation or terminal: read-only, only listed when "Show archived conversations" is ticked */
 .grid .conversation--archived {
   color: var(--muted);

@@ -161,7 +161,7 @@ but a copy on disk that it reads with its own tools, so any type of file can be 
 
 ### Slash commands
 
-A message can be a slash command: one of Hooivork's own (`/restart`, `/blocked`, `/resume-after-summary`, listed in
+A message can be a slash command: one of Hooivork's own (`/restart`, `/blocked`, `/resume-after-summary`, `/mcp`, listed in
 `src/hooivork.yaml`, see [commands.md](commands.md)), or one of Claude Code's commands and skills (eg. `/compact`,
 `/model`, `/whbv:pr-review`), which go to Claude Code as they are.
 
@@ -187,6 +187,35 @@ its `supportedCommands()`, which costs no tokens and takes well under a second. 
 set of folders, the browser too, so a skill added on disk shows up within about a minute. Left out: the commands
 the yaml hides (internal ones, and those that only work in Claude Code's terminal app), and Claude Code's commands
 with the name of one of Hooivork's. A name Claude Code reports twice is shown once, its own command first.
+
+### MCP servers
+
+`/mcp` shows the MCP servers of the conversation it is typed in, in a dialog. It is Hooivork's own command (Claude
+Code's `/mcp` is a screen of its terminal app, which doesn't work here). It works in every message box: in a
+conversation that has started, while Claude works, and in a new conversation before its first message. It doesn't
+go to Claude, and the message box is emptied.
+
+- **Which servers.** Those Claude Code gets for the conversation: of your user settings, the project's `.mcp.json`,
+  your local settings for the project, claude.ai connectors, plugins and managed settings. Not Hooivork's own tools
+  (the in-process server `hooivork`), which every conversation has; the dialog says so.
+- **Where they're asked.** While Claude Code runs for the conversation (a turn, or kept for background tasks), from
+  that Claude Code (`mcpServerStatus()`): what it has now, including a server that dropped during the session.
+  Otherwise from a Claude Code started just for this, without a prompt (`mcptools.ts`), in the conversation's folder
+  with the workspace's other folders and the settings a conversation loads: what the next turn connects to. For a
+  new conversation, in the folders it would start in. The dialog says which of the two it shows. Servers that are
+  still connecting are asked again, for at most 20 seconds; any still connecting then are shown as such.
+- **Per server**: its name, its status (connected, needs sign-in, failed, disabled, still connecting), where it is
+  configured, and its number of tools. Opened, it shows how Claude Code talks to it (stdio, http, sse, claude.ai
+  connector) and the address of an http or sse server, the error, and its tools: each with its name, whether its
+  server marks it read-only or destructive, and the first line of its description. A server that needs sign-in says
+  where to do that: a claude.ai connector in the connector settings on claude.ai, another in Claude Code in a terminal
+  (`claude`, then `/mcp`).
+- **Refresh** asks again. A list from a started Claude Code is otherwise remembered a minute per set of folders.
+- **`/mcp <server>`** opens that server and scrolls to it. The name may also be written as in the tools' names (eg.
+  `claude_ai_Gmail`), in any case. An unknown name gets a note in the dialog, above the full list.
+
+The dialog only shows; it doesn't change anything. Signing in to a server, and reconnecting, enabling or disabling
+one, are for later.
 
 ### Background tasks
 

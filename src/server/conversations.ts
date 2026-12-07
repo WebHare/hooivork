@@ -2,7 +2,7 @@
    tool). The conversations themselves live in Claude's transcripts (~/.claude/projects/...), so they survive a
    restart of Hooivork; only a turn that is running at that moment is cut off. */
 
-import { getSessionInfo, query as sdkQuery, type CanUseTool, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionInfo, query as sdkQuery, type CanUseTool, type McpServerStatus, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { PromptImage } from "../shared/images.ts";
@@ -88,11 +88,11 @@ export interface ConversationSettings {
   model: string;
 }
 
-/** What Hooivork uses of the SDK's Query to change a running Claude Code. A fake query may leave them out.
+/** What Hooivork uses of the SDK's Query to change (or ask) a running Claude Code. A fake query may leave them out.
     `cancelAsyncMessage` sends Claude Code's cancel_async_message: it drops a message from Claude Code's queue by its
     uuid, and resolves with whether it did (false once Claude Code has taken it in). The SDK's Query has it, but its
     types don't list it */
-export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel">> & {
+export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel" | "mcpServerStatus">> & {
   cancelAsyncMessage?: (messageUuid: string) => Promise<boolean>;
 };
 
@@ -679,6 +679,15 @@ export class ConversationRunner extends EventEmitter {
       proc.settings.model = changes.model;
     }
     return permissionMode;
+  }
+
+  /** How to ask the Claude Code that runs for the conversation (for a turn, or kept for its background tasks) for
+      its MCP servers, as they are now. Null when none runs, or it can't tell */
+  getMcpServerStatus(convId: string): (() => Promise<McpServerStatus[]>) | null {
+    const controls = this.processes.get(convId)?.controls;
+    if (!controls?.mcpServerStatus || this.processes.get(convId)!.input.closed)
+      return null;
+    return () => controls.mcpServerStatus!();
   }
 
   /** The SDK's permission callback: every tool call that needs a decision waits here for the user */

@@ -1286,6 +1286,31 @@ export function createAPI(services: Services) {
       return await services.mcpTools.get(refresh);
     },
 
+    /** The MCP servers of a conversation and their tools, for the /mcp command. While Claude Code runs for the
+        conversation they are asked from it, otherwise from one started for this in the conversation's folders.
+        Without `convId`: those a new conversation of the workspace gets. `live`: asked from the running one. May take
+        some seconds while servers connect. `refresh` asks again, also within the minute */
+    async getMcpServers({ taskId, convId, refresh = false }: { taskId: string; convId?: string; refresh?: boolean }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
+      const state = await readState();
+      let cwd: string;
+      let additional: string[];
+      if (convId) {
+        const conv = getConversation(state, taskId, convId);
+        if (isTerminal(conv))
+          throw new Error("A terminal has no MCP servers");
+        const status = conversations.getMcpServerStatus(convId);
+        if (status && services.mcpTools)
+          return { servers: await services.mcpTools.getFromRunning(status), live: true, folder: conv.cwd };
+        cwd = conv.cwd;
+        additional = await getAdditionalFolders(taskId, convId, conv.cwd);
+      } else {
+        const { primary, additional: others } = await resolveTaskFolders(getTask(state, taskId));
+        cwd = primary;
+        additional = others;
+      }
+      return { servers: services.mcpTools ? await services.mcpTools.getInFolder(cwd, additional, refresh) : [], live: false, folder: cwd };
+    },
+
     /** The addresses the backend listens on: the one of config.yml, and the state of each extra listener (the
         `listeners` setting), once its last change has been applied */
     async getListeners(): Promise<{ main: Listener | null; listeners: ListenerStatus[] }> {

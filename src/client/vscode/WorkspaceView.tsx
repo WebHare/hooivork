@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ConversationDialog } from "../components/ConversationDialog.tsx";
+import { McpDialog } from "../components/McpDialog.tsx";
 import { ConversationList } from "../components/ConversationList.tsx";
 import { ConversationPane } from "../components/ConversationPane.tsx";
 import { Layout } from "../components/Layout.tsx";
@@ -158,6 +159,7 @@ function Workspace({ taskId }: { taskId: string }) {
           pane
         ]}</Layout>}
 
+      <McpDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
     </div>
   );

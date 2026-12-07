@@ -9,7 +9,7 @@ import { findCommand, getHooivorkConfig, loadEntrypoint } from "../src/server/co
 
 test("hooivork.yaml is valid, and each entrypoint exports its function", async () => {
   const { commands, hidden } = getHooivorkConfig().slashCommands;
-  assert.deepEqual(commands.map(command => command.name), ["restart", "blocked", "resume-after-summary"]);
+  assert.deepEqual(commands.map(command => command.name), ["restart", "blocked", "resume-after-summary", "mcp"]);
   assert.ok(hidden.includes("heapdump"));
   for (const command of commands) {
     const entrypoint = parseEntrypoint(command.entrypoint);

@@ -28,9 +28,10 @@
 
    The query has setPermissionMode() and setModel(), like the real one: they record what they were asked in
    `controls`. `controls.answerMode` decides the mode the fake says is in effect (the default: the one asked for),
-   and throwing from it refuses the change. A script can read `turn.query` to see the current settings. */
+   and throwing from it refuses the change. A script can read `turn.query` to see the current settings.
+   mcpServerStatus() answers with `controls.mcpServers`. */
 
-import type { Options, PermissionMode, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerStatus, Options, PermissionMode, PermissionResult, PermissionUpdate, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFunction } from "../src/server/conversations.ts";
 
 export interface FakeTurn {
@@ -66,7 +67,9 @@ export function fakeClaude(script: Script) {
     /** What setPermissionMode() and setModel() were asked, in order */
     calls: [] as Array<{ setPermissionMode: string } | { setModel: string | undefined }>,
     /** The mode Claude Code says is in effect after setPermissionMode(mode). Throw to refuse it */
-    answerMode: (mode: PermissionMode): PermissionMode => mode
+    answerMode: (mode: PermissionMode): PermissionMode => mode,
+    /** What mcpServerStatus() answers */
+    mcpServers: [] as McpServerStatus[]
   };
   const query: QueryFunction = ({ prompt, options }) => {
     const signal = options.abortController!.signal;
@@ -118,6 +121,7 @@ export function fakeClaude(script: Script) {
         controls.calls.push({ setModel: model });
         current.model = model ?? "";
       },
+      mcpServerStatus: async () => controls.mcpServers,
       cancelAsyncMessage: async (uuid: string) => {
         const index = waiting.findIndex(msg => msg.uuid === uuid);
         if (index >= 0)
