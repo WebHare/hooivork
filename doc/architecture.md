@@ -141,6 +141,11 @@ A React application (`src/client`), built by Vite.
 Vite is a separate process on purpose: changing the UI must never restart the process that holds the shells.
 Vite reloads changed modules in the browser by itself. If it exits, the backend starts it again (with an
 increasing delay while it keeps failing). Its output appears in the backend's output, prefixed with `[vite]`.
+While Vite isn't accepting connections yet (eg. right after a restart of the backend, when the page reloads as soon
+as the new backend answers), a request without a body waits up to 10 seconds for it. After that the browser gets a
+"Waiting for the Vite dev server…" page that reloads itself every second until Vite is back. It must reload with
+`location.reload()`, not `<meta http-equiv="refresh">`: our URLs end in a fragment (`#!/workspace/...`), and Chrome
+treats a refresh to such a URL as a jump within the page, so it would never reload.
 
 Hooivork's own slash commands that run in the browser come from `src/hooivork.yaml`: a Vite plugin
 (`vite.commands.ts`) turns them into the module `virtual:hooivork-commands`, importing only their `client/…`

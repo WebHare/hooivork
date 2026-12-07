@@ -29,6 +29,9 @@ function getFreePort(): Promise<number> {
   });
 }
 
+/** How long (ms) a request waits for Vite to start, before it gets the waiting page */
+const startWait = 10_000;
+
 export class ViteDevServer {
   private port = 0;
   private child: ChildProcess | null = null;
@@ -86,8 +89,9 @@ export class ViteDevServer {
     this.child?.kill("SIGTERM");
   }
 
-  /** Pass a request on to Vite */
-  handleRequest(req: http.IncomingMessage, res: http.ServerResponse) {
+  /** Pass a request on to Vite. While Vite is (re)starting, eg. right after the backend restarted and the page
+      reloaded, a request without a body waits a while for it, instead of getting the waiting page right away */
+  handleRequest(req: http.IncomingMessage, res: http.ServerResponse, waitUntil = Date.now() + startWait) {
     const proxied = http.request({ host: "127.0.0.1", port: this.port, method: req.method, path: req.url, headers: req.headers }, upstream => {
       res.writeHead(upstream.statusCode ?? 502, upstream.headers);
       upstream.pipe(res);
@@ -97,11 +101,19 @@ export class ViteDevServer {
         res.destroy();
         return;
       }
-      //Vite is still starting (or restarting): let the page try again
+      if ((req.method === "GET" || req.method === "HEAD") && Date.now() < waitUntil && !this.stopped && !res.destroyed) {
+        setTimeout(() => this.handleRequest(req, res, waitUntil), 200);
+        return;
+      }
+      /* Vite is still starting (or restarting): let the page try again. Not with <meta http-equiv="refresh">: our
+         URLs have a fragment (#!/workspace/...), and Chrome then only "navigates" to that fragment, without reloading */
       res.writeHead(503, { "content-type": "text/html; charset=utf-8", "retry-after": "1" });
-      res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Hooivork</title><p style="font: 14px system-ui; margin: 40px">Waiting for the Vite dev server…</p>`);
+      res.end(`<!doctype html><meta charset="utf-8"><title>Hooivork</title><p style="font: 14px system-ui; margin: 40px">Waiting for the Vite dev server…</p><script>setTimeout(() => location.reload(), 1000)</script>`);
     });
-    req.pipe(proxied);
+    if (req.method === "GET" || req.method === "HEAD")
+      proxied.end(); //no body, and the request may be passed on again
+    else
+      req.pipe(proxied);
   }
 
   /** Pass a WebSocket upgrade (Vite's HMR connection) on to Vite */
