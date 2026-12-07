@@ -19,7 +19,7 @@ import { TaskDialog, type NewTaskPrefill } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
 import { askConfirm } from "./confirm.ts";
-import { requestChatAnchor } from "./links.ts";
+import { copyConversationLink, requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
@@ -398,6 +398,7 @@ export function App() {
     ...workspaceActions.length ? ["separator" as const] : [],
     ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ taskId: t.id, actionId: a.id })) })),
     "separator" as const,
+    { label: "Copy link", action: () => copyConversationLink({ taskId: t.id, convId: "" }) },
     { label: "Properties…", action: () => setDialog("task") },
     "separator" as const,
     { label: "Delete…", action: () => void deleteTask(t) }

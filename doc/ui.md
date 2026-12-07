@@ -212,6 +212,10 @@ machine.
 Every workspace and conversation has a link of its own, which opens Hooivork with it selected. The address bar
 always shows the link of the selection, so you can copy it, bookmark it or paste it into a chat.
 
+**Copy link**, in the context menu of a workspace, a conversation (or terminal) and a draft for a new conversation,
+copies its full link to the clipboard, without having to select it first. In the VS Code extension, which has no
+address bar, it is the way to get a link: it points to the backend the view talks to.
+
 - **The format** is a hash after Hooivork's own address (`src/shared/links.ts`):
   `http://127.0.0.1:7775/#!/workspace/<workspace id>/conversation/<conversation id>`, or
   `#!/workspace/<workspace id>` for a workspace without a selected conversation. The ids are Hooivork's own: the

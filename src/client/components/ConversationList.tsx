@@ -4,6 +4,8 @@ import { memo, useMemo, type ReactNode } from "react";
 import { api } from "../api.ts";
 import { conversationDragType, formatAge, formatDate, isNewRow, useNow, type ConversationItem, type Run } from "../conversations.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
+import { copyConversationLink } from "../links.ts";
+import { conversationIdOfDraft } from "../../shared/links.ts";
 
 export interface ConversationListProps {
   rows: ConversationItem[];
@@ -60,13 +62,18 @@ function ConversationListImpl(props: ConversationListProps) {
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
           emptyMenu={() => props.onNew ? [{ label: "New conversation", action: props.onNew }] : []}
-          menu={c => isNewRow(c) ? [{ label: "Discard…", action: () => props.onDiscardNewRow(c) }] : [
+          menu={c => isNewRow(c) ? [
+            { label: "Copy link", disabled: !conversationIdOfDraft(c.id), action: () => copyConversationLink({ taskId: c.taskId, convId: conversationIdOfDraft(c.id) }) },
+            "separator",
+            { label: "Discard…", action: () => props.onDiscardNewRow(c) }
+          ] : [
             { label: "Claude in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
             { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
             { label: "Unarchive", disabled: !c.archived, action: () => props.onUnarchive(c) },
             "separator",
+            { label: "Copy link", action: () => copyConversationLink({ taskId: c.taskId, convId: c.id }) },
             { label: "Settings…", action: props.onSettings },
             { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
             { label: "Remove from workspace…", action: () => props.onRemove(c) }

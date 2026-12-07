@@ -3,7 +3,7 @@
    extension, see vscode/host.ts) installs its own opener, and tells which backend the links must point to */
 
 import { useSyncExternalStore } from "react";
-import { conversationHash, parseConversationUrl, type ConversationLink } from "../shared/links.ts";
+import { conversationHash, conversationUrl, parseConversationUrl, type ConversationLink } from "../shared/links.ts";
 
 export type LinkOpener = (link: ConversationLink) => void;
 
@@ -19,6 +19,12 @@ export function setConversationLinkOpener(origin: string, open: LinkOpener | nul
 /** The workspace and conversation a link in the chat leads to, if it is one to this Hooivork. null for others */
 export function getConversationLink(href: string): ConversationLink | null {
   return parseConversationUrl(href, backendOrigin || location.origin);
+}
+
+/** Copy the full URL of a workspace or conversation to the clipboard, pointing to the backend (also in a host
+    without an address bar, such as the VS Code extension) */
+export function copyConversationLink(link: ConversationLink) {
+  void navigator.clipboard.writeText(conversationUrl(backendOrigin || location.origin, link));
 }
 
 /** Whether the host handles the links itself: then every click goes to it, also with a modifier key */
