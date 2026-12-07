@@ -71,12 +71,16 @@ export const browserTransport: Transport = {
 };
 
 let current: Transport = browserTransport;
+let used = false;
 
 export function getTransport() {
+  used = true;
   return current;
 }
 
 /** Use another transport. Must be called before the first API call or socket connection */
 export function setTransport(transport: Transport) {
+  if (used) //eg. a module that the host's transport imports opened the socket first (see vscode/transport.ts)
+    console.error("setTransport: the transport was already used. Install it in a module that the entry point imports first, and that imports nothing that talks to the backend");
   current = transport;
 }

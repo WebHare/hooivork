@@ -44,7 +44,7 @@ folders first. **Hooivork: Reload** (also the ↻ in the view's title bar) finds
 
 The webview's page has an origin of its own (`vscode-webview://…`), which the backend's access control rightly
 refuses (see "Access control" in [architecture.md](architecture.md)). So the webview doesn't talk to the backend
-itself: its transport (`src/client/vscode/host.ts`, see "The transport" in architecture.md) sends every API call
+itself: its transport (`src/client/vscode/transport.ts`, see "The transport" in architecture.md) sends every API call
 and WebSocket message to the extension with `postMessage`, and the extension, running in Node, relays them
 (`vscode-extension/src/backend.ts`). The messages are defined in `src/shared/webview.ts`.
 
