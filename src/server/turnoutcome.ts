@@ -17,7 +17,9 @@ export interface TurnOutcome {
 }
 
 /** Decides the outcome of a turn from Claude's final message */
-export type Classifier = (finalText: string) => Promise<TurnOutcome>;
+/** `env`: Claude Code's environment, for the conversation's account (see getClaudeEnv). Defaults to the default
+    account's */
+export type Classifier = (finalText: string, env?: Record<string, string>) => Promise<TurnOutcome>;
 
 /** The model reads only the end of long messages: that's where the question is */
 const maxTextLength = 4000;
@@ -64,7 +66,7 @@ export function parseOutcome(answer: string): TurnOutcome {
 /** A classifier that asks Haiku through the Agent SDK (on the user's Claude login), without tools, settings or a
     saved session */
 export function createClassifier(query: QueryFunction): Classifier {
-  return async finalText => {
+  return async (finalText, env) => {
     const text = finalText.trim();
     if (!text)
       return { kind: "done", summary: "" };
@@ -82,7 +84,7 @@ export function createClassifier(query: QueryFunction): Classifier {
           settingSources: [],
           persistSession: false,
           cwd: os.tmpdir(),
-          env: getClaudeEnv(),
+          env: env ?? getClaudeEnv(),
           abortController
         }
       });

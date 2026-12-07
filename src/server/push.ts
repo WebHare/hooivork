@@ -234,9 +234,9 @@ export class PushServer extends EventEmitter implements Viewers {
       for (const client of this.clients)
         client.send({ type: "plugins" });
     });
-    services.usage?.on("changed", (usage: UsageReport) => {
+    services.usage?.on("changed", (account: string, usage: UsageReport) => {
       for (const client of this.clients)
-        client.send({ type: "usage", usage });
+        client.send({ type: "usage", account, usage });
     });
     services.updates?.on("changed", (status: UpdateStatus) => {
       for (const client of this.clients)

@@ -33,6 +33,12 @@ The meter sits in the footer below the message box, left of Send (`components/Us
   - when it was last updated, and a Refresh button. When the last update failed, the error is shown too, with the
     windows from before.
 - Escape or a click elsewhere closes the popup.
+- **With more than one Claude account** (see "Accounts" in [settings.md](settings.md)) each account has limits of
+  its own. The meter shows the account in use: the selected conversation's (it stays with the account it started
+  with), or without one the selected workspace's, the account a new conversation would get. The pill starts with
+  the account's title, and the popup names the account (and its folder) below its heading. For a conversation whose
+  folder is no account anymore the meter isn't shown. The usage of every account is also shown in Settings >
+  Accounts and in the workspace's account selector.
 - The meter isn't shown when plan limits don't apply (Claude Code uses an API key, Bedrock or Vertex), when the
   usage isn't known yet, or when it can't be fetched at all.
 
@@ -45,14 +51,17 @@ behind Claude Code's `/usage`. As its name says, the SDK may change or drop it i
 the meter disappears (or keeps its last numbers, with the error in the popup); nothing else is affected.
 
 - `fetchPlanUsage` starts Claude Code just for this, without a prompt, with the same environment as conversations
-  (`getClaudeEnv`), in the system's temporary folder, without settings (no hooks) and without saving a session.
+  of the account (`getClaudeEnv` with its folder), in the system's temporary folder, without settings (no hooks) and without saving a session.
   It asks, and stops it. That takes about half a second and uses no tokens. After 30 seconds it gives up.
 - The answer's `limits` are the server's own rows: which windows apply, their labels, order and severity. Hooivork
   shows those. An answer without them falls back on the named windows (`five_hour`, `seven_day`, `seven_day_opus`,
   `seven_day_sonnet`, `model_scoped`).
-- The `UsageMonitor` keeps the latest report. It fetches when the backend starts, every 3 minutes while plan
-  limits apply (every 30 minutes when they don't or fetching fails), 5 seconds after a turn ends (but not more
-  often than once a minute), and when you click Refresh. One fetch runs at a time.
-- Each new report is pushed to every browser (the `usage` WebSocket message); a browser that connects asks for
-  the latest one (`getUsage`). Refresh calls `refreshUsage`.
+- The `UsageMonitor` keeps the latest report of an account. It fetches when the backend starts, every 3 minutes while plan
+  limits apply (every 30 minutes when they don't or fetching fails), 5 seconds after a turn of a conversation of
+  the account ends (but not more often than once a minute), and when you click Refresh. One fetch runs at a time.
+- `AccountUsage` has a `UsageMonitor` for each account, kept in step with the accounts in the settings: one for a
+  new account, none for a removed one, and a fetch right away for an account whose folder changed.
+- Each new report is pushed to every browser with its account's id (the `usage` WebSocket message, "" for the
+  default account); a browser that connects asks for those of all accounts (`getUsage`). Refresh calls
+  `refreshUsage` with the account.
 - The tests use a fake fetcher: they never start Claude Code for this.

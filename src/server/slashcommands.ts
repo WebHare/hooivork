@@ -47,19 +47,20 @@ export class SlashCommandSource {
     this.query = query;
   }
 
-  /** The commands Claude Code offers in `cwd`, with `additionalDirectories` (their skills count too) */
-  get(cwd: string, additionalDirectories: string[]): Promise<SlashCommandInfo[]> {
-    const key = JSON.stringify([cwd, ...additionalDirectories]);
+  /** The commands Claude Code offers in `cwd`, with `additionalDirectories` (their skills count too), for the account
+      with configuration folder `configDir` (undefined: the default account): its own commands and skills count too */
+  get(cwd: string, additionalDirectories: string[], configDir?: string): Promise<SlashCommandInfo[]> {
+    const key = JSON.stringify([configDir ?? "", cwd, ...additionalDirectories]);
     const cached = this.cache.get(key);
     if (cached && Date.now() - cached.at < cacheMs)
       return cached.commands;
-    const commands = this.ask(cwd, additionalDirectories).then(toClaudeCommands);
+    const commands = this.ask(cwd, additionalDirectories, configDir).then(toClaudeCommands);
     this.cache.set(key, { at: Date.now(), commands });
     commands.catch(() => this.cache.delete(key)); //try again next time
     return commands;
   }
 
-  private async ask(cwd: string, additionalDirectories: string[]): Promise<SlashCommand[]> {
+  private async ask(cwd: string, additionalDirectories: string[], configDir?: string): Promise<SlashCommand[]> {
     const abort = new AbortController;
     //Claude Code waits for a first message that never comes, and is stopped once it has answered
     const prompt: AsyncIterable<SDKUserMessage> = {
@@ -76,7 +77,7 @@ export class SlashCommandSource {
           cwd,
           additionalDirectories,
           //Also the CLAUDE.md files and skills of the additional directories, as for a conversation
-          env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          env: { ...getClaudeEnv(configDir), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
           persistSession: false
         }
       }) as CommandsQuery;

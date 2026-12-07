@@ -468,7 +468,14 @@ code.
   isn't in the count on the browser tab or the app icon). An archived workspace is listed as Archived, and only
   when **Show archived workspaces** below the list is ticked.
 
-The dialog has the title and the folders. A title is required. Nothing is stored until OK.
+The dialog has the title, the Claude account and the folders. A title is required. Nothing is stored until OK.
+
+**The Claude account** is only shown when there are other accounts than the default one (Settings > Accounts, see
+"Accounts" in [settings.md](settings.md)). It chooses the account the workspace's new conversations and shells run
+with; the conversations it has stay with their account. Each option shows the account's title, its folder, and its
+session and weekly usage (two small bars with their percentages), or "Not logged in". The closed selector shows the
+chosen one the same way. It is a native select with `appearance: base-select` (a customizable select): in a browser
+without it (eg. Firefox) it is a plain select whose options show the same as text.
 
 ### Welcome
 

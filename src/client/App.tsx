@@ -518,7 +518,7 @@ export function App() {
         setDialog("newWorkspace");
       }} />
   ) : (
-    <ConversationPane workspaceId={workspaceId} hasWorkspace={Boolean(workspace)} conversation={conversation} draftId={draftId} focusRequest={focusRequest} changesShown={!changesHidden}
+    <ConversationPane workspaceId={workspaceId} workspaceAccount={workspace?.account ?? ""} hasWorkspace={Boolean(workspace)} conversation={conversation} draftId={draftId} focusRequest={focusRequest} changesShown={!changesHidden}
       onNewConversation={() => newConversation(workspaceId)}
       onStarted={setConvId}
       onForked={newConvId => {

@@ -131,7 +131,7 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   );
   const todos = <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />;
   const pane = (
-    <ConversationPane key="conversation" workspaceId={workspaceId} hasWorkspace={Boolean(workspaceDetails)} conversation={conversation} draftId={draftId}
+    <ConversationPane key="conversation" workspaceId={workspaceId} workspaceAccount={workspaceDetails?.account ?? ""} hasWorkspace={Boolean(workspaceDetails)} conversation={conversation} draftId={draftId}
       focusRequest={focusRequest} onNewConversation={newConversation}
       onStarted={setConvId}
       onForked={newConvId => {

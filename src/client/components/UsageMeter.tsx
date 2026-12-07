@@ -1,11 +1,15 @@
 /* The usage meter left of the Send button: Claude's plan usage limits (see server/usage.ts and doc/usage.md). A
    compact pill with two micro-bars (the 5-hour session window on top, the weekly window below) and the highest
    percentage of all windows. Clicking it opens a popup with every window, when each resets, and the model-specific
-   ones. A thin red line on each bar shows how much of the window has passed (the pace). Hidden when plan limits don't apply (eg. Claude Code uses an API key) or aren't known yet */
+   ones. A thin red line on each bar shows how much of the window has passed (the pace). Hidden when plan limits don't apply (eg. Claude Code uses an API key) or aren't known yet.
+   With more than one Claude account it shows the usage of the account in use (see doc/usage.md), with its title.
+   AccountUsageSummary shows an account's session and weekly usage in the settings and the workspace dialog */
 
 import { useEffect, useRef, useState } from "react";
 import { windowPace, type UsageReport, type UsageSeverity, type UsageWindow } from "../../shared/usage.ts";
 import { refreshUsage, useUsage } from "../usage.ts";
+import { useSettings } from "../settings.ts";
+import { defaultAccountTitle } from "../../shared/settings.ts";
 
 const severityRank: Record<UsageSeverity, number> = { normal: 0, warning: 1, critical: 2 };
 
@@ -60,7 +64,38 @@ function formatMoney(minorUnits: number | null, currency: string) {
   }
 }
 
-function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
+/** An account's session and weekly usage in a line: two small bars, and their percentages. Nothing while it isn't known
+    or plan limits don't apply */
+export function AccountUsageSummary({ usage }: { usage: UsageReport | null }) {
+  const now = Date.now();
+  if (!usage?.available || !usage.windows.length)
+    return null;
+  const session = usage.windows.find(w => w.kind === "session");
+  const weekly = usage.windows.find(w => w.kind === "weekly_all");
+  const percent = (w: UsageWindow | undefined) => <b className={`usage__percent--${w?.severity ?? "normal"}`}>{w ? `${Math.round(w.percent)}%` : "?"}</b>;
+  return (
+    <span className="accountusage" title={usage.windows.map(w => `${w.label}: ${Math.round(w.percent)}%`).join("\n")}>
+      <span className="usage__bars">
+        <Bar window={session} now={now} />
+        <Bar window={weekly} now={now} />
+      </span>
+      {/* spaces between the parts: a select without customizable options shows only the text */}
+      <span className="accountusage__text"> Session {percent(session)} · Weekly {percent(weekly)}</span>
+    </span>
+  );
+}
+
+/** The title of an account by its id, and its folder ("" for the default account), for the meter. Both "" when
+    there are no other accounts than the default one */
+function useAccountTitle(account: string): { title: string; folder: string } {
+  const settings = useSettings();
+  if (!settings.accounts.length)
+    return { title: "", folder: "" };
+  const found = settings.accounts.find(a => a.id === account);
+  return account ? { title: found?.title ?? "", folder: found?.configDir ?? "" } : { title: defaultAccountTitle, folder: "" };
+}
+
+function UsagePopup({ usage, account, title, folder, now }: { usage: UsageReport; account: string; title: string; folder: string; now: number }) {
   const [refreshing, setRefreshing] = useState(false);
   const groups = [...new Set(usage.windows.map(w => w.group))];
   const nearLimit = usage.windows.filter(w => w.percent >= warnPercent);
@@ -69,7 +104,7 @@ function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await refreshUsage();
+      await refreshUsage(account);
     } finally {
       setRefreshing(false);
     }
@@ -81,6 +116,7 @@ function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
         <strong>Claude usage limits</strong>
         {usage.subscription && <span className="usage__plan">{usage.subscription}</span>}
       </div>
+      {title && <div className="usage__account">{title}{folder && ` · ${folder}`}</div>}
       {groups.map(group => (
         <div key={group} className="usage__group">
           {usage.windows.filter(w => w.group === group).map((w, idx) => (
@@ -121,8 +157,11 @@ function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
   );
 }
 
-export function UsageMeter() {
-  const usage = useUsage();
+/** `account`: the id of the account in use ("" for the default account). null: none of the accounts (a conversation
+    whose account was removed): nothing is shown */
+export function UsageMeter({ account }: { account: string | null }) {
+  const usage = useUsage(account ?? "");
+  const { title, folder } = useAccountTitle(account ?? "");
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   const container = useRef<HTMLDivElement>(null);
@@ -146,7 +185,7 @@ export function UsageMeter() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [open]);
 
-  if (!usage?.available || !usage.windows.length)
+  if (account === null || !usage?.available || !usage.windows.length)
     return null;
 
   const session = usage.windows.find(w => w.kind === "session");
@@ -164,11 +203,12 @@ export function UsageMeter() {
       }
     }}>
       <button type="button" ref={trigger} className="usage__pill" aria-haspopup="dialog" aria-expanded={open}
-        title={`Claude usage limits\n${summary}`} aria-label={`Claude usage: ${summary.replace(/\n/g, ", ")}`}
+        title={`Claude usage limits${title ? ` of ${title}` : ""}\n${summary}`} aria-label={`Claude usage${title ? ` of ${title}` : ""}: ${summary.replace(/\n/g, ", ")}`}
         onClick={() => {
           setNow(Date.now());
           setOpen(!open);
         }}>
+        {title && <span className="usage__accounttitle">{title}</span>}
         <span className={`usage__dot usage__fill--${severity}`} />
         <span className="usage__bars">
           <Bar window={session} now={now} />
@@ -176,7 +216,7 @@ export function UsageMeter() {
         </span>
         <span className={`usage__value usage__percent--${highest.severity}`}>{Math.round(highest.percent)}%</span>
       </button>
-      {open && <UsagePopup usage={usage} now={now} />}
+      {open && <UsagePopup usage={usage} account={account} title={title} folder={folder} now={now} />}
     </div>
   );
 }

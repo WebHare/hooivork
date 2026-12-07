@@ -57,3 +57,16 @@ test("The read-only tools are those their servers mark read-only", () => {
     { name: "claude.ai Gmail", status: "connected", tools: [{ name: "search_threads", annotations: { readOnly: true } }] }
   ]), ["mcp__claude_ai_Gmail__search_threads", "mcp__GitLab__get_job"]);
 });
+
+test("The MCP servers of a new conversation come from its account's folder, and are remembered per account", async () => {
+  const envs: Array<string | undefined> = [];
+  const query = (({ options }: Parameters<QueryFunction>[0]) => {
+    envs.push(options?.env?.CLAUDE_CONFIG_DIR);
+    return { mcpServerStatus: async (): Promise<McpServerStatus[]> => [{ name: "GitLab", status: "connected", tools: [] }] };
+  }) as unknown as QueryFunction;
+  const source = new McpToolSource(query, { pollMs: 1 });
+  await source.getInFolder("/work", [], false, "/accounts/work");
+  await source.getInFolder("/work", []);
+  await source.getInFolder("/work", [], false, "/accounts/work");
+  assert.deepEqual(envs, ["/accounts/work", process.env.CLAUDE_CONFIG_DIR], "each account asked once");
+});

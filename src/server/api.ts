@@ -20,8 +20,9 @@ import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
 import { getTurnUsage, readSubagentTranscripts, type TurnUsage } from "./turnusage.ts";
-import { forkSession } from "@anthropic-ai/claude-agent-sdk";
-import { checkClaude, getResumeCommand, openFolderInTerminal, openInTerminal } from "./claude.ts";
+import { checkClaude, findClaudeExecutable, getAuthStatus, getDefaultConfigDir, getResumeCommand, openFolderInTerminal, openInTerminal, shellQuote, type AuthStatus } from "./claude.ts";
+import { findAccountOfConfigDir, forkSession, getAccountConfigDir, getWorkspaceConfigDir, resolveConfigDir } from "./accounts.ts";
+import { randomBytes } from "node:crypto";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
@@ -31,13 +32,13 @@ import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
-import { lastUsed, type Listener } from "../shared/settings.ts";
+import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener } from "../shared/settings.ts";
 import { expandMacro, findMacro } from "../shared/macros.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
-import type { UsageMonitor } from "./usage.ts";
+import type { AccountUsage } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
@@ -78,8 +79,9 @@ export interface Services {
   terminals: TerminalRunner;
   /** Checks the blockers. Not in most tests */
   blockers?: BlockerRunner;
-  /** Claude's plan usage limits, for the usage meter. Not in the tests: it would start the real Claude Code */
-  usage?: UsageMonitor;
+  /** Claude's plan usage limits of each account, for the usage meter. Not in the tests: it would start the real
+      Claude Code */
+  usage?: AccountUsage;
   /** The update status of Hooivork's own checkout, for the update indicator. Not in the tests */
   updates?: UpdateMonitor;
   /** Claude Code's commands and skills, for the menu of the message box. Not in most tests: it would start the real
@@ -342,16 +344,17 @@ async function describeFolders(folders: WorkFolder[]) {
 
 /** The folders Claude Code runs in for a conversation's MCP servers (/mcp): its folder and the workspace's other folders.
     Without `convId`: those a new conversation of the workspace starts in */
-async function getMcpFolders(workspaceId: string, convId?: string): Promise<{ cwd: string; additional: string[] }> {
+async function getMcpFolders(workspaceId: string, convId?: string): Promise<{ cwd: string; additional: string[]; configDir: string | undefined }> {
   const state = await readState();
   if (!convId) {
-    const { primary, additional } = await resolveWorkspaceFolders(getWorkspace(state, workspaceId));
-    return { cwd: primary, additional };
+    const workspace = getWorkspace(state, workspaceId);
+    const { primary, additional } = await resolveWorkspaceFolders(workspace);
+    return { cwd: primary, additional, configDir: await getWorkspaceConfigDir(workspace) };
   }
   const conv = getConversation(state, workspaceId, convId);
   if (isTerminal(conv))
     throw new Error("A terminal has no MCP servers");
-  return { cwd: conv.cwd, additional: await getAdditionalFolders(workspaceId, convId, conv.cwd) };
+  return { cwd: conv.cwd, additional: await getAdditionalFolders(workspaceId, convId, conv.cwd), configDir: conv.claudeConfigDir };
 }
 
 /** The address the provider of an MCP server sends the browser back to after signing in: Hooivork's callback path,
@@ -405,6 +408,53 @@ function withHandedOverFiles(workspaceId: string, convId: string, folders: strin
   return existsSync(files) ? [...folders, files] : folders;
 }
 
+/** Check the account chosen for a workspace: "" (the default account) or the id of one in the settings */
+async function checkAccount(account: string | undefined): Promise<string> {
+  if (account === undefined || account === defaultAccountId)
+    return defaultAccountId;
+  if (typeof account !== "string" || !(await readSettings()).accounts.some(a => a.id === account))
+    throw new Error("Unknown Claude account");
+  return account;
+}
+
+/** Check an account's title and folder for addAccount and updateAccount: the folder may not be another account's
+    (the default one's included). Returns them as stored */
+async function checkAccountFields(id: string, title: string, configDir: string): Promise<ClaudeAccount> {
+  const account: ClaudeAccount = { id, title: typeof title === "string" ? title.trim() : title, configDir: typeof configDir === "string" ? configDir.trim().replace(/(.)\/+$/, "$1") : configDir };
+  const problem = getAccountError(account);
+  if (problem)
+    throw new Error(problem);
+  const resolved = resolveConfigDir(account.configDir);
+  if (resolved === getDefaultConfigDir())
+    throw new Error(`${account.configDir} is the folder of the default account`);
+  const other = (await readSettings()).accounts.find(a => a.id !== id && resolveConfigDir(a.configDir) === resolved);
+  if (other)
+    throw new Error(`${account.configDir} is the folder of account '${other.title}' already`);
+  return account;
+}
+
+/** A path with ~ for the home folder */
+function withTilde(folder: string) {
+  const home = os.homedir();
+  return folder === home || folder.startsWith(home + "/") ? "~" + folder.slice(home.length) : folder;
+}
+
+/** An account for the Accounts page of the settings and the account selector of a workspace */
+export interface AccountInfo {
+  /** "" for the default account */
+  id: string;
+  title: string;
+  /** As entered (for an account in the settings), eg. "~/.claude-work" */
+  configDir: string;
+  /** The folder as an absolute path, with ~ for the home folder */
+  path: string;
+  /** How many workspaces use it */
+  workspaces: number;
+  /** What Claude Code reports about its login. Null if it couldn't be asked: see statusError */
+  status: AuthStatus | null;
+  statusError: string;
+}
+
 /** Hooivork's version, from its package.json (one level above src/ or dist/) */
 const hooivorkVersion = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const backendStarted = new Date().toISOString();
@@ -449,6 +499,8 @@ export function createAPI(services: Services) {
           /** The workspace's primary folder, and how many others it has */
           folder: workspace.folders[0] ? describeWorkFolder(workspace.folders[0]) : "",
           otherFolders: Math.max(workspace.folders.length - 1, 0),
+          /** The id of its Claude account, "" for the default one */
+          account: workspace.account ?? defaultAccountId,
           started: workspace.started,
           updated: workspace.updated,
           conversations: workspace.conversations.length,
@@ -619,6 +671,8 @@ export function createAPI(services: Services) {
       }
       return {
         id: workspace.id, title: workspace.title, started: workspace.started, updated: workspace.updated,
+        /** The id of the Claude account its new conversations run with, "" for the default account */
+        account: workspace.account ?? defaultAccountId,
         /** All its folders, the primary one first */
         folders: await describeFolders(workspace.folders),
         workFolderPath, workFolderError, additionalFolders, additionalFolderErrors
@@ -653,11 +707,13 @@ export function createAPI(services: Services) {
       return await describeFolders(folders.map(checkWorkFolder));
     },
 
-    /** Add a workspace. `folders`: at least one, the first is the primary folder. Returns its id */
-    async addWorkspace(data: { title: string; folders: WorkFolder[] }) {
+    /** Add a workspace. `folders`: at least one, the first is the primary folder. `account`: the id of the Claude
+        account its conversations run with, "" (or left out) for the default account. Returns its id */
+    async addWorkspace(data: { title: string; folders: WorkFolder[]; account?: string }) {
       if (!data.title?.trim())
         throw new Error("A workspace needs a title");
       const folders = checkWorkspaceFolders(data.folders);
+      const account = await checkAccount(data.account);
       return await updateState(state => {
         const now = new Date().toISOString();
         const workspace: Workspace = {
@@ -666,6 +722,7 @@ export function createAPI(services: Services) {
           started: now,
           updated: now,
           folders,
+          ...(account ? { account } : {}),
           conversations: []
         };
         state.workspaces.push(workspace);
@@ -674,16 +731,22 @@ export function createAPI(services: Services) {
     },
 
     /** Change a workspace's properties. A change of folders applies to the next turn of its conversations; those that
-        run keep the folder they started in */
-    async updateWorkspace(data: { workspaceId: string; title: string; folders: WorkFolder[] }) {
+        run keep the folder they started in. A change of account (`account`, left out: unchanged) applies to its new
+        conversations: the ones it has stay with their account's folder */
+    async updateWorkspace(data: { workspaceId: string; title: string; folders: WorkFolder[]; account?: string }) {
       if (!data.title?.trim())
         throw new Error("A workspace needs a title");
       const folders = checkWorkspaceFolders(data.folders);
+      const account = data.account === undefined ? undefined : await checkAccount(data.account);
       await updateState(state => {
         const workspace = getWorkspace(state, data.workspaceId);
         checkNotArchived(workspace);
         workspace.title = data.title.trim();
         workspace.folders = folders;
+        if (account === defaultAccountId)
+          delete workspace.account;
+        else if (account !== undefined)
+          workspace.account = account;
         touchWorkspace(workspace);
       });
       await notifyWorkspaceChanged(data.workspaceId);
@@ -762,6 +825,7 @@ export function createAPI(services: Services) {
 
     async listConversations({ workspaceId }: { workspaceId: string }) {
       const workspace = getWorkspace(await readState(), workspaceId);
+      const settings = await readSettings();
       const drafts = await getDraftSummary(workspaceId);
       return await Promise.all(workspace.conversations.map(async conv => {
         //An archived workspace makes everything in it read-only, like an archived conversation
@@ -833,6 +897,9 @@ export function createAPI(services: Services) {
           permissionMode: conv.permissionMode ?? "",
           /** "" is Claude Code's default */
           model: conv.model ?? "",
+          /** The id of the Claude account it runs with ("" for the default account), null when its folder isn't one
+              of the accounts (anymore) */
+          account: findAccountOfConfigDir(settings, conv.claudeConfigDir)?.id ?? null,
           /** A turn ended since you last looked at it */
           unread: Boolean(conv.unread),
           /** What it waits for (see blockers.ts), also those that are over (`handled`) */
@@ -851,8 +918,8 @@ export function createAPI(services: Services) {
       //All sessions the conversation was in: the ones summarized by /resume-after-summary stay in the chat, to scroll back to
       const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({
         ...session,
-        messages: await readTranscript(session.sessionId, conv.cwd),
-        subagents: await readSubagentTranscripts(session.sessionId, conv.cwd)
+        messages: await readTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir),
+        subagents: await readSubagentTranscripts(session.sessionId, conv.cwd, conv.claudeConfigDir)
       })));
       await loadModels();
       const items = sessionsToChatItems(sessions, new Set(live.requests.map(request => request.id)), folders);
@@ -916,6 +983,8 @@ export function createAPI(services: Services) {
       const draftConvId = data.draftId ? conversationIdOfDraft(data.draftId) : "";
       const convId = draftConvId && !findConversation(startState, draftConvId) ? draftConvId : newConversationId();
       const { primary: startFolder, additional: folders } = await resolveWorkspaceFolders(getWorkspace(startState, data.workspaceId));
+      //The workspace's account: the conversation stays with its folder, where its transcript will be
+      const claudeConfigDir = await getWorkspaceConfigDir(getWorkspace(startState, data.workspaceId));
       //The files of the draft (attached by Claude) and the ones sent along now: one paragraph with all their paths
       const draft = data.draftId ? await takeDraft(data.workspaceId, data.draftId, convId) : { files: [], name: "" };
       const draftFiles = draft.files;
@@ -943,12 +1012,13 @@ export function createAPI(services: Services) {
           started: new Date().toISOString(),
           startFolder,
           cwd: startFolder,
+          ...(claudeConfigDir ? { claudeConfigDir } : {}),
           ...(data.permissionMode ? { permissionMode: data.permissionMode } : {}),
           ...(data.model ? { model: data.model } : {})
         });
         touchWorkspace(workspace);
       });
-      conversations.startTurn({ workspaceId: data.workspaceId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      conversations.startTurn({ workspaceId: data.workspaceId, convId, sessionId: "", cwd: startFolder, claudeConfigDir, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
       return convId;
     },
 
@@ -989,10 +1059,10 @@ export function createAPI(services: Services) {
       checkNotArchived(getWorkspace(state, workspaceId));
       if (isTerminal(conv) || !conv.sessionId)
         throw new Error("Only a Claude conversation that has started can be forked");
-      const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId);
+      const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId, conv.claudeConfigDir);
       const name = `${conv.name} (fork)`;
       //Forking from the first message: there is no history to copy, the fork starts a new session when you send
-      const sessionId = previousId ? (await forkSession(conv.sessionId, { dir: conv.cwd, upToMessageId: previousId, title: name })).sessionId : "";
+      const sessionId = previousId ? (await forkSession(conv.sessionId, { dir: conv.cwd, upToMessageId: previousId, title: name }, conv.claudeConfigDir)).sessionId : "";
 
       const newConvId = newConversationId();
       await updateState(state => {
@@ -1006,6 +1076,8 @@ export function createAPI(services: Services) {
           started: new Date().toISOString(),
           startFolder: conv.startFolder,
           cwd: conv.cwd,
+          //The fork's transcript is a copy in the same account's folder
+          ...(conv.claudeConfigDir ? { claudeConfigDir: conv.claudeConfigDir } : {}),
           ...(conv.permissionMode ? { permissionMode: conv.permissionMode } : {}),
           ...(conv.model ? { model: conv.model } : {})
         });
@@ -1051,10 +1123,11 @@ export function createAPI(services: Services) {
         const conv = getConversation(state, workspaceId, convId);
         if (isTerminal(conv))
           return [];
-        return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(workspaceId, convId, conv.cwd));
+        return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(workspaceId, convId, conv.cwd), conv.claudeConfigDir);
       }
-      const { primary, additional } = await resolveWorkspaceFolders(getWorkspace(state, workspaceId));
-      return await services.slashCommands.get(primary, additional);
+      const workspace = getWorkspace(state, workspaceId);
+      const { primary, additional } = await resolveWorkspaceFolders(workspace);
+      return await services.slashCommands.get(primary, additional, await getWorkspaceConfigDir(workspace));
     },
 
     /** Send a message to a Claude conversation, with images and other files. The files are stored with the
@@ -1087,7 +1160,7 @@ export function createAPI(services: Services) {
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
+      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
       try {
         if (command)
           await command.run(turn);
@@ -1385,15 +1458,92 @@ export function createAPI(services: Services) {
       await removeDraftFile(workspaceId, draftId, name);
     },
 
-    /** Claude's plan usage limits as last fetched (see usage.ts), null if not (yet) known. Every browser gets them
-        pushed when they're fetched again */
-    async getUsage(): Promise<UsageReport | null> {
-      return services.usage?.current ?? null;
+    /** Claude's plan usage limits of each account (by account id, "" for the default account) as last fetched (see
+        usage.ts), null for an account whose usage isn't known yet. Every browser gets them pushed when they're
+        fetched again */
+    async getUsage(): Promise<Record<string, UsageReport | null>> {
+      return services.usage?.current() ?? {};
     },
 
-    /** Fetch Claude's plan usage limits now, eg. when you open the usage popup */
-    async refreshUsage(): Promise<UsageReport | null> {
-      return await services.usage?.refresh() ?? null;
+    /** Fetch an account's plan usage limits now, eg. when you open the usage popup. `account`: "" (or left out) for
+        the default account */
+    async refreshUsage({ account = defaultAccountId }: { account?: string } = {}): Promise<UsageReport | null> {
+      return await services.usage?.refresh(account) ?? null;
+    },
+
+    /** The Claude accounts, the default one first, with what Claude Code reports about their login and how many
+        workspaces use each. Starts Claude Code for each account to ask */
+    async listAccounts(): Promise<AccountInfo[]> {
+      const [settings, state] = await Promise.all([readSettings(), readState()]);
+      const accounts = [{ id: defaultAccountId, title: defaultAccountTitle, configDir: getDefaultConfigDir() }, ...settings.accounts];
+      return await Promise.all(accounts.map(async account => {
+        const configDir = account.id ? getAccountConfigDir(settings, account.id) : undefined;
+        let status: AuthStatus | null = null;
+        let statusError = "";
+        try {
+          status = await getAuthStatus(configDir);
+        } catch (e) {
+          statusError = (e as Error).message;
+        }
+        return {
+          id: account.id,
+          title: account.title,
+          configDir: account.configDir,
+          path: withTilde(configDir ?? getDefaultConfigDir()),
+          workspaces: state.workspaces.filter(workspace => (workspace.account ?? defaultAccountId) === account.id).length,
+          status,
+          statusError
+        };
+      }));
+    },
+
+    /** Add a Claude account: its configuration folder is created if it doesn't exist. Returns its id */
+    async addAccount({ title, configDir }: { title: string; configDir: string }): Promise<string> {
+      const account = await checkAccountFields(randomBytes(6).toString("hex"), title, configDir);
+      await mkdir(resolveConfigDir(account.configDir), { recursive: true, mode: 0o700 });
+      const settings = await readSettings();
+      await updateSettings({ accounts: [...settings.accounts, account] });
+      return account.id;
+    },
+
+    /** Change an account's title or folder. The workspaces that use it get the new folder for their new
+        conversations; the conversations they have stay with the folder they started in */
+    async updateAccount({ id, title, configDir }: { id: string; title: string; configDir: string }) {
+      const settings = await readSettings();
+      if (!settings.accounts.some(a => a.id === id))
+        throw new Error("Unknown Claude account");
+      const account = await checkAccountFields(id, title, configDir);
+      await mkdir(resolveConfigDir(account.configDir), { recursive: true, mode: 0o700 });
+      await updateSettings({ accounts: settings.accounts.map(a => a.id === id ? account : a) });
+    },
+
+    /** Remove an account, not its folder. Only while no workspace uses it; its conversations stay with its folder */
+    async removeAccount({ id }: { id: string }) {
+      const settings = await readSettings();
+      const account = settings.accounts.find(a => a.id === id);
+      if (!account)
+        throw new Error("Unknown Claude account");
+      const users = (await readState()).workspaces.filter(workspace => workspace.account === id);
+      if (users.length)
+        throw new Error(`Account '${account.title}' is used by ${users.length === 1 ? `workspace '${users[0].title}'` : `${users.length} workspaces`}: choose another account for ${users.length === 1 ? "it" : "them"} first`);
+      await updateSettings({ accounts: settings.accounts.filter(a => a.id !== id) });
+    },
+
+    /** Log in to an account: opens macOS Terminal running \`claude auth login\` with its folder. Returns that command,
+        to run yourself where Terminal can't be opened */
+    async loginAccount({ id }: { id: string }): Promise<{ command: string; opened: boolean; error: string }> {
+      const settings = await readSettings();
+      if (id && !settings.accounts.some(a => a.id === id))
+        throw new Error("Unknown Claude account");
+      const configDir = id ? getAccountConfigDir(settings, id) : undefined;
+      const exe = findClaudeExecutable();
+      const command = `${configDir ? `CLAUDE_CONFIG_DIR=${shellQuote(configDir)} ` : ""}${exe ? shellQuote(exe) : "claude"} auth login`;
+      try {
+        await openInTerminal(command);
+        return { command, opened: true, error: "" };
+      } catch (e) {
+        return { command, opened: false, error: (e as Error).message };
+      }
     },
 
     /** How Hooivork's own git checkout compares to its main branch (see updates.ts), null when it doesn't run from a
@@ -1413,8 +1563,10 @@ export function createAPI(services: Services) {
       return await readSettings();
     },
 
-    /** Change global settings. Every browser gets them pushed */
+    /** Change global settings. Every browser gets them pushed. Not the accounts: see addAccount and the like */
     async updateSettings(changes: Partial<Settings>): Promise<Settings> {
+      if (changes && Object.hasOwn(changes, "accounts"))
+        throw new Error("Change the accounts with addAccount, updateAccount and removeAccount");
       return await updateSettings(changes);
     },
 
@@ -1431,11 +1583,11 @@ export function createAPI(services: Services) {
         Without `convId`: those a new conversation of the workspace gets. `live`: asked from the running one. May take
         some seconds while servers connect. `refresh` asks again, also within the minute */
     async getMcpServers({ workspaceId, convId, refresh = false }: { workspaceId: string; convId?: string; refresh?: boolean }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
-      const { cwd, additional } = await getMcpFolders(workspaceId, convId);
+      const { cwd, additional, configDir } = await getMcpFolders(workspaceId, convId);
       const status = convId ? conversations.getMcpServerStatus(convId) : null;
       if (status && services.mcpTools)
         return { servers: await services.mcpTools.getFromRunning(status), live: true, folder: cwd };
-      return { servers: services.mcpTools ? await services.mcpTools.getInFolder(cwd, additional, refresh) : [], live: false, folder: cwd };
+      return { servers: services.mcpTools ? await services.mcpTools.getInFolder(cwd, additional, refresh, configDir) : [], live: false, folder: cwd };
     },
 
     /** Start signing in to an MCP server of a conversation (or of a new one, without `convId`), from the /mcp
@@ -1444,10 +1596,11 @@ export function createAPI(services: Services) {
     async startMcpSignIn({ workspaceId, convId, server, origin }: { workspaceId: string; convId?: string; server: string; origin?: string }): Promise<SignInStarted> {
       if (!services.mcpSignIns)
         throw new Error("Signing in to MCP servers isn't available");
-      const { cwd, additional } = await getMcpFolders(workspaceId, convId);
+      //Signing in stores the credentials in the configuration folder of the account (see accounts.ts)
+      const { cwd, additional, configDir } = await getMcpFolders(workspaceId, convId);
       const redirectUri = origin ? getSignInRedirectUri(origin) : undefined;
       return await services.mcpSignIns.start({
-        cwd, additionalDirectories: additional, server, redirectUri,
+        cwd, additionalDirectories: additional, configDir, server, redirectUri,
         onDone: name => {
           services.mcpTools?.forget();
           void conversations.reconnectMcpServer(name);

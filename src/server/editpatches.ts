@@ -5,9 +5,9 @@
 
 import { createReadStream } from "node:fs";
 import { access, readdir } from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
+import { getDefaultConfigDir } from "./claude.ts";
 
 /** A hunk of a patch, as Claude Code writes it: its lines start with " ", "-" or "+" */
 export interface PatchHunk {
@@ -21,9 +21,11 @@ export interface PatchHunk {
 /** The patches of the tool calls a transcript entry has the results of, by tool call id */
 export type EditPatches = Record<string, PatchHunk[]>;
 
-/** Where Claude Code keeps its transcripts */
-function getProjectsDir() {
-  return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+/** Where Claude Code keeps the transcripts of an account. `configDir`: the account's configuration folder
+    (Conversation.claudeConfigDir), undefined for the default account. Not process.env.CLAUDE_CONFIG_DIR: that changes
+    while the SDK reads the transcripts of another account (see inConfigDir in accounts.ts) */
+function getProjectsDir(configDir: string | undefined) {
+  return path.join(configDir ?? getDefaultConfigDir(), "projects");
 }
 
 /** Transcript files found by scanning, by session id: a session's file doesn't move */
@@ -31,10 +33,10 @@ const foundFiles = new Map<string, string>();
 
 /** The transcript file of a session: in the folder Claude Code names after the working folder, or else in any project
     folder (eg. when the name of the working folder is too long and Claude Code shortened it). null if there is none */
-export async function findTranscriptFile(sessionId: string, cwd: string): Promise<string | null> {
+export async function findTranscriptFile(sessionId: string, cwd: string, configDir?: string): Promise<string | null> {
   if (!/^[\w-]+$/.test(sessionId))
     return null;
-  const projects = getProjectsDir();
+  const projects = getProjectsDir(configDir);
   const direct = path.join(projects, cwd.replace(/[^a-zA-Z0-9]/g, "-"), `${sessionId}.jsonl`);
   for (const file of [direct, foundFiles.get(sessionId)])
     if (file && await access(file).then(() => true, () => false))
@@ -60,9 +62,9 @@ function isHunk(hunk: unknown): hunk is PatchHunk {
 
 /** The edit patches in a session's transcript, by the uuid of the entry with the result. Only the patches are kept,
     not the rest of `toolUseResult` (which has the whole file, before the edit) */
-export async function readEditPatches(sessionId: string, cwd: string): Promise<Map<string, EditPatches>> {
+export async function readEditPatches(sessionId: string, cwd: string, configDir?: string): Promise<Map<string, EditPatches>> {
   const patches = new Map<string, EditPatches>();
-  const file = await findTranscriptFile(sessionId, cwd);
+  const file = await findTranscriptFile(sessionId, cwd, configDir);
   if (!file)
     return patches;
   try {

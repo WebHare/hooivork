@@ -17,7 +17,9 @@ export interface Summary {
 }
 
 /** Summarizes a transcript. Rejects when `signal` aborts, or when there is nothing to summarize */
-export type Summarizer = (messages: readonly TranscriptMessage[], signal: AbortSignal) => Promise<Summary>;
+/** `env`: Claude Code's environment, for the conversation's account (see getClaudeEnv). Defaults to the default
+    account's */
+export type Summarizer = (messages: readonly TranscriptMessage[], signal: AbortSignal, env?: Record<string, string>) => Promise<Summary>;
 
 /** How much of the conversation the model gets, in characters (about a quarter as many tokens): it must fit Haiku's
     context with room to spare. Of a longer conversation the middle is left out */
@@ -116,7 +118,7 @@ interface ResultUsage {
 
 /** A summarizer that asks Haiku through the Agent SDK */
 export function createSummarizer(query: QueryFunction): Summarizer {
-  return async (messages, signal) => {
+  return async (messages, signal, env) => {
     const text = transcriptToText(messages);
     if (!text)
       throw new Error("the conversation has nothing to summarize yet");
@@ -140,7 +142,7 @@ export function createSummarizer(query: QueryFunction): Summarizer {
           settingSources: [],
           persistSession: false,
           cwd: os.tmpdir(),
-          env: getClaudeEnv(),
+          env: env ?? getClaudeEnv(),
           abortController
         }
       });

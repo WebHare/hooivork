@@ -101,6 +101,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `listeners.ts` | The extra addresses to listen on (the `listeners` setting, see settings.md): starting and stopping them |
 | `state.ts` | `workspaces.yml` and each workspace's `conversations.yml` and `todos.yml`: reading them (kept in memory), and updating them one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
+| `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |
 | `api.ts` | The API for the UI |
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
 | `conversations.ts` | Runs Claude turns and keeps their live state |

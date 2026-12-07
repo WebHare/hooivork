@@ -14,7 +14,8 @@ holds:
 ## The shell
 
 `src/server/terminals.ts` starts `/bin/bash --rcfile src/server/bashrc.sh -i` through `node-pty`, in a clean
-environment with `TERM=xterm-256color`. `bashrc.sh` loads `/etc/profile` and `~/.bash_profile` (or `~/.bashrc`),
+environment with `TERM=xterm-256color`, and `CLAUDE_CONFIG_DIR` when its workspace uses another Claude account than the
+default one (see "Accounts" in [settings.md](settings.md)). `bashrc.sh` loads `/etc/profile` and `~/.bash_profile` (or `~/.bashrc`),
 then adds shell integration with a `DEBUG` trap and `PROMPT_COMMAND`, as bash 3.2 has no `preexec` or `PS0`:
 
 | Code | Meaning |

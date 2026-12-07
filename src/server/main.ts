@@ -34,9 +34,10 @@ import { BlockerRunner } from "./blockers.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
 import { setStopBackend } from "./restart.ts";
-import { UsageMonitor } from "./usage.ts";
+import { AccountUsage } from "./usage.ts";
+import { findAccountOfConfigDir, getWorkspaceConfigDir } from "./accounts.ts";
 import { UpdateMonitor } from "./updates.ts";
-import { setLastMessage } from "./state.ts";
+import { findConversation, getWorkspace, readState, setLastMessage } from "./state.ts";
 import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
@@ -61,15 +62,25 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
   await services.terminals.recoverSessions();
   //Keep the readable log in the workspace's folder up to date
   services.conversations.on("turnEnded", (workspaceId: string, convId: string) => {
     writeChatLog(workspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
   });
-  //A turn used some of Claude's plan limits: fetch them again for the usage meter
-  services.conversations.on("turnEnded", () => services.usage?.turnEnded());
-  services.usage!.start();
+  //A turn used some of its account's plan limits: fetch them again for the usage meter
+  services.conversations.on("turnEnded", async (workspaceId: string, convId: string) => {
+    const conv = findConversation(await readState(), convId);
+    const account = findAccountOfConfigDir(await readSettings(), conv?.claudeConfigDir);
+    if (account)
+      services.usage?.turnEnded(account.id);
+  });
+  //A shell gets its workspace's Claude account, for the claude command
+  services.terminals.extraEnv = async ({ workspaceId }): Promise<Record<string, string>> => {
+    const configDir = await getWorkspaceConfigDir(getWorkspace(await readState(), workspaceId));
+    return configDir ? { CLAUDE_CONFIG_DIR: configDir } : {};
+  };
+  void services.usage!.start();
   services.updates!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);

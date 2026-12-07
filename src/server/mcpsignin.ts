@@ -91,10 +91,11 @@ export class McpSignIns {
     this.pollMs = poll;
   }
 
-  /** Start signing in to `server`, as Claude Code in `cwd` with `additionalDirectories` knows it. `redirectUri`:
-      where the provider should send the browser back to (Hooivork's callbackPath, as the browser reaches it), if
-      the server accepts it. `onDone` is called when it succeeded */
-  async start({ cwd, additionalDirectories, server, redirectUri, onDone }: { cwd: string; additionalDirectories: string[]; server: string; redirectUri?: string; onDone?: (server: string) => void }): Promise<SignInStarted> {
+  /** Start signing in to `server`, as Claude Code in `cwd` with `additionalDirectories` knows it. `configDir`: the
+      configuration folder of the account (see accounts.ts), where Claude Code keeps the credentials; undefined for
+      the default account. `redirectUri`: where the provider should send the browser back to (Hooivork's
+      callbackPath, as the browser reaches it), if the server accepts it. `onDone` is called when it succeeded */
+  async start({ cwd, additionalDirectories, configDir, server, redirectUri, onDone }: { cwd: string; additionalDirectories: string[]; configDir?: string; server: string; redirectUri?: string; onDone?: (server: string) => void }): Promise<SignInStarted> {
     const abort = new AbortController;
     //Claude Code waits for a first message that never comes, and is stopped once the sign-in is over
     const prompt: AsyncIterable<SDKUserMessage> = {
@@ -104,7 +105,7 @@ export class McpSignIns {
     };
     const claude = this.query({
       prompt,
-      options: { abortController: abort, cwd, additionalDirectories, env: getClaudeEnv(), persistSession: false }
+      options: { abortController: abort, cwd, additionalDirectories, env: getClaudeEnv(configDir), persistSession: false }
     }) as SignInQuery;
     const flow: Flow = {
       id: randomUUID(),

@@ -10,6 +10,7 @@ The dialog works like macOS Settings:
 - A sidebar on the left lists its pages; clicking one shows it on the right. It always opens on **General**.
   - **General**: the send key, collapsing tool calls, showing Claude's thinking, the editor, the model and
     permission mode for new conversations, and whether this browser shows notifications.
+  - **Accounts**: the Claude accounts, see "Accounts" below.
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
   - **Listeners**: the extra addresses the backend listens on, see below.
@@ -165,6 +166,61 @@ Whether the chat shows Claude's thinking, as a line you can expand (see "Thinkin
 - Open chats (and a blocker check's view) show or hide the thinking they have right away. Asking for the
   summaries starts with a conversation's next turn. A conversation's log follows the setting the next time it's
   written.
+
+## Accounts (`accounts`)
+
+Hooivork can work with more than one Claude account, eg. one of your employer and a personal one. Each account is
+a Claude Code **configuration folder** (`CLAUDE_CONFIG_DIR`): it has its own login, settings, skills, plugins, MCP
+servers and transcripts (the conversation history). The accounts are on the **Accounts** page of the dialog; a
+workspace chooses one in its properties (see "Workspaces" in [ui.md](ui.md)).
+
+```yaml
+accounts:
+  - { id: 4f1c0a9b2e7d, title: WebHare BV, configDir: ~/.claude-webhare }
+```
+
+- **The default account** is the configuration folder Hooivork itself was started with: `CLAUDE_CONFIG_DIR` of
+  the shell that started it, or Claude Code's own default `~/.claude`. It isn't stored, is always first in the list,
+  and can't be changed or removed. Without other accounts nothing changes: no account selector, no account in the
+  usage meter.
+- **An account** has a random id, a title (at most 60 characters) and a folder: an absolute path or one starting
+  with `~/`. A folder may belong to one account only, and not be the default account's. **Add** creates the folder
+  if it doesn't exist (only you may read it). It starts empty: copy `settings.json`, skills and the like into it if
+  the account should have them too. A new folder isn't logged in yet.
+- **The list** shows each account's title and folder, whether Claude Code is logged in with it (as who, and the
+  plan: `claude auth status`, asked for each account when the page opens and whenever the browser window gets the
+  focus again), how many workspaces use it, and for a logged-in account its session and weekly usage (two small bars
+  with their percentages, see [usage.md](usage.md)).
+- **Log in…** (for an account that isn't logged in) opens macOS Terminal running `claude auth login` with the
+  account's folder. Where that isn't possible, the page shows the command to run yourself.
+- **Edit** changes an account's title and folder in place. Workspaces that use it start their new conversations
+  with the new folder; their conversations stay with the old one.
+- **Remove** is only possible while no workspace uses the account: choose another account for them first. It
+  doesn't remove the folder, and the conversations of the account stay with it (they keep working, see below).
+- The accounts can only be changed through these actions (`addAccount`, `updateAccount`, `removeAccount`), not
+  with `updateSettings`, which checks nothing of this.
+
+What runs with an account:
+
+- **A workspace's account** (`account` of the workspace in `workspaces.yml`, not set for the default account) is
+  the one its new conversations start with (also those a macro starts), and the one its terminals get
+  (`CLAUDE_CONFIG_DIR`, so `claude` in them uses it too). Changing it applies to new conversations and newly
+  started shells.
+- **A conversation stays with the folder it started with** (`claudeConfigDir` in the workspace's
+  `conversations.yml`, not set for the default account), as its transcript is there: also when its workspace
+  switches to another account, when the conversation moves to another workspace, or when the account is removed or
+  gets another folder. A fork stays with it too. Everything done for a conversation uses its folder: its turns,
+  Claude Code's title for it, the check whether its final message is a question, `/resume-after-summary`, the
+  checks of its blockers, the commands and skills of its message box, its MCP servers in the `/mcp` dialog and
+  signing in to one there (Claude Code keeps the credentials in the account's folder), "Claude in Terminal" (the
+  command gets `CLAUDE_CONFIG_DIR`), and reading its transcript (and the diffs of its edits) for the chat. Without
+  a conversation, the `/mcp` dialog uses the workspace's account.
+- The SDK's functions that read transcripts take no folder: they read `process.env.CLAUDE_CONFIG_DIR`. So
+  `accounts.ts` sets it while they run (`inConfigDir`): reads for the same folder run together, a read for another
+  folder waits until they're done. Claude Code itself always gets the folder in its own environment
+  (`getClaudeEnv`).
+- What doesn't follow the account: the MCP tools offered for blocker checks (Settings > Blockers) are those of the
+  default account, and the welcome page checks the default account's login.
 
 
 ## Listeners (`listeners`)

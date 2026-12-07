@@ -125,6 +125,8 @@ The global settings, changed with the Settings button in the UI. The backend wri
 sendKey: mod-enter    # or enter
 listeners:            # extra addresses to listen on, see "Listeners" in settings.md
   - { host: 127.0.0.2, port: 7800 }
+accounts:             # Claude accounts next to the default one, see "Accounts" in settings.md
+  - { id: 4f1c0a9b2e7d, title: WebHare BV, configDir: ~/.claude-webhare }
 ```
 
 ## plugins.yml
@@ -158,6 +160,8 @@ workspaces:
     folders:                            # where it works, see "Workspaces" in ui.md. The first is the primary folder
       - { type: folder, value: ~/projects/hooivork }
       - { type: webhare:module, value: dev }   # or another type from a plugin
+    account: 4f1c0a9b2e7d               # optional: the Claude account of its new conversations (not set: the default
+                                        # account), see "Accounts" in settings.md
 ```
 
 `workspaces/<workspace id>/todos.yml`, the workspace's todo list (see ui.md):
@@ -187,6 +191,8 @@ conversations:
                                     # ended). Missing for older conversations: `started` counts instead
     startFolder: /Users/.../x       # where we started it
     cwd: /Users/.../x               # where its Claude session started (and keeps its transcript), as reported by Claude
+    claudeConfigDir: /Users/.../.claude-webhare  # optional: the configuration folder of its account when it
+                                    # started (not set: the default account). Its transcript is there
     permissionMode: auto            # optional, otherwise the user's Claude Code settings decide
     model: haiku                    # optional
     contextWindow: 1000000          # optional: its model's context window, as Claude Code last reported it

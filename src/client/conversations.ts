@@ -25,7 +25,7 @@ export function makeNewRow(workspace: Pick<WorkspaceRow, "id" | "title">, draft:
   return {
     id: draft.id, workspaceId: workspace.id, workspaceTitle: workspace.title, name: draft.name || `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, question: "", archived: "", workspaceArchived: false,
-    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false, blockers: []
+    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", account: null, unread: false, blockers: []
   };
 }
 

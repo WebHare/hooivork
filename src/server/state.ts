@@ -1,7 +1,8 @@
 /* Hooivork state: ~/.hooivork/workspaces.yml lists the workspaces with their folders. Each
    workspace's conversations and todo list are in its own folder (workspaces/<workspace id>/conversations.yml and todos.yml), as
-   is anything big (terminal logs). Claude keeps its transcripts itself in ~/.claude/projects. The backend keeps the
-   state in memory and only writes the files that changed, see readState and updateState */
+   is anything big (terminal logs). Claude keeps its transcripts itself in the projects folder of its configuration
+   folder (~/.claude/projects, see accounts.ts). The backend keeps the state in memory and only writes the files that
+   changed, see readState and updateState */
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -42,6 +43,10 @@ export interface Conversation {
   /** The working folder of the conversation's Claude session, as reported by Claude when the session started. Claude
       keeps the transcript under it, and every turn is started in it. Not updated when Claude cd's elsewhere */
   cwd: string;
+  /** For a Claude conversation of another account than the default one: the configuration folder of that account when
+      the conversation started (absolute, see accounts.ts). Its transcript is there, so the conversation stays with
+      it, also when its workspace switches to another account or moves */
+  claudeConfigDir?: string;
   permissionMode?: string;
   model?: string;
   /** The context window of the conversation's model in tokens, as Claude Code reported it at the end of the last
@@ -175,6 +180,8 @@ export interface Workspace {
   /** Where the workspace works, like the folders of a VS Code workspace. Claude and shells start in the first (primary)
       folder; Claude also gets the others as additional directories. Should have at least one */
   folders: WorkFolder[];
+  /** The id of the Claude account (see accounts.ts) its new conversations run with. Not set: the default account */
+  account?: string;
   conversations: Conversation[];
   /** The workspace's todo list, in the order the items were added */
   todos?: Todo[];

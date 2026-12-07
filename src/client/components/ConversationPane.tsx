@@ -20,6 +20,8 @@ import { TerminalPane } from "./TerminalPane.tsx";
 export interface ConversationPaneProps {
   /** The workspace, "" if none is selected */
   workspaceId: string;
+  /** The id of the workspace's Claude account, "" for the default one */
+  workspaceAccount?: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
   /** Whether the git changes above a Claude conversation are shown (the toolbar's Changes button) */
@@ -60,7 +62,7 @@ export interface ConversationPaneProps {
   run: Run;
 }
 
-export function ConversationPane({ workspaceId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
+export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
   const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
@@ -113,7 +115,7 @@ export function ConversationPane({ workspaceId, hasWorkspace, changesShown = tru
           <span>{conversation.workspaceArchived ? "This workspace is archived, and read-only." : "This conversation is archived, and read-only."}</span>
           <button onClick={() => onUnarchive(conversation)}>{conversation.workspaceArchived ? "Unarchive workspace" : "Unarchive"}</button>
         </div>
-        : <MessageBox workspaceId={workspaceId} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
+        : <MessageBox workspaceId={workspaceId} workspaceAccount={workspaceAccount} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
           handledFocusRequest={handledFocusRequest} suggestion={suggestion} context={context} onNewConversation={onNewConversation} onStarted={onStarted} onArchive={onArchive} run={run} />}
     </div>
   );

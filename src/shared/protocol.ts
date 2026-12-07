@@ -30,8 +30,9 @@ export type ServerMessage =
   | { type: "settings"; settings: Settings }
   /** Plugins were enabled, disabled or got other settings: fetch them (and the lists, which they describe) again */
   | { type: "plugins" }
-  /** Claude's plan usage limits were fetched again (see server/usage.ts) */
-  | { type: "usage"; usage: UsageReport }
+  /** Claude's plan usage limits of an account ("" for the default account) were fetched again (see
+      server/usage.ts) */
+  | { type: "usage"; account: string; usage: UsageReport }
   /** The update status of Hooivork's own checkout changed (see server/updates.ts) */
   | { type: "updates"; status: UpdateStatus }
   /** Claude asked to restart the backend (the restart_hooivork tool), or that request was answered (null) */

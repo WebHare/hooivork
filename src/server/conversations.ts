@@ -2,7 +2,7 @@
    tool). The conversations themselves live in Claude's transcripts (~/.claude/projects/...), so they survive a
    restart of Hooivork; only a turn that is running at that moment is cut off. */
 
-import { getSessionInfo, query as sdkQuery, type CanUseTool, type McpServerStatus, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { query as sdkQuery, type CanUseTool, type McpServerStatus, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { PromptImage } from "../shared/images.ts";
@@ -10,6 +10,7 @@ import type { SentFile } from "../shared/files.ts";
 import { withSentFiles } from "./promptfiles.ts";
 import { readSettings } from "./settings.ts";
 import { getClaudeEnv } from "./claude.ts";
+import { getSessionInfo } from "./accounts.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
 import { toSnippet, type Attention } from "./attention.ts";
@@ -68,6 +69,9 @@ export interface StartTurnOptions {
   /** Empty to start a new Claude session */
   sessionId: string;
   cwd: string;
+  /** The configuration folder of the conversation's account (Conversation.claudeConfigDir), undefined for the default
+      account */
+  claudeConfigDir?: string;
   /** The other folders of the conversation's workspace, which Claude may also work in (`--add-dir`) */
   additionalDirectories?: string[];
   /** The text of the message. May be empty if it has images */
@@ -104,13 +108,13 @@ export type QueryFunction = (params: { prompt: string | AsyncIterable<SDKUserMes
 
 /** Claude Code's title for a session: the title it generated (or was given with /rename). Undefined while it has
     none. The SDK's getSessionInfo(), or a fake one in the tests */
-export type TitleFunction = (sessionId: string, cwd: string) => Promise<string | undefined>;
+export type TitleFunction = (sessionId: string, cwd: string, configDir?: string) => Promise<string | undefined>;
 
 /** Longest name a conversation gets from Claude's title */
 const maxTitleLength = 80;
 
-export async function getSessionTitle(sessionId: string, cwd: string) {
-  const info = await getSessionInfo(sessionId, { dir: cwd });
+export async function getSessionTitle(sessionId: string, cwd: string, configDir?: string) {
+  const info = await getSessionInfo(sessionId, { dir: cwd }, configDir);
   //Without a title, the summary is the first prompt: that's no name
   return info?.summary && info.summary !== info.firstPrompt ? info.summary : undefined;
 }
@@ -225,6 +229,8 @@ interface Waiting {
 
 interface LiveConversation extends Omit<LiveState, "background"> {
   workspaceId: string;
+  /** The configuration folder of the conversation's account, see StartTurnOptions */
+  claudeConfigDir?: string;
   abort: AbortController | null;
   /** The input and the waiting canUseTool call per request id */
   waiting: Map<string, Waiting>;
@@ -438,6 +444,7 @@ export class ConversationRunner extends EventEmitter {
     const live: LiveConversation = {
       convId: options.convId,
       workspaceId: options.workspaceId,
+      claudeConfigDir: options.claudeConfigDir,
       running: true,
       partial: "",
       partialThinking: "",
@@ -500,6 +507,7 @@ export class ConversationRunner extends EventEmitter {
     const live: LiveConversation = {
       convId: options.convId,
       workspaceId: options.workspaceId,
+      claudeConfigDir: options.claudeConfigDir,
       running: true,
       partial: "",
       partialThinking: "",
@@ -531,11 +539,11 @@ export class ConversationRunner extends EventEmitter {
     let prompt = "";
     try {
       await loadModels();
-      const [messages, subagents] = await Promise.all([readTranscript(options.sessionId, options.cwd), readSubagentTranscripts(options.sessionId, options.cwd)]);
+      const [messages, subagents] = await Promise.all([readTranscript(options.sessionId, options.cwd, options.claudeConfigDir), readSubagentTranscripts(options.sessionId, options.cwd, options.claudeConfigDir)]);
       const total = getTurnUsage(messages, subagents).at(-1)?.total;
       const before: StoredUsage = total ? toStoredUsage(total) : { responses: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
       signal.throwIfAborted(); //stopped while the transcript was read
-      const summary = await summarize(messages, signal);
+      const summary = await summarize(messages, signal, getClaudeEnv(options.claudeConfigDir));
       signal.throwIfAborted();
       await updateState(state => {
         const conv = getConversation(state, live.workspaceId, live.convId);
@@ -807,7 +815,7 @@ export class ConversationRunner extends EventEmitter {
              Claude Code's classifier decides before it would be asked, and can refuse them. Allow rules come first */
           allowedTools: [...allowedTools],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
-          env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          env: { ...getClaudeEnv(options.claudeConfigDir), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
@@ -1030,7 +1038,7 @@ export class ConversationRunner extends EventEmitter {
   private async classifyTurn(live: LiveConversation, classify: Classifier, proc: ClaudeProcess) {
     let question = "";
     try {
-      const outcome = await classify(live.finalText);
+      const outcome = await classify(live.finalText, getClaudeEnv(live.claudeConfigDir));
       if (outcome.kind === "question") {
         question = outcome.summary || "Claude asks a question";
         await this.setQuestion(live, question);
@@ -1144,7 +1152,7 @@ export class ConversationRunner extends EventEmitter {
         return "done";
       if (!conv.sessionId)
         return "none";
-      const title = (await this.sessionTitle(conv.sessionId, conv.cwd))?.replace(/\s+/g, " ").trim();
+      const title = (await this.sessionTitle(conv.sessionId, conv.cwd, conv.claudeConfigDir))?.replace(/\s+/g, " ").trim();
       if (!title)
         return "none";
       const name = title.length > maxTitleLength ? `${title.slice(0, maxTitleLength - 1).trimEnd()}…` : title;
