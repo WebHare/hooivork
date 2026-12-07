@@ -92,3 +92,11 @@ test("the listeners are valid addresses, each once, stored normalized", async ()
   assert.deepEqual((await readSettings()).listeners, [{ host: "arnold.local", port: 7800 }, { host: "::1", port: 7802 }]);
   await updateSettings({ listeners: [] });
 });
+
+test("the tools for blocker checks are MCP tool names, each once", async () => {
+  assert.deepEqual((await updateSettings({ blockerTools: ["mcp__GitLab__get_work_item", "mcp__claude_ai_Gmail__search_threads"] })).blockerTools, ["mcp__GitLab__get_work_item", "mcp__claude_ai_Gmail__search_threads"]);
+  await assert.rejects(updateSettings({ blockerTools: ["Bash"] }), /Invalid value/);
+  await assert.rejects(updateSettings({ blockerTools: ["mcp__GitLab__x", "mcp__GitLab__x"] }), /Invalid value/);
+  await assert.rejects(updateSettings({ blockerTools: "mcp__GitLab__x" as never }), /Invalid value/);
+  await updateSettings({ blockerTools: [] });
+});

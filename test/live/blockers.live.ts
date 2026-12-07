@@ -3,7 +3,8 @@
 
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
@@ -20,6 +21,7 @@ after(() => {
 
 const { BlockerRunner, addBlocker, listChecks } = await import("../../src/server/blockers.ts");
 const { updateState, readState, findConversation, newTaskId } = await import("../../src/server/state.ts");
+const { getBlockerDir } = await import("../../src/server/config.ts");
 
 const timeout = 300_000;
 
@@ -55,4 +57,38 @@ test("A check reads a file and finds the blocker still blocked, then resolved", 
   assert.equal((await stored()).state, "resolved", (await stored()).lastFinding);
   const checks = await listChecks(taskId, convId, blocker.id);
   assert.deepEqual(checks.map(c => c.outcome), ["resolved", "blocked"]);
+});
+
+test("A check may run a git command that only reads", { timeout }, async () => {
+  const repo = mkdtempSync(path.join(work, "repo-"));
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Release 4.2 is out");
+  const taskId = newTaskId();
+  const convId = "livegitblocker";
+  await updateState(state => {
+    state.tasks.push({
+      id: taskId, title: "Live git", started: new Date().toISOString(), updated: new Date().toISOString(),
+      folders: [{ type: "folder", value: repo }],
+      conversations: [{ id: convId, sessionId: "", name: "Live git", prompt: "", started: new Date().toISOString(), startFolder: repo, cwd: repo }]
+    });
+  });
+  const runner = new BlockerRunner({ query: sdkQuery as QueryFunction });
+  after(() => runner.close());
+  const blocker = await addBlocker(taskId, convId, {
+    summary: "wait for the release",
+    kind: "check",
+    checkPrompt: `Run: git -C ${repo} log -1 --format=%s. The blocker is resolved when the subject of that commit says a release is out.`
+  }, false);
+  const stored = async () => findConversation(await readState(), convId)!.blockers![0];
+
+  await runner.checkNow(taskId, convId, blocker.id);
+  await eventually(async () => assert.equal((await stored()).checks, 1), timeout / 2);
+  assert.equal((await stored()).state, "resolved", (await stored()).lastFinding);
+  const dir = getBlockerDir(taskId, convId, blocker.id);
+  const lines = readdirSync(dir).flatMap(file => readFileSync(path.join(dir, file), "utf8").trim().split("\n").map(line => JSON.parse(line)));
+  const ranBash = lines.some(m => m.type === "assistant" && m.message?.content?.some((c: { type: string; name?: string }) => c.type === "tool_use" && c.name === "Bash"));
+  assert.ok(ranBash, "it ran git through Bash");
+  const result = lines.find(m => m.type === "result");
+  assert.deepEqual(result.permission_denials.filter((d: { tool_name: string }) => d.tool_name === "Bash"), [], "the git command wasn't denied");
 });

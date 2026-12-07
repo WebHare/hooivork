@@ -165,7 +165,8 @@ test("A check that finds it still blocked backs off; a resolved one makes the co
   assert.equal(check.calls[0].options.persistSession, false, "no saved session");
   assert.equal(check.calls[0].options.permissionMode, "dontAsk", "never asks for permission");
   assert.equal(check.calls[0].options.model, "haiku");
-  assert.ok(check.calls[0].options.disallowedTools?.includes("Edit"));
+  assert.ok(Array.isArray(check.calls[0].options.tools) && !check.calls[0].options.tools.includes("Edit"), "only the built-in tools that read, and Bash");
+  assert.ok(check.calls[0].options.hooks?.PreToolUse?.some(m => !m.matcher), "a hook decides about every tool");
 
   await makeDue(convId);
   blockerRunner.reschedule();

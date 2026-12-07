@@ -106,6 +106,8 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `slashcommands.ts` | The commands and skills Claude Code offers in a folder, for the menu of the message box (see "Slash commands" in conversations.md) |
 | `summaryresume.ts`, `summarizer.ts` | `/resume-after-summary`: the command, the message a new session starts with and what is kept of each time it was used; and asking Haiku for the summary of a transcript (see "Resuming after a summary" in conversations.md) |
 | `blockers.ts` | Blockers and the `/blocked` command: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
+| `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
+| `mcptools.ts` | Lists the MCP servers of the Claude Code settings and their tools, to opt in to tools for blocker checks in the settings |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |

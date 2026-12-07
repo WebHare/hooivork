@@ -210,8 +210,97 @@ function BlockerSettings() {
       </select>
       <div className="hint">A smaller model costs less; a larger one is better at checks that need several steps.</div>
     </div>
+    <BlockerToolSettings save={save} />
     {error && <div className="error">{error}</div>}
   </>;
+}
+
+type McpServerTools = Awaited<ReturnType<typeof api.listMcpTools>>[number];
+
+/** The MCP tools a check may use (the setting blockerTools), as checkboxes per server. Listing them starts the MCP
+    servers of your Claude Code settings, so they're loaded when the page opens and with Refresh */
+function BlockerToolSettings({ save }: { save: (changes: Partial<Settings>) => void }) {
+  const settings = useSettings();
+  const [servers, setServers] = useState<McpServerTools[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [filter, setFilter] = useState("");
+  const chosen = new Set(settings.blockerTools);
+
+  function load(refresh: boolean) {
+    setLoading(true);
+    setLoadError("");
+    api.listMcpTools({ refresh })
+      .then(setServers, (e: Error) => setLoadError(e.message))
+      .finally(() => setLoading(false));
+  }
+  useEffect(() => load(false), []);
+
+  function toggle(names: string[], on: boolean) {
+    const next = new Set(chosen);
+    for (const name of names)
+      if (on)
+        next.add(name);
+      else
+        next.delete(name);
+    save({ blockerTools: [...next] });
+  }
+
+  const needle = filter.trim().toLowerCase();
+  const matches = (name: string, description: string) => !needle || name.toLowerCase().includes(needle) || description.toLowerCase().includes(needle);
+  const known = new Set(servers?.flatMap(server => server.tools.map(tool => tool.name)) ?? []);
+  const missing = servers ? settings.blockerTools.filter(name => !known.has(name)) : [];
+
+  return (
+    <fieldset className="field">
+      <legend className="field__label">Tools for the checks</legend>
+      <div className="hint">A check may always read files and web pages and run git, gh, glab and curl commands that only read. Tick the MCP tools it may use too; all others are refused, whatever your Claude Code settings allow. Claude is told which ones there are, when it registers a blocker. Prefer tools marked read-only: a check is told to only read, but a tool that can change something isn't stopped.</div>
+      <div className="blockertools__bar">
+        <input type="search" placeholder="Filter tools" aria-label="Filter tools" value={filter} onChange={e => setFilter(e.target.value)} />
+        <button type="button" disabled={loading} onClick={() => load(true)}>{loading ? "Loading…" : "Refresh"}</button>
+      </div>
+      {loadError && <div className="error">Cannot list the MCP tools: {loadError}</div>}
+      {!servers && loading && <div className="hint">Starting the MCP servers of your Claude Code settings…</div>}
+      {servers && !servers.length && <div className="hint">Your Claude Code settings have no MCP servers.</div>}
+      {servers?.map(server => {
+        const tools = server.tools.filter(tool => matches(tool.name, tool.description));
+        const count = server.tools.filter(tool => chosen.has(tool.name)).length;
+        if (needle && !tools.length)
+          return null;
+        const readOnly = server.tools.filter(tool => tool.readOnly).map(tool => tool.name);
+        return (
+          <details key={server.name} className="blockertools__server" open={Boolean(needle) || count > 0}>
+            <summary>
+              <strong>{server.name}</strong>
+              {server.status !== "connected" ? <span className="hint"> {server.status}{server.error ? `: ${server.error}` : ""}</span>
+                : <span className="hint"> {count} of {server.tools.length} allowed</span>}
+            </summary>
+            {readOnly.length > 0 && <div className="blockertools__actions">
+              <button type="button" onClick={() => toggle(readOnly, true)}>Allow all read-only tools</button>
+              {count > 0 && <button type="button" onClick={() => toggle(server.tools.map(tool => tool.name), false)}>Allow none</button>}
+            </div>}
+            {tools.map(tool => (
+              <label key={tool.name} className="checkbox blockertools__tool" title={tool.description}>
+                <input type="checkbox" checked={chosen.has(tool.name)} onChange={e => toggle([tool.name], e.target.checked)} />
+                <span>{tool.title}</span>
+                {tool.readOnly ? <span className="blockertools__tag">read-only</span>
+                  : <span className="blockertools__tag blockertools__tag--writes">{tool.destructive ? "destructive" : "may change"}</span>}
+              </label>
+            ))}
+          </details>
+        );
+      })}
+      {missing.length > 0 && <div className="blockertools__server">
+        <div className="hint">Allowed, but not offered by your MCP servers now (eg. from a project's .mcp.json, or a server that didn't connect):</div>
+        {missing.map(name => (
+          <label key={name} className="checkbox blockertools__tool">
+            <input type="checkbox" checked onChange={() => toggle([name], false)} />
+            <span>{name}</span>
+          </label>
+        ))}
+      </div>}
+    </fieldset>
+  );
 }
 
 type ListenerInfo = Awaited<ReturnType<typeof api.getListeners>>;

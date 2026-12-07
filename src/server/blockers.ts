@@ -12,7 +12,7 @@
    message of each check, as JSON lines) in the task's folder: conversations/<conversation id>.blockers/<blocker id>/.
    See "Blockers" in doc/conversations.md */
 
-import type { CanUseTool, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, HookCallback, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -25,6 +25,7 @@ import { getClaudeEnv } from "./claude.ts";
 import type { ServerCommand } from "./commands.ts";
 import { getBlockerDir, getBlockersDir } from "./config.ts";
 import type { QueryFunction } from "./conversations.ts";
+import { checkReadOnlyCommand, readOnlyCommandsSummary } from "./readonlycommands.ts";
 import { readSettings } from "./settings.ts";
 import { findConversation, findConversationTask, readState, resolveWorkFolder, updateState, type Blocker, type BlockerTokens, type CheckOutcome, type Conversation, type HooivorkState, type Task } from "./state.ts";
 
@@ -43,14 +44,15 @@ const maxFirstCheckDays = 366;
 /** The interval of a check blocker when Claude doesn't give one, in minutes */
 const defaultInterval = 15;
 
-/** The tools a check may always use: they only read. Other tools only when the user's own settings allow them */
-const checkTools = ["Read", "Grep", "Glob", "WebFetch", "WebSearch"];
-/** And never these, whatever the settings say */
-const forbiddenCheckTools = ["Write", "Edit", "MultiEdit", "NotebookEdit", "Task", "Agent"];
+/** The built-in tools a check has. All but Bash and ToolSearch only read; Bash only runs the commands that read
+    (checkHook). Other built-in tools aren't there at all */
+const checkBuiltinTools = ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "Bash", "ToolSearch"];
+/** Of those, the ones that need no check of their input */
+const checkReadingTools = new Set(checkBuiltinTools.filter(name => name !== "Bash"));
 
 export const checkSystemPrompt = `You check whether a blocker of a coding task has been resolved. An AI coding assistant working on the task wrote the instructions below before it had to wait. You don't have its context: everything you need is in the instructions.
 
-Find out the current situation by reading only: read files, run commands that only read (eg. git log, gh pr checks, curl), and use the tools you have to read issues, merge requests and pipelines. NEVER change anything: don't edit files, commit, push, comment, merge, deploy, or send messages. A tool or command you may not use is denied: don't try to get around that, try another way that only reads, or answer UNKNOWN.
+Find out the current situation by reading only: read files, run commands that only read, and use the tools you have to read issues, merge requests and pipelines (some may have to be loaded with ToolSearch first). The shell commands you may run: ${readOnlyCommandsSummary}. NEVER change anything: don't edit files, commit, push, comment, merge, deploy, or send messages. A tool or command you may not use is denied: don't try to get around that, try another way that only reads, or answer UNKNOWN.
 
 Be quick: check what the instructions ask, nothing more.
 
@@ -59,6 +61,32 @@ line 1: RESOLVED, BLOCKED or UNKNOWN
 line 2 and further: what you found, in at most 3 short sentences, in the language of the instructions. For RESOLVED: what the assistant needs to know to continue (eg. what the reply says, the result of the pipeline).
 
 RESOLVED: the condition in the instructions is met. BLOCKED: it isn't met yet. UNKNOWN: you couldn't find out (eg. no access, the page doesn't load).`;
+
+/** The PreToolUse hook of a check: it decides about every tool call, before the permission rules and the user's
+    settings (which can't allow more). It allows the tools that only read, Bash for the commands that only read
+    (readonlycommands.ts), and the MCP tools the user opted in to (the setting blockerTools); it denies all others */
+export function checkHook(optedIn: readonly string[]): HookCallback {
+  const optedInSet = new Set(optedIn);
+  return async input => {
+    if (input.hook_event_name !== "PreToolUse")
+      return {};
+    let refusal: string | null = null;
+    if (input.tool_name === "Bash") {
+      const command = (input.tool_input as { command?: unknown } | undefined)?.command;
+      refusal = typeof command === "string" ? checkReadOnlyCommand(command) : "No command";
+      if (refusal)
+        refusal = `${refusal}. A blocker check may only run ${readOnlyCommandsSummary}.`;
+    } else if (!checkReadingTools.has(input.tool_name) && !optedInSet.has(input.tool_name))
+      refusal = `A blocker check may not use ${input.tool_name}: only the tools that read, and the tools the user allowed for checks in Hooivork's settings (${optedIn.length ? optedIn.join(", ") : "none"}).`;
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: refusal ? "deny" : "allow",
+        permissionDecisionReason: refusal ?? "A blocker check may use this"
+      }
+    };
+  };
+}
 
 const noTokens = (): BlockerTokens => ({ input: 0, output: 0, cacheRead: 0, cacheCreation: 0 });
 
@@ -541,7 +569,7 @@ export class BlockerRunner extends EventEmitter {
       const settings = await readSettings();
       const result = target.blocker.kind === "time"
         ? { outcome: "resolved" as const, finding: `It is ${new Date().toLocaleString()}.`, tokens: noTokens(), costUsd: 0, durationMs: 0 }
-        : await this.runCheck(target, settings.blockerModel, manual, abort);
+        : await this.runCheck(target, settings.blockerModel, settings.blockerTools, manual, abort);
       if (target.blocker.kind === "check")
         await pruneChecks(getBlockerDir(taskId, convId, blockerId), settings.blockerMaxChecks).catch(() => { });
       if (abort.signal.aborted && this.closed)
@@ -582,7 +610,7 @@ export class BlockerRunner extends EventEmitter {
   }
 
   /** Run the check's query(), writing every message to the check's file */
-  private async runCheck(target: CheckTarget, model: string, manual: boolean, abort: AbortController): Promise<CheckFooter> {
+  private async runCheck(target: CheckTarget, model: string, optedIn: readonly string[], manual: boolean, abort: AbortController): Promise<CheckFooter> {
     const dir = getBlockerDir(target.taskId, target.convId, target.blocker.id);
     await mkdir(dir, { recursive: true });
     const startedAt = new Date();
@@ -606,11 +634,13 @@ export class BlockerRunner extends EventEmitter {
           additionalDirectories: target.additionalDirectories,
           model,
           systemPrompt: checkSystemPrompt,
+          //Only these built-in tools; MCP tools only those the hook allows
+          tools: checkBuiltinTools,
+          hooks: { PreToolUse: [{ hooks: [checkHook(optedIn)] }] },
+          //Anything the hook didn't decide (it decides everything) is denied, nobody is asked
           permissionMode: "dontAsk",
-          allowedTools: checkTools,
-          disallowedTools: forbiddenCheckTools,
           canUseTool: deny,
-          //The user's MCP servers (eg. GitLab) and what they allowed without asking
+          //The user's MCP servers (eg. GitLab). Their allow rules don't matter: the hook comes first
           settingSources: ["user", "project", "local"],
           persistSession: false,
           maxTurns: checkMaxTurns,

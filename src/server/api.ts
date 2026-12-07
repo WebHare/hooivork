@@ -13,6 +13,7 @@ import { findForkPoint, getContextTokens, readTranscript, renderSummaryStep, ses
 import { getConversationSessions, parseResumePrompt, type SummaryResume } from "./summaryresume.ts";
 import { findCommand } from "./commands.ts";
 import type { SlashCommandSource } from "./slashcommands.ts";
+import type { McpServerTools, McpToolSource } from "./mcptools.ts";
 import type { SlashCommandInfo } from "../shared/commands.ts";
 import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
@@ -82,6 +83,8 @@ export interface Services {
   /** Claude Code's commands and skills, for the menu of the message box. Not in most tests: it would start the real
       Claude Code */
   slashCommands?: SlashCommandSource;
+  /** Lists the MCP tools for Settings > Blockers. Not in most tests */
+  mcpTools?: McpToolSource;
   /** The address of config.yml, and the extra listeners (see listeners.ts). Set by main.ts; not in the tests */
   listeners?: { main: Listener; listeners: Listeners };
 }
@@ -1260,6 +1263,14 @@ export function createAPI(services: Services) {
     /** Change global settings. Every browser gets them pushed */
     async updateSettings(changes: Partial<Settings>): Promise<Settings> {
       return await updateSettings(changes);
+    },
+
+    /** The MCP servers of your Claude Code settings and their tools, to opt in to tools for blocker checks (the
+        setting blockerTools). Starts the servers, so it may take some seconds. `refresh` asks again */
+    async listMcpTools({ refresh = false }: { refresh?: boolean } = {}): Promise<McpServerTools[]> {
+      if (!services.mcpTools)
+        return [];
+      return await services.mcpTools.get(refresh);
     },
 
     /** The addresses the backend listens on: the one of config.yml, and the state of each extra listener (the
