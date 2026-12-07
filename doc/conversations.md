@@ -306,10 +306,17 @@ Claude can prepare a new conversation, in its own workspace or another one, with
 
 The permission mode and model come from the **defaults for new conversations**:
 
-- The defaults are what the footer pulldowns show while a draft for a new conversation, or no conversation, is selected. Changing
-  them there changes the defaults, so the pulldowns keep their last value.
-- They are remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
-  `hooivork.newConversation.model`), not in the backend. Initially both are Claude Code's own default.
+- The defaults are what the footer pulldowns show while a draft for a new conversation, or no conversation, is
+  selected.
+- Where they come from is set per pulldown with the settings `newConversationModel` and
+  `newConversationPermissionMode` (see "New conversations" in [settings.md](settings.md)):
+  - **Last used** (the default): changing the pulldown changes the default, so the pulldown keeps its last value.
+    It is remembered in this browser (`localStorage`, `hooivork.newConversation.permissionMode` and
+    `hooivork.newConversation.model`), not in the backend. Initially it is Claude Code's own default.
+  - Any other value (Claude Code's default, or a specific mode or model): every new conversation starts with it.
+    Changing the pulldown then only applies to the next conversation you start (in this browser tab): once it has
+    started, or when the setting changes, the pulldown goes back to the setting. So choosing an expensive model once
+    doesn't stick. The remembered last choice isn't changed either.
 - A remembered value that can no longer be chosen (eg. a model that was dropped from the list) counts as Claude Code's default.
 
 ## Changing a conversation
@@ -876,12 +883,16 @@ is a **proposal**: it isn't checked until you accept it. The conversation shows 
   - the built-in tools `Read`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, `ToolSearch` (to load deferred MCP tools)
     and `Bash` (for the commands below). It doesn't have the other built-in tools at all (the SDK's `tools`
     option), so it doesn't try them;
-  - the MCP tools you opt in to in Settings > Blockers (the setting `blockerTools`, see [settings.md](settings.md)).
-    The page lists the MCP servers of your Claude Code settings and their tools (asked from a Claude Code started
-    for it, `mcptools.ts`, in your home folder: a project's `.mcp.json` servers aren't listed), marked read-only,
-    may change or destructive as the server says (MCP's `readOnlyHint` and `destructiveHint`). Every other MCP tool
-    is denied, with the list of opted-in tools in the reason. `register_blocker` names the opted-in tools per
-    server, so Claude knows what it can tell the check to use.
+  - the MCP tools that their server marks read-only (MCP's `readOnlyHint`). The hook asks the check's own Claude
+    Code for them (`mcpServerStatus()`), once, when the check first calls an MCP tool, so this also covers the
+    servers of a project's `.mcp.json`. If that fails, only the opted-in tools are allowed;
+  - the other MCP tools only when you opt in to them in Settings > Blockers (the setting `blockerTools`, see
+    [settings.md](settings.md)). The page lists the MCP servers of your Claude Code settings (asked from a Claude
+    Code started for it, `mcptools.ts`, in your home folder: a project's `.mcp.json` servers aren't listed), with a
+    checkbox for each tool that isn't read-only, marked may change or destructive as the server says
+    (`destructiveHint`). Every other MCP tool is denied, with the reason saying what a check may use.
+    `register_blocker` tells Claude that read-only MCP tools are allowed and names the opted-in ones per server, so
+    Claude knows what it can tell the check to use.
 
   Anything the hook didn't allow is denied (permission mode `dontAsk`), nobody is asked.
 - A check may run shell commands that only read, and no others (`readonlycommands.ts`, checked by the hook: a
@@ -965,7 +976,8 @@ Has a question aren't Done.
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
 - A blocker check is told to only read, but an MCP tool you opted in to for checks that can change something isn't
-  stopped from doing that. Whether a tool only reads is what its server says.
+  stopped from doing that. Whether a tool only reads is what its server says: a server that marks a tool that
+  changes something read-only lets a check use it without opting in.
 - After `/resume-after-summary` Claude knows only what the summary says: details the summary left out are gone
   for it, though you still see them in the chat. The messages from before it can't be forked from, and they are
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's

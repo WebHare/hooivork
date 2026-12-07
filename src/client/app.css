@@ -997,6 +997,14 @@ textarea {
   overflow: auto;
 }
 
+/* Pulldowns with their labels in front, eg. for new conversations on the General page */
+.settings__choices {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  align-items: center;
+  gap: 6px 12px;
+}
+
 /* The About page of the settings dialog */
 
 .about {

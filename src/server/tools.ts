@@ -259,16 +259,18 @@ export function archiveTool(archive: () => string) {
     { alwaysLoad: true });
 }
 
-/** The MCP tools a blocker check may use (the setting blockerTools), for the description of register_blocker */
+/** The MCP tools a blocker check may use, for the description of register_blocker: those their server marks
+    read-only, and the others the user opted in to (the setting blockerTools) */
 export function describeCheckMcpTools(names: readonly string[]) {
+  const readOnly = "MCP tools only if their server marks them read-only (eg. GitLab's get_ and list_ tools)";
   if (!names.length)
-    return "no MCP tools (the user can allow some in Hooivork's settings)";
+    return readOnly;
   const byServer = new Map<string, string[]>();
   for (const name of names) {
     const { server, tool } = splitMcpToolName(name);
     byServer.set(server, [...byServer.get(server) ?? [], tool]);
   }
-  return `of the MCP tools only ${[...byServer].map(([server, tools]) => `${server}: ${tools.join(", ")}`).join("; ")}`;
+  return `${readOnly}, and also ${[...byServer].map(([server, tools]) => `${server}: ${tools.join(", ")}`).join("; ")}`;
 }
 
 /** The register_blocker tool. `approve` tells whether the user asked for the blocker with /blocked in this turn (it

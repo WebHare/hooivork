@@ -77,7 +77,7 @@ test("Quotes keep shell operators as text", () => {
 });
 
 test("The hook allows a check's Bash command that only reads and denies others", async () => {
-  const hook = checkHook(["mcp__GitLab__get_work_item"]);
+  const hook = checkHook([], async () => new Set());
   const run = (command: string) => hook({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } } as never, "t1", { signal: new AbortController().signal });
   const ok = await run("git log -1") as { hookSpecificOutput: { permissionDecision: string } };
   assert.equal(ok.hookSpecificOutput.permissionDecision, "allow");
@@ -86,11 +86,22 @@ test("The hook allows a check's Bash command that only reads and denies others",
   assert.match(no.hookSpecificOutput.permissionDecisionReason, /only reads|only run/);
 });
 
-test("The hook allows the tools that read and the opted-in MCP tools, and denies all others", async () => {
-  const hook = checkHook(["mcp__GitLab__get_work_item"]);
+test("The hook allows the tools that read, read-only MCP tools and opted-in MCP tools, and denies all others", async () => {
+  let asked = 0;
+  const hook = checkHook(["mcp__GitLab__save_note"], async () => {
+    ++asked;
+    return new Set(["mcp__GitLab__get_work_item"]);
+  });
   const decide = async (tool_name: string) => (await hook({ hook_event_name: "PreToolUse", tool_name, tool_input: {} } as never, "t1", { signal: new AbortController().signal }) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput.permissionDecision;
-  for (const tool of ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", "mcp__GitLab__get_work_item"])
+  for (const tool of ["Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", "mcp__GitLab__get_work_item", "mcp__GitLab__save_note"])
     assert.equal(await decide(tool), "allow", tool);
-  for (const tool of ["Write", "Edit", "Agent", "mcp__GitLab__save_note", "mcp__vscode-mcp__write_file"])
+  for (const tool of ["Write", "Edit", "Agent", "mcp__GitLab__accept_merge_request", "mcp__vscode-mcp__write_file"])
     assert.equal(await decide(tool), "deny", tool);
+  assert.equal(asked, 1, "the read-only tools are asked once");
+});
+
+test("Without the read-only tools, MCP tools that aren't opted in are denied", async () => {
+  const hook = checkHook([], async () => { throw new Error("no status"); });
+  const out = await hook({ hook_event_name: "PreToolUse", tool_name: "mcp__GitLab__get_work_item", tool_input: {} } as never, "t1", { signal: new AbortController().signal }) as { hookSpecificOutput: { permissionDecision: string } };
+  assert.equal(out.hookSpecificOutput.permissionDecision, "deny");
 });

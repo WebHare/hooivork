@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { McpServerStatus } from "@anthropic-ai/claude-agent-sdk";
-import { McpToolSource } from "../src/server/mcptools.ts";
+import { McpToolSource, readOnlyToolNames } from "../src/server/mcptools.ts";
 import { describeCheckMcpTools } from "../src/server/tools.ts";
 import type { QueryFunction } from "../src/server/conversations.ts";
 
@@ -45,8 +45,15 @@ test("The MCP tools are listed once the servers have connected, and remembered",
   assert.equal(fake.asks(), 4, "asked again on refresh");
 });
 
-test("register_blocker names the MCP tools a check may use, per server", () => {
-  assert.match(describeCheckMcpTools([]), /no MCP tools/);
-  assert.equal(describeCheckMcpTools(["mcp__GitLab__get_work_item", "mcp__GitLab__list_pipelines", "mcp__claude_ai_Gmail__search_threads"]),
-    "of the MCP tools only GitLab: get_work_item, list_pipelines; claude_ai_Gmail: search_threads");
+test("register_blocker names the MCP tools a check may use: read-only ones, and the opted-in ones per server", () => {
+  assert.match(describeCheckMcpTools([]), /^MCP tools only if their server marks them read-only/);
+  assert.match(describeCheckMcpTools(["mcp__GitLab__save_note", "mcp__GitLab__add_branch", "mcp__claude_ai_Gmail__create_draft"]),
+    /read-only.*, and also GitLab: save_note, add_branch; claude_ai_Gmail: create_draft$/);
+});
+
+test("The read-only tools are those their servers mark read-only", () => {
+  assert.deepEqual(readOnlyToolNames([
+    { name: "GitLab", status: "connected", tools: [{ name: "get_job", annotations: { readOnly: true } }, { name: "save_note" }] },
+    { name: "claude.ai Gmail", status: "connected", tools: [{ name: "search_threads", annotations: { readOnly: true } }] }
+  ]), ["mcp__claude_ai_Gmail__search_threads", "mcp__GitLab__get_job"]);
 });
