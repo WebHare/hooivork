@@ -26,7 +26,8 @@ const viewers = new FakeViewers;
 trackUnread([conversations, terminals], viewers);
 after(() => {
   terminals.close();
-  rmSync(home, { recursive: true, force: true });
+  //The shells exit (and pending meta.json writes land) while we remove the folder, so retry on ENOTEMPTY
+  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** Shells take a moment to start (they load the user's startup files) */
