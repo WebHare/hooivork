@@ -1,15 +1,20 @@
-/* The diff of an edit tool call (Edit, MultiEdit, Write), made from the call's own input: what Claude asked to
-   replace and with what. Shown when you expand the call in the chat and in the conversation's log (chatmodel.ts).
-   See "Tool results" in doc/conversations.md.
+/* The diff of an edit tool call (Edit, MultiEdit, Write), shown when you expand the call in the chat and in the
+   conversation's log (chatmodel.ts). See "Diffs of edits" in doc/conversations.md.
 
-   The input has no line numbers and no surrounding lines, so neither has the diff. It shows what this one call
-   changed, not the file's state now (that's the Changes panel). */
+   Once the call has its result, the diff comes from the patch Claude Code stored with it (editpatches.ts), with line
+   numbers and the lines around the change. Before that, or without a patch, it is made from the call's own input:
+   what Claude asked to replace and with what, without line numbers. Either way it shows what this one call changed,
+   not the file's state now (that's the Changes panel). */
 
 import { escapeHTML } from "./chatmodel.ts";
+import type { PatchHunk } from "./editpatches.ts";
+import { renderFileLineLink } from "./filelinks.ts";
 
 export interface DiffLine {
   kind: "add" | "del" | "same" | "sep";
   text: string;
+  /** Its number in the file after the edit (added and unchanged lines of a patch) */
+  line?: number;
 }
 
 export interface ToolDiff {
@@ -98,6 +103,29 @@ export function getToolDiff(name: string, input: Record<string, unknown> = {}): 
   return { lines, ...count(lines), replaceAll: name === "Edit" && input.replace_all === true };
 }
 
+/** The diff of a patch Claude Code stored with an edit's result. null for a patch without hunks (eg. of a Write that
+    created the file: the diff from its input shows all of it) */
+export function getPatchDiff(hunks: readonly PatchHunk[], replaceAll = false): ToolDiff | null {
+  if (!hunks.length)
+    return null;
+  const lines: DiffLine[] = [];
+  hunks.forEach((hunk, idx) => {
+    if (idx)
+      lines.push({ kind: "sep", text: "" });
+    let line = hunk.newStart;
+    for (const text of hunk.lines) {
+      if (text.startsWith("+"))
+        lines.push({ kind: "add", text: text.slice(1), line: line++ });
+      else if (text.startsWith("-"))
+        lines.push({ kind: "del", text: text.slice(1) });
+      else if (text.startsWith(" ") || text === "")
+        lines.push({ kind: "same", text: text.slice(1), line: line++ });
+      //else eg. "\ No newline at end of file"
+    }
+  });
+  return { lines, ...count(lines), replaceAll };
+}
+
 /** "+3 −1" after the line of an edit call */
 export function renderDiffStat(diff: ToolDiff) {
   return ` <span class="tool__stat">`
@@ -109,15 +137,26 @@ export function renderDiffStat(diff: ToolDiff) {
 
 const prefixes = { add: "+", del: "-", same: " ", sep: "" };
 
-/** The diff, at most maxDiffLines lines, with a note on what was left out */
-export function renderToolDiff(diff: ToolDiff) {
+/** The number of a line in the gutter: a link that opens `file` at that line, if the file is known (it is in a work
+    folder) */
+function renderLineNumber(line: number | undefined, file: string | null) {
+  if (!line)
+    return `<span class="tool__diffno"></span>`;
+  return `<span class="tool__diffno">${file ? renderFileLineLink(file, line, String(line)) : line}</span>`;
+}
+
+/** The diff, at most maxDiffLines lines, with a note on what was left out. A diff from a patch has the line numbers
+    in a gutter, linked to `file` */
+export function renderToolDiff(diff: ToolDiff, file: string | null = null) {
   const shown = diff.lines.slice(0, maxDiffLines);
   const hidden = diff.lines.length - shown.length;
+  const numbered = diff.lines.some(line => line.line);
+  const gutter = (line?: number) => numbered ? renderLineNumber(line, file) : "";
   return `<div class="tool__diff">`
     + (diff.replaceAll ? `<div class="tool__diffnote">Every occurrence</div>` : "")
     + shown.map(line => line.kind === "sep"
-      ? `<div class="tool__diffline tool__diffline--sep">⋯</div>`
-      : `<div class="tool__diffline tool__diffline--${line.kind}">${prefixes[line.kind]}${escapeHTML(line.text)}</div>`).join("")
+      ? `<div class="tool__diffline tool__diffline--sep">${gutter()}⋯</div>`
+      : `<div class="tool__diffline tool__diffline--${line.kind}">${gutter(line.line)}${prefixes[line.kind]}${escapeHTML(line.text)}</div>`).join("")
     + `</div>`
     + (hidden ? `<div class="tool__more">${hidden === 1 ? "1 more line" : `${hidden} more lines`}</div>` : "");
 }

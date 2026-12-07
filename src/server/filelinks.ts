@@ -123,6 +123,16 @@ function markFileLink(attrs: Array<[string, string]>, file: string, ref: FileRef
   attrs.push(["href", fallbackEditorUrl(file, ref.line)]);
 }
 
+/** A link that opens a file at a line in the editor, eg. the line numbers of the diff of an edit (tooldiff.ts). `file`
+    must already be resolved (resolveFileRef). Its class `file-link--editor` tells the chat to open it in the editor
+    rather than in the viewer in the chat */
+export function renderFileLineLink(file: string, line: number, text: string) {
+  const attrs: Array<[string, string]> = [];
+  markFileLink(attrs, file, { path: file, line });
+  const escape = (value: string) => value.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  return `<a ${attrs.map(([name, value]) => `${name}="${escape(name === "class" ? value + " file-link--editor" : value)}"`).join(" ")}>${escape(text)}</a>`;
+}
+
 /** Inline code that may be a file name, eg. "src/main.ts" or "main.ts:12": a name with an extension, no spaces */
 const fileLikeCode = /^(?:~?[\w@.+-]*\/)*[\w@+-][\w@.+-]*\.[A-Za-z0-9]+(?::\d+(?:[-:]\d+)?)?$/;
 

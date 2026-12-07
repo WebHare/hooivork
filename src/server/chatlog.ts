@@ -41,6 +41,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .tool__diffline--add { background: #e6f7ea; }
 .tool__diffline--del { background: #fdeaea; }
 .tool__diffline--sep, .tool__diffnote { padding: 0 8px; color: #666; }
+.tool__diffno { display: inline-block; min-width: 3.5ch; margin-right: 8px; text-align: right; color: #999; user-select: none; }
+.tool__diffno a { color: inherit; text-decoration: none; }
 .toolgroup { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .toolgroup > summary { font-weight: 600; }
 .toolgroup__items { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; }

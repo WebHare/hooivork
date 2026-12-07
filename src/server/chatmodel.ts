@@ -3,13 +3,14 @@
 import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
-import { addFileLinkRules, type FileLinkEnv } from "./filelinks.ts";
+import { addFileLinkRules, resolveFileRef, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
 import { loadModels } from "./models.ts";
 import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
 import { getContextStats } from "./contextstats.ts";
-import { getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
+import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
+import { readEditPatches, type EditPatches } from "./editpatches.ts";
 
 export interface ChatItem {
   key: string;
@@ -272,7 +273,8 @@ export async function readTranscript(sessionId: string, cwd: string): Promise<Ar
   if (!sessionId)
     return [];
   try {
-    return await getSessionMessages(sessionId, { dir: cwd });
+    const [messages, patches] = await Promise.all([getSessionMessages(sessionId, { dir: cwd }), readEditPatches(sessionId, cwd)]);
+    return patches.size ? messages.map(msg => patches.has(msg.uuid) ? { ...msg, editPatches: patches.get(msg.uuid) } : msg) : messages;
   } catch {
     return []; //transcript not written yet
   }
@@ -284,6 +286,8 @@ export interface TranscriptMessage {
   uuid?: string;
   parent_tool_use_id?: string | null;
   message?: unknown;
+  /** The patches of the edit calls this message has the results of (see editpatches.ts). Not from the SDK */
+  editPatches?: EditPatches;
 }
 
 /** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
@@ -291,7 +295,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
-  const toolItems = new Map<string, { item: ChatItem; line: string; diff?: string; stat?: string }>(); //other tool calls by id, to add their results to
+  const toolItems = new Map<string, { item: ChatItem; line: string; diff?: string; stat?: string; replaceAll?: boolean; file?: string }>(); //other tool calls by id, to add their results to
   messages.forEach((msg, msgIdx) => {
     if (msg.parent_tool_use_id) //skip subagent internals
       return;
@@ -332,7 +336,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
         const item: ChatItem = { key, role: "tool", html: renderToolCall(line + stat, undefined, diff), tool: { name, ...file ? { file } : {} }, ...block.id && { toolUseId: block.id } };
         items.push(item);
         if (block.id)
-          toolItems.set(block.id, { item, line, diff, stat });
+          toolItems.set(block.id, { item, line, diff, stat, replaceAll: toolDiff?.replaceAll, file });
         if (block.name === showImageToolName && block.id)
           imageToolUses.add(block.id);
       } else if (block.type === "tool_result" && msg.type === "user" && questionItems.has(block.tool_use_id ?? "")) {
@@ -348,6 +352,13 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           if (failed)
             call.item.tool!.failed = true;
           //show_image's result is shown as an image item. Its text is only the caption, shown there too
+          //The patch Claude Code stored with an edit's result, with line numbers, replaces the diff from its input
+          const hunks = !failed && msg.editPatches?.[block.tool_use_id ?? ""];
+          const patchDiff = hunks ? getPatchDiff(hunks, call.replaceAll) : null;
+          if (patchDiff) {
+            call.stat = renderDiffStat(patchDiff);
+            call.diff = renderToolDiff(patchDiff, call.file ? resolveFileRef({ folders }, call.file) : null);
+          }
           //A failed edit changed nothing: no "+3 −1", and its error instead of the diff
           call.item.html = renderToolCall(call.line + (failed ? "" : call.stat ?? ""), { text: isImage && !failed ? "" : getResultText(block.content), failed }, call.diff);
         }

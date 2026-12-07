@@ -164,6 +164,10 @@ chat log):
   folder's root) becomes a link as well. A bare file name in a subfolder (`siterequest.ts`) isn't found that way:
   that would need a search.
 
+The line numbers in the diff of an edit call are file links too (see "Diffs of edits" in
+[conversations.md](conversations.md)), with the class `file-link--editor`: clicking one always opens the file at
+that line in the editor (when there is one), never the inline viewer, and their context menu has no "View here".
+
 **Clicking** a file link in the browser opens the **inline viewer** inside the message (`chat/fileviewer.ts`):
 
 - It appears right below the line with the link, at the message's width, with an arrow pointing at the link. The

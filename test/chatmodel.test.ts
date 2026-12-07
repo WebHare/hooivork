@@ -164,3 +164,31 @@ test("Edit calls show their diff, also before their result; a failed one shows i
   assert.ok(!failed.html.includes("tool__stat") && !failed.html.includes("tool__diff"));
   assert.match(failed.html, /<span class="tool__failed">failed<\/span><\/summary><pre class="tool__result">String to replace not found in file.<\/pre>/);
 });
+
+test("An edit's diff comes from the patch Claude Code stored with its result, with line numbers linked to the file", async () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "hooivork-patch-"));
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "a.ts");
+  writeFileSync(file, "one\n2\nthree\n");
+  const patch = [{ oldStart: 10, oldLines: 3, newStart: 10, newLines: 3, lines: [" one", "-two", "+2", " three"] }, { oldStart: 40, oldLines: 1, newStart: 40, newLines: 2, lines: [" x", "+y"] }];
+  const sessionId = writeTranscript([
+    {
+      type: "assistant", message: {
+        role: "assistant", content: [
+          { type: "tool_use", id: "toolu_p1", name: "Edit", input: { file_path: file, old_string: "two", new_string: "2" } },
+          { type: "tool_use", id: "toolu_p2", name: "Write", input: { file_path: path.join(folder, "new.ts"), content: "fresh" } }
+        ]
+      }
+    },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_p1", content: "The file has been updated." }] }, toolUseResult: { filePath: file, oldString: "two", newString: "2", originalFile: "one\ntwo\nthree\n", structuredPatch: patch, userModified: false, replaceAll: false } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_p2", content: "File created." }] }, toolUseResult: { type: "create", filePath: path.join(folder, "new.ts"), content: "fresh", structuredPatch: [] } }
+  ]);
+  const [edit, write] = await getChatItems(sessionId, cwd, new Set, [folder]);
+  assert.match(edit.html, /<span class="tool__added">\+2<\/span> <span class="tool__removed">−1<\/span>/);
+  assert.ok(edit.html.includes(`<div class="tool__diffline tool__diffline--del"><span class="tool__diffno"></span>-two</div>`), edit.html);
+  assert.match(edit.html, /<div class="tool__diffline tool__diffline--add"><span class="tool__diffno"><a class="file-link file-link--editor" data-file="[^"]*a\.ts" title="[^"]*a\.ts:11" data-line="11" href="vscode:\/\/file[^"]*a\.ts:11">11<\/a><\/span>\+2<\/div>/);
+  assert.match(edit.html, /tool__diffline--sep"><span class="tool__diffno"><\/span>⋯<\/div>/);
+  assert.match(edit.html, /data-line="41"[^>]*>41<\/a><\/span>\+y<\/div>/);
+  //A Write that created its file has no hunks: the diff from its input stays, without line numbers
+  assert.ok(write.html.includes(`<div class="tool__diffline tool__diffline--add">+fresh</div>`), write.html);
+});

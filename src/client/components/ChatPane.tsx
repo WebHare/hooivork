@@ -267,6 +267,12 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     if (!file)
       return; //not found in the work folders
     const line = Number(link.dataset.line) || undefined;
+    //A line number in the diff of an edit only opens the editor: a viewer doesn't fit inside the diff
+    if (link.classList.contains("file-link--editor")) {
+      if (canOpen)
+        openInEditor(file, line);
+      return;
+    }
     //In VS Code, or with Cmd/Ctrl, open it in the editor. The streaming text changes too often to put a viewer in it
     const viewable = getRefPosition(link) !== null;
     if (canOpen && (hostOpensFiles() || event.metaKey || event.ctrlKey || !viewable))
@@ -280,7 +286,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     const file = link.dataset.file!;
     const line = Number(link.dataset.line) || undefined;
     const endLine = Number(link.dataset.endLine) || undefined;
-    const viewable = getRefPosition(link) !== null;
+    const viewable = getRefPosition(link) !== null && !link.classList.contains("file-link--editor");
     const isOpen = viewer.current?.getLink() === link;
     const items: MenuItem[] = [
       { label: isOpen ? "Close the viewer" : "View here", action: () => toggleViewer(link), disabled: !viewable },

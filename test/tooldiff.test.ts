@@ -39,3 +39,14 @@ test("renderToolDiff shows at most maxDiffLines lines, escaped", () => {
   assert.match(html, /\+&#60;0&#62;/);
   assert.match(html, /<div class="tool__more">5 more lines<\/div>$/);
 });
+
+test("getPatchDiff numbers added and unchanged lines in the file after the edit, and separates hunks", async () => {
+  const { getPatchDiff } = await import("../src/server/tooldiff.ts");
+  const diff = getPatchDiff([{ oldStart: 5, oldLines: 2, newStart: 6, newLines: 2, lines: [" a", "-b", "+c", "\\ No newline at end of file"] }, { oldStart: 20, oldLines: 0, newStart: 21, newLines: 1, lines: ["+d"] }])!;
+  assert.deepEqual(diff.lines, [
+    { kind: "same", text: "a", line: 6 }, { kind: "del", text: "b" }, { kind: "add", text: "c", line: 7 },
+    { kind: "sep", text: "" }, { kind: "add", text: "d", line: 21 }
+  ]);
+  assert.deepEqual([diff.added, diff.removed], [2, 1]);
+  assert.equal(getPatchDiff([]), null);
+});
