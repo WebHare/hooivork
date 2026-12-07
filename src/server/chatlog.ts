@@ -34,6 +34,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .tool__result { margin: 4px 0 0; max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 11.5px; color: #333; }
 .tool__more { font-style: italic; }
 .tool__failed { color: #b00020; font-weight: 600; }
+.tool__added { color: #1a7f37; }
+.tool__removed { color: #b00020; }
+.tool__diff { margin: 4px 0 0; max-height: 320px; overflow: auto; font: 11.5px/1.45 ui-monospace, Menlo, monospace; color: #333; background: #fbfbfc; }
+.tool__diffline { padding: 0 8px; white-space: pre; }
+.tool__diffline--add { background: #e6f7ea; }
+.tool__diffline--del { background: #fdeaea; }
+.tool__diffline--sep, .tool__diffnote { padding: 0 8px; color: #666; }
 .toolgroup { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .toolgroup > summary { font-weight: 600; }
 .toolgroup__items { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; }

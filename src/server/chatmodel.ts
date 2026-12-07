@@ -9,6 +9,7 @@ import { showImageToolName } from "./tools.ts";
 import { loadModels } from "./models.ts";
 import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
 import { getContextStats } from "./contextstats.ts";
+import { getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
 
 export interface ChatItem {
   key: string;
@@ -122,8 +123,12 @@ export function renderToolResult(text: string) {
     + (hiddenLines ? `<div class="tool__more">${hiddenLines === 1 ? "1 more line" : `${hiddenLines} more lines`}</div>` : "");
 }
 
-/** A tool call: its line, and once its result is known, that result below it in a <details> you can expand */
-function renderToolCall(line: string, result?: { text: string; failed: boolean }) {
+/** A tool call: its line, and once its result is known, that result below it in a <details> you can expand. An edit
+    call (`diff`, see tooldiff.ts) shows its diff instead, also while it waits for its result, unless it failed: then
+    the error is shown, as nothing was changed */
+function renderToolCall(line: string, result?: { text: string; failed: boolean }, diff?: string) {
+  if (diff && !result?.failed)
+    return `<details class="tool__call"><summary>${line}</summary>${diff}</details>`;
   if (!result)
     return line;
   const failed = result.failed ? ` <span class="tool__failed">failed</span>` : "";
@@ -286,7 +291,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
-  const toolItems = new Map<string, { item: ChatItem; line: string }>(); //other tool calls by id, to add their results to
+  const toolItems = new Map<string, { item: ChatItem; line: string; diff?: string; stat?: string }>(); //other tool calls by id, to add their results to
   messages.forEach((msg, msgIdx) => {
     if (msg.parent_tool_use_id) //skip subagent internals
       return;
@@ -319,12 +324,15 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           questionItems.set(block.id, item);
       } else if (block.type === "tool_use" && msg.type === "assistant") {
         const name = block.name ?? "tool";
+        const toolDiff = getToolDiff(name, block.input);
         const line = describeToolUse(name, block.input);
+        const stat = toolDiff ? renderDiffStat(toolDiff) : "";
+        const diff = toolDiff?.lines.length ? renderToolDiff(toolDiff) : undefined;
         const file = editTools.has(name) && typeof block.input?.file_path === "string" ? block.input.file_path : undefined;
-        const item: ChatItem = { key, role: "tool", html: line, tool: { name, ...file ? { file } : {} }, ...block.id && { toolUseId: block.id } };
+        const item: ChatItem = { key, role: "tool", html: renderToolCall(line + stat, undefined, diff), tool: { name, ...file ? { file } : {} }, ...block.id && { toolUseId: block.id } };
         items.push(item);
         if (block.id)
-          toolItems.set(block.id, { item, line });
+          toolItems.set(block.id, { item, line, diff, stat });
         if (block.name === showImageToolName && block.id)
           imageToolUses.add(block.id);
       } else if (block.type === "tool_result" && msg.type === "user" && questionItems.has(block.tool_use_id ?? "")) {
@@ -340,7 +348,8 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           if (failed)
             call.item.tool!.failed = true;
           //show_image's result is shown as an image item. Its text is only the caption, shown there too
-          call.item.html = renderToolCall(call.line, { text: isImage && !failed ? "" : getResultText(block.content), failed });
+          //A failed edit changed nothing: no "+3 −1", and its error instead of the diff
+          call.item.html = renderToolCall(call.line + (failed ? "" : call.stat ?? ""), { text: isImage && !failed ? "" : getResultText(block.content), failed }, call.diff);
         }
         if (isImage) {
           const html = renderImageResult(block.content);

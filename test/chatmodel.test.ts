@@ -110,7 +110,9 @@ test("Tool calls get their result (shortened) and whether they failed, and the f
   assert.deepEqual(items.map(item => item.tool), [undefined, { name: "Bash" }, { name: "Edit", file: "/work/project/src/App.tsx" }, { name: "Read", failed: true }]);
   assert.match(items[1].html, /^<details class="tool__call"><summary><span class="tool__name">Bash<\/span> <code>seq 25<\/code><\/summary><pre class="tool__result">line 1\n/);
   assert.match(items[1].html, /line 20<\/pre><div class="tool__more">5 more lines<\/div><\/details>$/);
-  assert.match(items[2].html, /<pre class="tool__result">Edited &#60;App&#62;<\/pre>/);
+  //An edit shows its diff instead of its result
+  assert.match(items[2].html, /<summary><span class="tool__name">Edit<\/span> <code>\/work\/project\/src\/App.tsx<\/code> <span class="tool__stat"><span class="tool__added">\+1<\/span> <span class="tool__removed">\u22121<\/span><\/span><\/summary><div class="tool__diff">/);
+  assert.ok(!items[2].html.includes("tool__result"));
   assert.match(items[3].html, /<summary><span class="tool__name">Read<\/span> <code>\/nope<\/code> <span class="tool__failed">failed<\/span><\/summary>/);
 });
 
@@ -126,4 +128,39 @@ test("web links in the chat open in a new tab, other links don't", () => {
   assert.equal(renderMarkdown("See [the docs](https://example.com/docs)."), '<p>See <a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">the docs</a>.</p>\n');
   assert.match(renderMarkdown("See http://example.com"), /<a href="http:\/\/example\.com" target="_blank" rel="noopener noreferrer">/);
   assert.doesNotMatch(renderMarkdown("[mail](mailto:me@example.com) [here](#!/workspace/x)"), /target=/);
+});
+
+test("Edit calls show their diff, also before their result; a failed one shows its error", async () => {
+  const sessionId = writeTranscript([
+    {
+      type: "assistant", message: {
+        role: "assistant", content: [
+          { type: "tool_use", id: "toolu_e1", name: "Edit", input: { file_path: "/work/project/a.ts", old_string: "one\ntwo\nthree", new_string: "one\n2 <b>\nthree\nfour" } },
+          { type: "tool_use", id: "toolu_e2", name: "Edit", input: { file_path: "/work/project/b.ts", old_string: "x", new_string: "y", replace_all: true } },
+          { type: "tool_use", id: "toolu_e3", name: "Edit", input: { file_path: "/work/project/c.ts", old_string: "p", new_string: "q" } }
+        ]
+      }
+    },
+    {
+      type: "user", message: {
+        role: "user", content: [
+          { type: "tool_result", tool_use_id: "toolu_e2", content: "The file has been updated" },
+          { type: "tool_result", tool_use_id: "toolu_e3", content: "String to replace not found in file.", is_error: true }
+        ]
+      }
+    }
+  ]);
+  const [running, replaceAll, failed] = await getChatItems(sessionId, cwd);
+  assert.match(running.html, /^<details class="tool__call"><summary>.*<span class="tool__added">\+2<\/span> <span class="tool__removed">\u22121<\/span><\/span><\/summary>/);
+  assert.ok(running.html.includes(
+    `<div class="tool__diffline tool__diffline--same"> one</div>`
+    + `<div class="tool__diffline tool__diffline--del">-two</div>`
+    + `<div class="tool__diffline tool__diffline--add">+2 &#60;b&#62;</div>`
+    + `<div class="tool__diffline tool__diffline--same"> three</div>`
+    + `<div class="tool__diffline tool__diffline--add">+four</div>`), running.html);
+  assert.match(replaceAll.html, /<div class="tool__diffnote">Every occurrence<\/div>/);
+  assert.ok(!replaceAll.html.includes("The file has been updated"));
+  assert.equal(failed.tool?.failed, true);
+  assert.ok(!failed.html.includes("tool__stat") && !failed.html.includes("tool__diff"));
+  assert.match(failed.html, /<span class="tool__failed">failed<\/span><\/summary><pre class="tool__result">String to replace not found in file.<\/pre>/);
 });

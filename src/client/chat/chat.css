@@ -112,6 +112,42 @@
   font-style: italic;
 }
 
+/* The diff of an edit call (server/tooldiff.ts): "+3 −1" after its line, the diff when you expand it */
+.tool__added {
+  color: light-dark(#1a7f37, #4fc26a);
+}
+
+.tool__removed {
+  color: var(--error);
+}
+
+.tool__diff {
+  margin: 4px 0 0;
+  max-height: 320px;
+  overflow: auto;
+  font: 11.5px/1.45 ui-monospace, Menlo, monospace;
+  color: light-dark(#333, #c8c8cc);
+  background: light-dark(#fbfbfc, #1a1a1c);
+}
+
+.tool__diffline {
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.tool__diffline--add {
+  background: light-dark(#e6f7ea, #1b3323);
+}
+
+.tool__diffline--del {
+  background: light-dark(#fdeaea, #3d1c1f);
+}
+
+.tool__diffline--sep, .tool__diffnote {
+  padding: 0 8px;
+  color: var(--muted);
+}
+
 .tool__failed {
   color: var(--error);
   font-weight: 600;

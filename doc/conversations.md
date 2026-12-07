@@ -550,6 +550,22 @@ record of it). While its form is open the question itself isn't repeated in the 
   at most 20 lines and 3000 characters, escaped, with a note on how many lines were left out. A call whose result
   is an error is marked **failed** (also while collapsed). A call that is still running, or whose result has no
   text (eg. `Read` of an image), is a plain line. For `show_image` only the image item is shown, not its result.
+- **Diffs of edits.** An `Edit`, `MultiEdit` or `Write` call shows how many lines it adds and removes after its
+  line ("+3 −1", in green and red), and expanded, the diff of what it changed instead of its result text
+  (`src/server/tooldiff.ts`):
+  - The diff is made from the call's own input: the text it replaces and the text it puts there (`old_string`,
+    `new_string`), the edits of a `MultiEdit` (separated by "⋯"), or the whole content of a `Write` (all added
+    lines). It is a line diff: lines both have in common are shown unchanged, removed lines before added ones.
+    It has no line numbers and no lines around the change, as the input doesn't have them. An `Edit` with
+    `replace_all` says "Every occurrence" above its diff.
+  - It shows what this one call changed, not the file as it is now (that's the Changes panel, see
+    [ui.md](ui.md)).
+  - It can be expanded as soon as the call is made, also while it waits for permission or runs. If the call
+    fails, nothing was changed: it then shows no counts, and expanded, its error instead of the diff.
+  - At most 40 lines are shown, with a note on how many were left out. For a very large change (more than
+    250,000 pairs of old and new lines) common lines aren't looked for: all old lines are shown removed and all
+    new ones added.
+  - The conversation's log shows the same diffs.
 - **Groups of tool calls.** With the setting `collapseToolCalls` (on by default, see
   [settings.md](settings.md)), every run of 2 or more tool calls with nothing else between them (no text of
   Claude's, question, image or notice) is shown as one line you can expand, with a summary of what they did, eg.
