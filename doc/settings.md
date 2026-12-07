@@ -118,16 +118,17 @@ How the blockers of conversations are checked (see "Blockers" in [conversations.
 | `blockerMaxChecks` | 50 | A blocker stops after this many checks since it was accepted or last resumed (1 to 1000). Check now counts too. It is also how many checks of a blocker keep their full history: older files are deleted, the totals of the blocker keep counting them |
 | `blockerMaxInterval` | 240 | The longest time between two checks, in minutes (5 to 10080, a week): the backoff stops growing there. Also the default and the maximum for the longest interval that Claude gives a blocker. A lower value applies to the intervals scheduled from then on |
 | `blockerModel` | `haiku` | The model of the checks: `haiku`, `sonnet` or `opus` |
-| `blockerTools` | none | The MCP tools a check may use, by their full name (`mcp__<server>__<tool>`), next to the built-in tools that read and the shell commands that only read. All other MCP tools are refused, whatever the Claude Code settings allow |
+| `blockerTools` | none | The MCP tools a check may use that their server doesn't mark read-only, by their full name (`mcp__<server>__<tool>`). Read-only MCP tools, the built-in tools that read and the shell commands that only read are always allowed; all other tools are refused, whatever the Claude Code settings allow |
 
 - The numbers are saved when the field loses the focus or on Enter; a value outside the range is refused with an
   error.
 - **Tools for the checks** lists the MCP servers of your Claude Code settings (it starts them, which takes some
-  seconds when the page opens; **Refresh** asks again) with a checkbox per tool, marked read-only, may change or
-  destructive as its server says. A server is collapsed unless one of its tools is ticked or the filter matches.
-  **Allow all read-only tools** ticks those of a server, **Allow none** unticks all of its tools. A ticked tool that
-  isn't offered now (a server that didn't connect, or one from a project's `.mcp.json`) is listed below them, so you
-  can untick it. A change is saved right away; conversations that are running tell Claude about it from their next
+  seconds when the page opens; **Refresh** asks again), with how many of their tools are read-only and always
+  allowed (their names below the checkboxes), and a checkbox for each other tool, marked may change or destructive
+  as its server says. A server is collapsed unless one of its tools is ticked or the filter matches. **Allow none of
+  the others** unticks all of a server's tools. A ticked tool that isn't offered now (a server that didn't connect,
+  or one from a project's `.mcp.json`), or that its server marks read-only by now, is listed below them, so you can
+  untick it. A change is saved right away; conversations that are running tell Claude about it from their next
   Claude Code process on, the checks right away.
 - With the defaults and an interval of 10 minutes, a blocker is checked after 10, 20, 40, 80 and 160 minutes and
   then every 4 hours: it reaches 50 checks after about 8 days.

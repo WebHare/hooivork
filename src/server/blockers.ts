@@ -12,7 +12,7 @@
    message of each check, as JSON lines) in the task's folder: conversations/<conversation id>.blockers/<blocker id>/.
    See "Blockers" in doc/conversations.md */
 
-import type { CanUseTool, HookCallback, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, HookCallback, McpServerStatus, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -25,6 +25,7 @@ import { getClaudeEnv } from "./claude.ts";
 import type { ServerCommand } from "./commands.ts";
 import { getBlockerDir, getBlockersDir } from "./config.ts";
 import type { QueryFunction } from "./conversations.ts";
+import { readOnlyToolNames } from "./mcptools.ts";
 import { checkReadOnlyCommand, readOnlyCommandsSummary } from "./readonlycommands.ts";
 import { readSettings } from "./settings.ts";
 import { findConversation, findConversationTask, readState, resolveWorkFolder, updateState, type Blocker, type BlockerTokens, type CheckOutcome, type Conversation, type HooivorkState, type Task } from "./state.ts";
@@ -64,20 +65,27 @@ RESOLVED: the condition in the instructions is met. BLOCKED: it isn't met yet. U
 
 /** The PreToolUse hook of a check: it decides about every tool call, before the permission rules and the user's
     settings (which can't allow more). It allows the tools that only read, Bash for the commands that only read
-    (readonlycommands.ts), and the MCP tools the user opted in to (the setting blockerTools); it denies all others */
-export function checkHook(optedIn: readonly string[]): HookCallback {
+    (readonlycommands.ts), the MCP tools whose server marks them read-only (`readOnlyTools`, asked once, when the
+    check first calls an MCP tool) and the other MCP tools the user opted in to (the setting blockerTools); it
+    denies all others */
+export function checkHook(optedIn: readonly string[], readOnlyTools: () => Promise<ReadonlySet<string>>): HookCallback {
   const optedInSet = new Set(optedIn);
+  let readOnly: Promise<ReadonlySet<string>> | null = null;
   return async input => {
     if (input.hook_event_name !== "PreToolUse")
       return {};
+    const name = input.tool_name;
     let refusal: string | null = null;
-    if (input.tool_name === "Bash") {
+    if (name === "Bash") {
       const command = (input.tool_input as { command?: unknown } | undefined)?.command;
       refusal = typeof command === "string" ? checkReadOnlyCommand(command) : "No command";
       if (refusal)
         refusal = `${refusal}. A blocker check may only run ${readOnlyCommandsSummary}.`;
-    } else if (!checkReadingTools.has(input.tool_name) && !optedInSet.has(input.tool_name))
-      refusal = `A blocker check may not use ${input.tool_name}: only the tools that read, and the tools the user allowed for checks in Hooivork's settings (${optedIn.length ? optedIn.join(", ") : "none"}).`;
+    } else if (!checkReadingTools.has(name) && !optedInSet.has(name)) {
+      readOnly ??= readOnlyTools().catch(() => new Set<string>());
+      if (!name.startsWith("mcp__") || !(await readOnly).has(name))
+        refusal = `A blocker check may not use ${name}: only tools that read (MCP tools that their server marks read-only), and the MCP tools the user allowed for checks in Hooivork's settings${optedIn.length ? ` (${optedIn.join(", ")})` : ""}.`;
+    }
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -627,6 +635,11 @@ export class BlockerRunner extends EventEmitter {
       let resultError = "";
       let tokens = noTokens();
       let costUsd = 0;
+      //The MCP tools of the check's servers that only read, as their servers say: asked from the check's own Claude Code
+      const readOnlyTools = async () => {
+        const status = (messages as { mcpServerStatus?: () => Promise<McpServerStatus[]> }).mcpServerStatus;
+        return new Set(status ? readOnlyToolNames(await status.call(messages)) : []);
+      };
       const messages = this.query({
         prompt,
         options: {
@@ -636,7 +649,7 @@ export class BlockerRunner extends EventEmitter {
           systemPrompt: checkSystemPrompt,
           //Only these built-in tools; MCP tools only those the hook allows
           tools: checkBuiltinTools,
-          hooks: { PreToolUse: [{ hooks: [checkHook(optedIn)] }] },
+          hooks: { PreToolUse: [{ hooks: [checkHook(optedIn, readOnlyTools)] }] },
           //Anything the hook didn't decide (it decides everything) is denied, nobody is asked
           permissionMode: "dontAsk",
           canUseTool: deny,

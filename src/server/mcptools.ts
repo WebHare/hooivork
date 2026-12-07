@@ -65,6 +65,11 @@ export function toServerTools(servers: readonly McpServerStatus[]): McpServerToo
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The full names of the tools that their servers mark read-only */
+export function readOnlyToolNames(servers: readonly McpServerStatus[]): string[] {
+  return toServerTools(servers).flatMap(server => server.tools.filter(tool => tool.readOnly).map(tool => tool.name));
+}
+
 export class McpToolSource {
   private query: QueryFunction;
   private cache: { at: number; servers: Promise<McpServerTools[]> } | null = null;
