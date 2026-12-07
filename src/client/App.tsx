@@ -18,6 +18,7 @@ import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
 import { TaskDialog, type NewTaskPrefill } from "./components/TaskDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
+import { askConfirm } from "./confirm.ts";
 import { requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
@@ -308,8 +309,8 @@ export function App() {
   }
 
   /** Remove a draft for a new conversation, and the message you started in it */
-  const discardNewRow = (row: ConversationItem) => {
-    if (hasDraft(row.taskId, row.id) && !confirm(`Discard ${row.name}, the message you started for a new conversation?`))
+  const discardNewRow = async (row: ConversationItem) => {
+    if (hasDraft(row.taskId, row.id) && !await askConfirm(`Discard ${row.name}, the message you started for a new conversation?`, "Discard"))
       return;
     clearDraft({ taskId: row.taskId, convId: row.id });
     if (convId === row.id)
@@ -325,7 +326,7 @@ export function App() {
   }), []);
 
   const deleteTask = (task: TaskRow | undefined) => run(async () => {
-    if (task && confirm(`Delete workspace '${task.title}'?\n\nRunning Claude turns and shells are stopped, and the logs of its terminals and conversations are deleted. Claude's own transcripts are kept. Its folders themselves are not touched.`)) {
+    if (task && await askConfirm(`Delete workspace '${task.title}'?\n\nRunning Claude turns and shells are stopped, and the logs of its terminals and conversations are deleted. Claude's own transcripts are kept. Its folders themselves are not touched.`, "Delete")) {
       await api.deleteTask({ taskId: task.id });
       selectTask("");
       rememberSelectedConversation(task.id, "");
@@ -336,7 +337,7 @@ export function App() {
 
   const removeConversation = (conversation: ConversationItem) => run(async () => {
     const consequence = conversation.type === "terminal" ? "Its shell is stopped and its log is deleted." : "Its log is deleted. Claude's own transcript of it is kept.";
-    if (confirm(`Remove '${conversation.name}' from this workspace?\n\n${consequence}`)) {
+    if (await askConfirm(`Remove '${conversation.name}' from this workspace?\n\n${consequence}`, "Remove")) {
       await api.removeConversation({ taskId: conversation.taskId, convId: conversation.id });
       setConvId("");
     }

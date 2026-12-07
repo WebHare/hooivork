@@ -202,6 +202,13 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
       case "openFile":
         void openFile(msg.path, msg.line);
         break;
+      case "confirm": {
+        const [question, ...details] = String(msg.message).split("\n");
+        const action = String(msg.action) || "OK";
+        const choice = await vscode.window.showWarningMessage(question, { modal: true, detail: details.join("\n").trim() || undefined }, action);
+        this.post({ type: "confirmed", id: msg.id, ok: choice === action });
+        break;
+      }
       case "openInBrowser": {
         const url = this.backend && typeof msg.taskId === "string" && typeof msg.convId === "string" ? browserUrl(this.backend, msg) : null;
         if (url)

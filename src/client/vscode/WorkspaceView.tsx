@@ -11,6 +11,7 @@ import { Layout } from "../components/Layout.tsx";
 import { TodoPane } from "../components/TodoPane.tsx";
 import { makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useNewDraftRows } from "../drafts.ts";
+import { askConfirm } from "../confirm.ts";
 import { useStoredState } from "../storedstate.ts";
 import { setConversationLinkOpener } from "../links.ts";
 import { chooseWorkspace, onSelectConversation, openInBrowser, setup } from "./host.ts";
@@ -86,8 +87,8 @@ function Workspace({ taskId }: { taskId: string }) {
     return newDraftId;
   }
 
-  const discardNewRow = (row: ConversationItem) => {
-    if (hasDraft(taskId, row.id) && !confirm(`Discard ${row.name}, the message you started for a new conversation?`))
+  const discardNewRow = async (row: ConversationItem) => {
+    if (hasDraft(taskId, row.id) && !await askConfirm(`Discard ${row.name}, the message you started for a new conversation?`, "Discard"))
       return;
     clearDraft({ taskId, convId: row.id });
     if (convId === row.id)
@@ -96,7 +97,7 @@ function Workspace({ taskId }: { taskId: string }) {
 
   const removeConversation = (c: ConversationItem) => run(async () => {
     const consequence = c.type === "terminal" ? "Its shell is stopped and its log is deleted." : "Its log is deleted. Claude's own transcript of it is kept.";
-    if (confirm(`Remove '${c.name}' from this workspace?\n\n${consequence}`)) {
+    if (await askConfirm(`Remove '${c.name}' from this workspace?\n\n${consequence}`, "Remove")) {
       await api.removeConversation({ taskId, convId: c.id });
       setConvId("");
     }

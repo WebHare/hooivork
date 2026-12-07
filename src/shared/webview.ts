@@ -19,7 +19,10 @@ export type WebviewMessage =
   | { type: "openFile"; path: string; line?: number }
   /** Open a workspace or conversation (convId "" for none) in the browser: a link in the chat to another workspace
       than the view's. The extension makes the URL itself, from the ids (see shared/links.ts) */
-  | { type: "openInBrowser"; taskId: string; convId: string };
+  | { type: "openInBrowser"; taskId: string; convId: string }
+  /** Ask the user to confirm (a webview can't show confirm()), answered with `confirmed`. The first line of `message`
+      is the question, the rest the details. `action` is the label of the button that agrees */
+  | { type: "confirm"; id: number; message: string; action: string };
 
 /** From the extension to the webview */
 export type ExtensionMessage =
@@ -30,7 +33,9 @@ export type ExtensionMessage =
   /** The WebSocket is gone or couldn't be opened */
   | { type: "socket.closed"; socketId: number }
   /** Select this conversation, eg. after clicking Show on a notification */
-  | { type: "select"; convId: string };
+  | { type: "select"; convId: string }
+  /** The answer to a `confirm` */
+  | { type: "confirmed"; id: number; ok: boolean };
 
 /** What the extension puts in the webview's page, as JSON in the `data-hooivork` attribute of #root */
 export interface WebviewSetup {

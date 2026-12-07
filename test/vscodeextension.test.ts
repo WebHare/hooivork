@@ -151,3 +151,18 @@ test("the extension has Hooivork's version (npm version keeps them the same, see
   const read = (file: string) => (JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")) as { version: string }).version;
   assert.equal(read("../vscode-extension/package.json"), read("../package.json"));
 });
+
+test("the webview installs its transport before anything can open the socket", () => {
+  //socket.ts connects as soon as it is loaded, and ES modules run their imports first: a module that talks to the
+  //backend, imported (also indirectly) by vscode/transport.ts, would connect with the browser's transport, which can't
+  //reach the backend from the webview (the view stays "Disconnected")
+  const source = readFileSync(new URL("../src/client/vscode/transport.ts", import.meta.url), "utf8");
+  const imports = [...source.matchAll(/^import\s+(?!type\s)[^;]*?from\s+"([^"]+)"|^import\s+"([^"]+)"/gm)].map(m => m[1] ?? m[2]);
+  assert.deepEqual(imports, ["../transport.ts"]);
+  const transport = readFileSync(new URL("../src/client/transport.ts", import.meta.url), "utf8");
+  assert.deepEqual([...transport.matchAll(/^import\s+(?!type\s)/gm)], []);
+  //and the entry point imports it first
+  const main = readFileSync(new URL("../src/client/vscode/main.tsx", import.meta.url), "utf8");
+  assert.match(main, /^import\s[^;]*;/m);
+  assert.equal(main.match(/^import\s+[^;]*;/m)![0], 'import "./transport.ts";');
+});

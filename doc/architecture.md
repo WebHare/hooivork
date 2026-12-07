@@ -245,7 +245,10 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 browser that is `fetch` and a `WebSocket` to the page's own origin, carrying the access token cookie. A host that
 embeds the UI somewhere whose origin isn't the backend's (eg. a VS Code webview, which `auth.ts` would rightly
 refuse) installs its own transport with `setTransport()` before the first call, and relays the requests to the
-backend itself. That way such a host needs no exception in the access control.
+backend itself. That way such a host needs no exception in the access control. "Before the first call" means: in a
+module that the entry point imports first and that itself imports nothing that talks to the backend, because
+`socket.ts` connects as soon as it is loaded and ES modules run their imports first (`src/client/vscode/transport.ts`;
+a test checks its imports). Installed too late, the socket tries the page's own origin and never connects.
 
 What a connection watches is kept per connection in the backend. The UI's socket reconnects by itself, and
 whoever watches something sends that again when it does. The UI never polls.
