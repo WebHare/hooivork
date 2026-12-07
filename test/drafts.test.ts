@@ -391,3 +391,20 @@ test("a draft for a new conversation has the id of the conversation it becomes, 
   assert.equal(gone.convId, "");
   assert.match(gone.problem, /no longer exists in workspace 'Linked draft', nor a draft for it/);
 });
+
+test("two sends of one draft at once start two conversations with different ids", async () => {
+  const taskId = await api.addTask({ title: "Double send", folders: [{ type: "folder", value: home }] });
+  const draftId = `new-${"c9".repeat(6)}`;
+  await api.saveDraft({ taskId, convId: draftId, draft: { ...draft("Hello"), number: 1, created: new Date().toISOString() } });
+  startedTurns.length = 0;
+  const convIds = await Promise.all([
+    api.startConversation({ taskId, prompt: "Hello", draftId }),
+    api.startConversation({ taskId, prompt: "Hello", draftId })
+  ]);
+  assert.equal(new Set(convIds).size, 2, "each send is a conversation of its own");
+  assert.equal(convIds[0], "c9".repeat(6), "the first one has the draft's conversation id");
+  const { readState } = await import("../src/server/state.ts");
+  const stored = (await readState()).tasks.find(t => t.id === taskId)!.conversations.map(c => c.id);
+  assert.equal(new Set(stored).size, stored.length, "no two conversations of the workspace share an id");
+  assert.deepEqual(startedTurns.map(t => t.convId).sort(), [...convIds].sort());
+});

@@ -115,6 +115,8 @@ conversations" below).
   again. The backend goes by the saved draft, so the status follows a moment (¾ s) after you type.
 - **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
+  Sending the same draft again before the first send has finished starts a conversation of its own, with an id of its
+  own: a draft's conversation id is only ever given to one conversation.
 - **Images and files** pasted or dropped into a draft stay with it while the page is open, but aren't saved: after
   a reload only the text is back.
 - **Files attached by Claude** (to a draft for a new conversation it made with `draft_new_conversation`, see
