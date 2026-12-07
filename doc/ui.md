@@ -220,8 +220,8 @@ always shows the link of the selection, so you can copy it, bookmark it or paste
 - **A spot in a conversation.** A link to a conversation can lead to one item in its chat:
   `…/conversation/<conversation id>/item/<anchor>`, where the anchor is the id of a tool call (`toolu_…`, which
   stays the same) or a chat item's key (`<transcript entry id>-<block index>`). Following it selects the
-  conversation, scrolls its chat to that item (opening its group of tool calls if it is in one), and outlines it
-  for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
+  conversation, scrolls its chat to that item (drawing the chat down to it if it is further up than what was drawn,
+  and opening its group of tool calls if it is in one), and outlines it for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
   transcript was compacted, or it's a terminal), the conversation just opens. The todo list's properties dialog
   links this way to the tool call that added or completed an item.
 - **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
@@ -347,6 +347,9 @@ The changes are fetched again (the commit list, the list of files and the select
 - when the folder or the selected file changes;
 - after each tool use of the conversation, when its transcript changes (Claude's tool results come back);
 - when Claude waits for you (a question, a permission request), and when its turn ends.
+
+Selecting a conversation fetches them once: the first live state of its chat (which comes right after) is where it
+starts, not a change (`src/client/changeskey.ts`).
 
 The diff is only sent again when the file changed: its version is its git status and its modification time. A refresh
 without a change keeps the diff on screen as it is, so it doesn't flash.

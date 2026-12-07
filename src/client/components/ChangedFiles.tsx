@@ -2,11 +2,11 @@
    staged ones or a commit. Selecting one shows its diff (FileDiff). Fetched again when `source` or `refreshKey`
    changes. See "Folders and changes" in doc/ui.md */
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { api, type ChangedFile } from "../api.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 
-export function ChangedFiles({ taskId, folder, source, selectedFile, onFileChange, refreshKey }: {
+function ChangedFilesImpl({ taskId, folder, source, selectedFile, onFileChange, refreshKey }: {
   taskId: string;
   /** The folder's id: a git checkout of the workspace */
   folder: string;
@@ -58,3 +58,6 @@ export function ChangedFiles({ taskId, folder, source, selectedFile, onFileChang
     </div>
   );
 }
+
+/** Memoized: it only renders again when its props change, so pass stable callbacks (see stablecallback.ts) */
+export const ChangedFiles = memo(ChangedFilesImpl);

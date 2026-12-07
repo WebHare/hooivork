@@ -2,7 +2,7 @@
    below the list to add one. Completed items are hidden unless "Show completed" is ticked, except those completed
    since you last looked at the list (see useLastSeen): they stay, struck through, until you leave the workspace */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, type TodoRow } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import { readStoredJSON, storeJSON, useStoredState } from "../storedstate.ts";
@@ -64,7 +64,7 @@ function useLastSeen(taskId: string): string {
   return lastSeen.taskId === taskId ? lastSeen.iso : "9999";
 }
 
-export function TodoPane({ taskId, refresh, run }: {
+function TodoPaneImpl({ taskId, refresh, run }: {
   taskId: string;
   /** Changes when the lists should be fetched again */
   refresh: number;
@@ -193,3 +193,6 @@ export function TodoPane({ taskId, refresh, run }: {
     </div>
   );
 }
+
+/** Memoized: it only renders again when its props change */
+export const TodoPane = memo(TodoPaneImpl);

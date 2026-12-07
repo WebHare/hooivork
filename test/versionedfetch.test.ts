@@ -33,6 +33,26 @@ test("one fetch at a time, versions that come in meanwhile are fetched when it's
   assert.equal(calls.length, 2, "nothing to do: version 3 is there");
 });
 
+test("fetching right away (want(0)) and then learning the version costs one fetch, unless the version is newer", async () => {
+  const { calls, fetch } = manualFetches();
+  const results: number[] = [];
+  const fetcher = createVersionedFetcher({ fetch, onResult: r => results.push(r.version), onError: e => assert.fail(e) });
+  fetcher.want(0); //the chat opens
+  fetcher.want(5); //the live state arrives while that fetch runs
+  calls[0].resolve(5);
+  await settle();
+  assert.equal(calls.length, 1, "the fetch had version 5 already");
+  assert.deepEqual(results, [5]);
+
+  fetcher.want(5); //nothing new
+  assert.equal(calls.length, 1);
+  fetcher.want(7); //the transcript changed
+  assert.equal(calls.length, 2, "a newer version is fetched");
+  calls[1].resolve(7);
+  await settle();
+  assert.deepEqual(results, [5, 7]);
+});
+
 test("a fetch whose answer never comes doesn't hold up the next versions for ever", async () => {
   const { calls, fetch } = manualFetches();
   let time = 1000;

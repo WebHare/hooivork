@@ -3,7 +3,7 @@
    newest first. The selected entry's changed files show in ChangedFiles, and their diffs in FileDiff. See "Folders and
    changes" in doc/ui.md */
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { api, type CommitListInfo } from "../api.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 
@@ -71,7 +71,7 @@ const columns: GridColumn<CommitEntry>[] = [
   { key: "date", name: "Date", width: 84, minWidth: 84, render: e => e.date }
 ];
 
-export function CommitList({ entries, error, selected, onSelect }: {
+function CommitListImpl({ entries, error, selected, onSelect }: {
   entries: CommitEntry[] | null;
   error: string;
   /** The key of the entry shown (see shownEntryKey) */
@@ -87,3 +87,6 @@ export function CommitList({ entries, error, selected, onSelect }: {
     </div>
   );
 }
+
+/** Memoized: it only renders again when its props change, so pass stable callbacks (see stablecallback.ts) */
+export const CommitList = memo(CommitListImpl);

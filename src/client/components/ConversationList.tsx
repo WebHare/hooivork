@@ -1,6 +1,6 @@
 /* The list of conversations and terminals (with the (New) rows), their context menu, and the buttons below it */
 
-import { useMemo, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { api } from "../api.ts";
 import { conversationDragType, formatAge, formatDate, isNewRow, useNow, type ConversationItem, type Run } from "../conversations.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
@@ -35,7 +35,7 @@ export interface ConversationListProps {
   run: Run;
 }
 
-export function ConversationList(props: ConversationListProps) {
+function ConversationListImpl(props: ConversationListProps) {
   const { rows, selected, showWorkspace, run } = props;
   const now = useNow();
   const conversation = rows.find(c => c.id === selected && !isNewRow(c));
@@ -88,3 +88,6 @@ export function ConversationList(props: ConversationListProps) {
     </div>
   );
 }
+
+/** Memoized: it only renders again when its props change, so pass stable callbacks (see stablecallback.ts) */
+export const ConversationList = memo(ConversationListImpl);
