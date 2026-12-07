@@ -8,6 +8,7 @@ VS Code webview ─▶ extension ─┘
                                ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
                                ├─ api.ts            POST /api/<call>
+                               ├─ http.ts           GET /conversation-log/… (and the access control)
                                ├─ push.ts           WebSocket /ws
                                └─ the UI            dist/client, or in development ──▶ Vite (subprocess)
 ```
@@ -91,7 +92,8 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | File | Purpose |
 |---|---|
 | `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend") |
-| `main.ts` | Startup, the HTTP server, routing, shutdown |
+| `main.ts` | Startup, the HTTP server, the WebSocket's upgrade requests, shutdown |
+| `http.ts` | The HTTP requests: the access control for every one of them, then the API, the download of a conversation's log, and the UI |
 | `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
@@ -120,7 +122,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `turnusage.ts` | The tokens and estimated cost of each turn of a conversation and of all turns up to it, subagents included |
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |
 | `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
-| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
+| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder, and reads it back to download (see "The log in the task's folder" in conversations.md) |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
@@ -184,6 +186,7 @@ entrypoints (see [commands.md](commands.md)).
 | `stablecallback.ts` | Callbacks that keep their identity from render to render, for the props of the lists (see below) |
 | `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
 | `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
+| `chatlog.ts` | Download log: saving a conversation's HTML log, replaceable by the VS Code host (see "The log in the task's folder" in conversations.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
 The lists (`Grid`, and `ConversationList`, `TodoPane`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
@@ -225,10 +228,17 @@ webview can't reach the backend itself, so the extension relays its API calls an
 **The API** is request/response: `POST /api/<name>` with the parameter as JSON body, answered with
 `{ "result": ... }` or, with status 400, `{ "error": "..." }`. Every function in the object that `createAPI`
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
-typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
+typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `http.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
 both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and for other files in a message (`files.ts`), the usage report
-(`usage.ts`), the update status (`updates.ts`) and the format of links to conversations (`links.ts`).
+(`usage.ts`), the update status (`updates.ts`), the format of links to conversations (`links.ts`) and the path and
+file name of a conversation's log to download (`chatlog.ts`).
+
+**Downloads.** The one request besides the API that returns data is `GET /conversation-log/<task id>/<conversation
+id>`: a conversation's HTML log as a file (`Content-Disposition: attachment`), see "The log in the task's folder" in
+[conversations.md](conversations.md). It passes the same access control as the API (`http.ts` checks it before any
+route). It isn't an API call because its answer is a file, not JSON. It doesn't go through the transport: the
+browser fetches it itself, and the VS Code view asks the extension to fetch and save it.
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 

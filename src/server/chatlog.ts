@@ -5,7 +5,7 @@
    mailed or archived by itself. It is written again from Claude's transcript after every turn. The transcript in
    ~/.claude/projects stays the source: the log is only for reading. */
 
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../shared/toolgroups.ts";
 import { escapeHTML, getConversationChatItems, type ChatItem } from "./chatmodel.ts";
@@ -146,4 +146,38 @@ export async function writeChatLog(taskId: string, convId: string): Promise<stri
 
 export async function removeChatLog(taskId: string, convId: string) {
   await rm(getConversationLogPath(taskId, convId), { force: true });
+}
+
+/** The file name to download a conversation's log as: its name, without what file systems don't take, ending in
+    .html. The conversation id when nothing is left of the name */
+export function getChatLogFileName(name: string, convId: string) {
+  const base = name
+    .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^\.+/, "") //no hidden file
+    .slice(0, 100)
+    .trim();
+  return `${base || convId}.html`;
+}
+
+export interface ChatLogDownload {
+  fileName: string;
+  html: Buffer;
+}
+
+/** The log of a conversation to download (see "The log in the task's folder" in doc/conversations.md). null if the
+    conversation isn't in that task, or has no log yet (no turn has ended). Throws on invalid ids */
+export async function getChatLogDownload(taskId: string, convId: string): Promise<ChatLogDownload | null> {
+  const file = getConversationLogPath(taskId, convId); //checks the ids
+  const conv = (await readState()).tasks.find(t => t.id === taskId)?.conversations.find(c => c.id === convId);
+  if (!conv || conv.type === "terminal")
+    return null;
+  try {
+    return { fileName: getChatLogFileName(conv.name, convId), html: await readFile(file) };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return null;
+    throw e;
+  }
 }

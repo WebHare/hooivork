@@ -4,11 +4,13 @@
    notifications. See doc/vscode-extension.md */
 
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
 import type { ServerMessage } from "../../src/shared/protocol.ts";
-import { browserUrl, callBackend, connectBackend, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
+import { browserUrl, callBackend, connectBackend, fetchChatLog, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
 import { matchTasks, taskIdFromWorkspaceFile, type TaskFolders } from "./workspace.ts";
 
 const viewType = "hooivork.workspace";
@@ -209,6 +211,11 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
         this.post({ type: "confirmed", id: msg.id, ok: choice === action });
         break;
       }
+      case "saveChatLog": {
+        const error = await this.saveChatLog(msg.taskId, msg.convId).then(() => "", (e: Error) => e.message);
+        this.post({ type: "chatLogSaved", id: msg.id, error });
+        break;
+      }
       case "openInBrowser": {
         const url = this.backend && typeof msg.taskId === "string" && typeof msg.convId === "string" ? browserUrl(this.backend, msg) : null;
         if (url)
@@ -216,6 +223,24 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
         break;
       }
     }
+  }
+
+  /** Download log in the view: fetch the conversation's log from the backend (only by its ids) and save it where
+      the user chooses. Resolves without saving when the user cancels */
+  private async saveChatLog(taskId: unknown, convId: unknown) {
+    if (!this.backend)
+      throw new Error("Hooivork isn't reachable");
+    if (typeof taskId !== "string" || typeof convId !== "string")
+      throw new Error("Invalid workspace or conversation id");
+    const log = await fetchChatLog(this.backend, taskId, convId);
+    const downloads = path.join(os.homedir(), "Downloads");
+    const target = await vscode.window.showSaveDialog({
+      title: "Save the conversation's log",
+      defaultUri: vscode.Uri.file(path.join(existsSync(downloads) ? downloads : os.homedir(), log.fileName)),
+      filters: { HTML: ["html"] }
+    });
+    if (target)
+      await vscode.workspace.fs.writeFile(target, log.html);
   }
 
   /** Whether you're looking at the view: it is visible and the window has the focus */

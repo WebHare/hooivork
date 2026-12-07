@@ -124,7 +124,7 @@ A message can have images, pasted or dropped into the message box (see "Images a
 - The backend checks them (`checkPromptImages` in `imagetool.ts`): at most 10, each at most 5 MB, and a PNG, JPEG,
   GIF or WebP by its first bytes. The media type is taken from those bytes, not from the browser, as the Claude API
   refuses an image whose type doesn't match its data. Anything else refuses the whole message. The HTTP request
-  limit is large enough for 10 images of 5 MB (`maxBodySize` in `main.ts`).
+  limit is large enough for 10 images of 5 MB (`maxBodySize` in `http.ts`).
 - The message goes to Claude Code with the images as `image` content blocks (base64), followed by a `text` block
   with the text, if there is any. Without images the content stays plain text.
 - A message with images sent while Claude works is queued with its images, like any other. The live state that
@@ -706,11 +706,31 @@ After every turn (finished, failed or stopped) the conversation is written to
   `show_image` (as data URIs, so the file stays self-contained), below a header with the
   task, the working folder, the model, the Claude session id and when the log was written.
 - It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays
-  the source: the log is only for reading, and Hooivork never reads it back.
+  the source: the log is only for reading, and Hooivork never reads it back to show the chat.
 - If the transcript can't be read (eg. it was deleted from `~/.claude`), the existing log is left as it is.
 - A conversation gets its log at the end of its next turn. There is none yet for a conversation whose first turn
   is still running.
 - Removing the conversation from its task deletes its log, deleting the task deletes all of them.
+
+**Download log**, in the context menu of a Claude conversation (also an archived one), saves its log as a file. It is
+disabled for terminals, which have no such log.
+
+- The backend serves it at `GET /conversation-log/<task id>/<conversation id>` (`src/server/http.ts`, the path in
+  `src/shared/chatlog.ts`), behind the same access control as every other request (the access token cookie, the
+  Host and Origin checks). Both ids are checked before they become a path: invalid ones get a 400. A conversation
+  that isn't in that workspace, a terminal, or a conversation without a log get a 404.
+- The response is `text/html` with `Content-Disposition: attachment`, named after the conversation: its name without
+  the characters file systems don't take (`/ \ : * ? " < > |`, control characters), whitespace collapsed, no leading
+  dots, at most 100 characters, plus `.html`. When nothing is left of the name, the conversation id. The name is
+  sent as UTF-8 (`filename*`) and, for old clients, as ASCII.
+- The menu doesn't know whether the log exists (it would have to look on disk for every row), so the item is enabled
+  for every Claude conversation. Without a log yet (no turn has ended) the error bar says so: "This conversation has
+  no log yet: it is written when Claude's first turn ends". The browser fetches the log first and only then saves it
+  (`src/client/chatlog.ts`), so a missing log never ends up as a downloaded error page.
+- In the VS Code extension's view a webview can't download files. The view sends `saveChatLog` with the ids; the
+  extension fetches the log from the backend itself, like its relayed API calls (with the access token as the
+  cookie, never a URL from the webview), and asks where to save it with VS Code's save dialog (in `~/Downloads`
+  under the suggested name). An error (eg. no log yet) shows in the view's error bar.
 
 ## Statuses
 

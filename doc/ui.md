@@ -429,7 +429,8 @@ is selected.
 
 The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
-Settings…, Move to workspace…, Remove from workspace…
+Copy link, Download log (Claude conversations, see "The log in the task's folder" in conversations.md), Settings…,
+Move to workspace…, Remove from workspace…
 
 The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
 

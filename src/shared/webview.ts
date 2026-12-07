@@ -22,7 +22,10 @@ export type WebviewMessage =
   | { type: "openInBrowser"; taskId: string; convId: string }
   /** Ask the user to confirm (a webview can't show confirm()), answered with `confirmed`. The first line of `message`
       is the question, the rest the details. `action` is the label of the button that agrees */
-  | { type: "confirm"; id: number; message: string; action: string };
+  | { type: "confirm"; id: number; message: string; action: string }
+  /** Save the HTML log of a conversation (a webview can't download files): the extension fetches it from the backend
+      and asks where to save it. Answered with `chatLogSaved` */
+  | { type: "saveChatLog"; id: number; taskId: string; convId: string };
 
 /** From the extension to the webview */
 export type ExtensionMessage =
@@ -35,7 +38,9 @@ export type ExtensionMessage =
   /** Select this conversation, eg. after clicking Show on a notification */
   | { type: "select"; convId: string }
   /** The answer to a `confirm` */
-  | { type: "confirmed"; id: number; ok: boolean };
+  | { type: "confirmed"; id: number; ok: boolean }
+  /** The answer to a `saveChatLog`: `error` is "" when it was saved, or the user cancelled */
+  | { type: "chatLogSaved"; id: number; error: string };
 
 /** What the extension puts in the webview's page, as JSON in the `data-hooivork` attribute of #root */
 export interface WebviewSetup {

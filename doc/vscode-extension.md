@@ -80,6 +80,17 @@ file path, which it turns into a `file:` URI itself: never a URI from the webvie
 another scheme that does more than show a file. The link's context menu still offers **View here** for the inline
 viewer, and the other items as in the browser.
 
+## Download log
+
+A webview can't download files, so **Download log** in a conversation's context menu (see "The log in the task's
+folder" in [conversations.md](conversations.md)) goes through the extension: the webview sends `saveChatLog` with
+the workspace and conversation ids, and the extension fetches the log from the backend itself
+(`fetchChatLog` in `backend.ts`, by the ids alone, which it checks: never a URL from the webview), with the access
+token as the cookie, like its relayed API calls. It then asks where to save it with VS Code's save dialog, in
+`~/Downloads` (if it exists, else your home folder) under the name the backend suggests, and answers with
+`chatLogSaved`. When there is no log yet, or the backend can't be reached, the view's error bar says so; cancelling
+the dialog does nothing.
+
 ## Confirmations
 
 What asks for confirmation in the browser (discarding a draft for a new conversation that has a message or files,

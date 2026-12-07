@@ -39,8 +39,7 @@ import { setLastMessage } from "./state.ts";
 import { TerminalRunner } from "./terminals.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
-import { maxImageBytes, maxPromptImages } from "../shared/images.ts";
-import { maxPromptFilesBytes } from "../shared/files.ts";
+import { createRequestHandler, sendText } from "./http.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -51,33 +50,7 @@ const { values: args } = parseArgs({
   }
 });
 
-/** Large enough for a message with the most images (maxPromptImages of maxImageBytes) and files (maxPromptFilesBytes)
-    it may have, as base64 */
-const maxBodySize = Math.ceil((maxPromptImages * maxImageBytes + maxPromptFilesBytes) * 4 / 3) + 10 * 1024 * 1024;
 const clientDir = fileURLToPath(new URL("../../dist/client", import.meta.url));
-
-function sendText(res: http.ServerResponse, status: number, text: string) {
-  res.writeHead(status, { "content-type": "text/plain; charset=utf-8" });
-  res.end(text);
-}
-
-function sendJSON(res: http.ServerResponse, status: number, data: unknown) {
-  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-  res.end(JSON.stringify(data));
-}
-
-async function readBody(req: http.IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > maxBodySize)
-      throw new Error("Request too large");
-    chunks.push(chunk);
-  }
-  const text = Buffer.concat(chunks).toString("utf8");
-  return text ? JSON.parse(text) : undefined;
-}
 
 async function main() {
   await ensureHomeDir();
@@ -119,44 +92,16 @@ async function main() {
     serveStatic = sirv(clientDir, { single: true, etag: true });
   }
 
-  const handleRequest: http.RequestListener = (req, res) => {
-    void (async () => {
-      const url = new URL(req.url ?? "/", "http://localhost");
-      if (!auth.isOurs(req))
-        return sendText(res, 403, "Forbidden");
-
-      //The URL printed at startup: store the token in a cookie and get it out of the address bar
-      if (req.method === "GET" && url.searchParams.has("token")) {
-        if (!auth.isValidToken(url.searchParams.get("token")))
-          return sendText(res, 403, "Invalid token");
-        res.writeHead(302, { "set-cookie": auth.getCookieHeader(), location: "/" });
-        return res.end();
-      }
-      if (!auth.hasValidCookie(req))
-        return sendText(res, 401, "Not logged in. Open the URL that Hooivork printed when it started (it contains the access token).");
-
-      if (url.pathname.startsWith("/api/")) {
-        const method = url.pathname.slice(5);
-        if (req.method !== "POST" || !Object.hasOwn(api, method))
-          return sendJSON(res, 404, { error: `No such API call '${method}'` });
-        try {
-          return sendJSON(res, 200, { result: await api[method](await readBody(req)) ?? null });
-        } catch (e) {
-          return sendJSON(res, 400, { error: (e as Error).message });
-        }
-      }
-
+  //The access control, the API, the download of a conversation's log, then the UI (see http.ts)
+  const handleRequest = createRequestHandler({
+    auth,
+    api,
+    fallback: (req, res) => {
       if (vite)
         return vite.handleRequest(req, res);
       serveStatic!(req, res, () => sendText(res, 404, "Not found"));
-    })().catch(e => {
-      console.error(e);
-      if (!res.headersSent)
-        sendText(res, 500, "Internal error");
-      else
-        res.destroy();
-    });
-  };
+    }
+  });
 
   const wss = new WebSocketServer({ noServer: true });
   const handleUpgrade = (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
