@@ -12,7 +12,7 @@
    message of each check, as JSON lines) in the task's folder: conversations/<conversation id>.blockers/<blocker id>/.
    See "Blockers" in doc/conversations.md */
 
-import type { CanUseTool, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, HookCallback, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -25,6 +25,7 @@ import { getClaudeEnv } from "./claude.ts";
 import type { ServerCommand } from "./commands.ts";
 import { getBlockerDir, getBlockersDir } from "./config.ts";
 import type { QueryFunction } from "./conversations.ts";
+import { checkReadOnlyCommand, readOnlyCommandsSummary } from "./readonlycommands.ts";
 import { readSettings } from "./settings.ts";
 import { findConversation, findConversationTask, readState, resolveWorkFolder, updateState, type Blocker, type BlockerTokens, type CheckOutcome, type Conversation, type HooivorkState, type Task } from "./state.ts";
 
@@ -43,14 +44,15 @@ const maxFirstCheckDays = 366;
 /** The interval of a check blocker when Claude doesn't give one, in minutes */
 const defaultInterval = 15;
 
-/** The tools a check may always use: they only read. Other tools only when the user's own settings allow them */
+/** The tools a check may always use: they only read. Bash only for commands that read (bashHook), other tools only
+    when the user's own settings allow them */
 const checkTools = ["Read", "Grep", "Glob", "WebFetch", "WebSearch"];
 /** And never these, whatever the settings say */
 const forbiddenCheckTools = ["Write", "Edit", "MultiEdit", "NotebookEdit", "Task", "Agent"];
 
 export const checkSystemPrompt = `You check whether a blocker of a coding task has been resolved. An AI coding assistant working on the task wrote the instructions below before it had to wait. You don't have its context: everything you need is in the instructions.
 
-Find out the current situation by reading only: read files, run commands that only read (eg. git log, gh pr checks, curl), and use the tools you have to read issues, merge requests and pipelines. NEVER change anything: don't edit files, commit, push, comment, merge, deploy, or send messages. A tool or command you may not use is denied: don't try to get around that, try another way that only reads, or answer UNKNOWN.
+Find out the current situation by reading only: read files, run commands that only read, and use the tools you have to read issues, merge requests and pipelines. The shell commands you may run: ${readOnlyCommandsSummary}. NEVER change anything: don't edit files, commit, push, comment, merge, deploy, or send messages. A tool or command you may not use is denied: don't try to get around that, try another way that only reads, or answer UNKNOWN.
 
 Be quick: check what the instructions ask, nothing more.
 
@@ -59,6 +61,22 @@ line 1: RESOLVED, BLOCKED or UNKNOWN
 line 2 and further: what you found, in at most 3 short sentences, in the language of the instructions. For RESOLVED: what the assistant needs to know to continue (eg. what the reply says, the result of the pipeline).
 
 RESOLVED: the condition in the instructions is met. BLOCKED: it isn't met yet. UNKNOWN: you couldn't find out (eg. no access, the page doesn't load).`;
+
+/** Lets a check's Bash run the commands that only read (readonlycommands.ts), and refuses all others: also those
+    the user's settings allow, as a PreToolUse hook comes before the permission rules */
+export const bashHook: HookCallback = async input => {
+  if (input.hook_event_name !== "PreToolUse" || input.tool_name !== "Bash")
+    return {};
+  const command = (input.tool_input as { command?: unknown } | undefined)?.command;
+  const refusal = typeof command === "string" ? checkReadOnlyCommand(command) : "No command";
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: refusal ? "deny" : "allow",
+      permissionDecisionReason: refusal ? `${refusal}. A blocker check may only run ${readOnlyCommandsSummary}.` : "This command only reads"
+    }
+  };
+};
 
 const noTokens = (): BlockerTokens => ({ input: 0, output: 0, cacheRead: 0, cacheCreation: 0 });
 
@@ -610,6 +628,7 @@ export class BlockerRunner extends EventEmitter {
           allowedTools: checkTools,
           disallowedTools: forbiddenCheckTools,
           canUseTool: deny,
+          hooks: { PreToolUse: [{ matcher: "Bash", hooks: [bashHook] }] },
           //The user's MCP servers (eg. GitLab) and what they allowed without asking
           settingSources: ["user", "project", "local"],
           persistSession: false,

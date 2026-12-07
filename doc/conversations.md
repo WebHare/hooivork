@@ -867,7 +867,17 @@ is a **proposal**: it isn't checked until you accept it. The conversation shows 
   user's settings (`settingSources` user, project and local), so it has their MCP servers (eg. GitLab) and what
   they allowed without asking. It runs in permission mode `dontAsk`: what isn't allowed is denied, nobody is asked.
   `Read`, `Grep`, `Glob`, `WebFetch` and `WebSearch` are always allowed, `Write`, `Edit`, `MultiEdit`,
-  `NotebookEdit`, `Task` and `Agent` never. A Bash command only runs when the user's settings allow it.
+  `NotebookEdit`, `Task` and `Agent` never.
+- A check may run shell commands that only read, and no others (`readonlycommands.ts`, enforced by a `PreToolUse`
+  hook on `Bash`, which comes before the permission rules: a command the user's settings allow, like `git commit`,
+  is still refused, and an allowed one runs without asking). Allowed are: git commands that only read (`log`,
+  `show`, `status`, `diff`, `ls-remote`, `branch`/`tag` only listing, …), gh and glab commands that view or list
+  (`gh pr view`, `gh pr checks`, `glab mr view`, `glab ci list`, …) and their `api` command with only GET and no
+  fields, and curl without sending data or writing files; their output may be piped into `jq`, `grep`, `head`,
+  `tail`, `wc`, `cut` or `sort`. Anything else is refused: other programs, subcommands and options that aren't known
+  to only read, and `;`, `&&`, `$(...)`, backticks, redirections and variables. The denial tells the check what it
+  may run, so it can try that. The check's system prompt lists them too, and `register_blocker` tells Claude in
+  short, so it writes instructions the check can follow.
 - A check may take 10 minutes and 40 steps; after that it counts as failed.
 - A time blocker has no check: when its time comes it's resolved, with "It is <time>" as what was found.
 - The `BlockerRunner` keeps one timer for the earliest check that is due. A check that was due while the backend
@@ -939,9 +949,9 @@ Has a question aren't Done.
   tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
-- A blocker check can do whatever the user's own Claude Code settings allow without asking. Its instructions tell it
-  to only read, and the tools that edit files are never allowed, but a Bash command or MCP tool that the user
-  allowed and that changes something isn't stopped by Hooivork.
+- A blocker check can use the MCP tools that the user's own Claude Code settings allow without asking. Its
+  instructions tell it to only read, but an MCP tool that the user allowed and that changes something isn't stopped
+  by Hooivork (Bash is: see "Checking" under Blockers). And the main Claude doesn't know which MCP tools those are.
 - After `/resume-after-summary` Claude knows only what the summary says: details the summary left out are gone
   for it, though you still see them in the chat. The messages from before it can't be forked from, and they are
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
