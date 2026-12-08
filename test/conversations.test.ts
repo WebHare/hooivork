@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { assistantText, backgroundTasks, colourQuestions, fakeClaude, init, promptSuggestion, resultMessage, sessionState, statusMode, streamText, type Script } from "./fakeclaude.ts";
+import { assistantText, backgroundTasks, colourQuestions, fakeClaude, init, promptSuggestion, resultMessage, sessionState, statusMode, streamText, streamThinking, type Script } from "./fakeclaude.ts";
 import { eventually, FakeViewers, until, type LiveState } from "./helpers.ts";
 import type { TitleFunction } from "../src/server/conversations.ts";
 
@@ -389,6 +389,27 @@ test("Conversations ask for summaries of Claude's thinking only with the setting
   } finally {
     await updateSettings({ showThinking: false });
   }
+});
+
+test("The summary of Claude's thinking is live while it streams in, until its message is complete", async () => {
+  let thought = () => {}, checked = () => {};
+  const thoughtDone = new Promise<void>(resolve => thought = resolve);
+  const checkedDone = new Promise<void>(resolve => checked = resolve);
+  const { runner, convId } = await setup(async function* () {
+    yield init("fake-session-thinking-live", home);
+    yield streamThinking("I'm checking ");
+    yield streamThinking("the tests.");
+    await thoughtDone;
+    yield assistantText("Done");
+    await checkedDone;
+    yield resultMessage(false, "Done");
+  });
+  await until(runner, convId, live => live.partialThinking === "I'm checking the tests.", "the streamed thinking");
+  thought();
+  await until(runner, convId, live => live.partialThinking === "", "the end of the thinking once the message is complete");
+  assert.equal(runner.getLive(convId).running, true);
+  checked();
+  await until(runner, convId, ended, "the end of the turn");
 });
 
 test("Claude gets the other folders of the workspace, as they are at the start of each turn", async () => {

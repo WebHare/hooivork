@@ -663,6 +663,12 @@ record of it). While its form is open the question itself isn't repeated in the 
   - Claude Code's own setting `showThinkingSummaries` does the same, but isn't applied when the SDK passes it
     (as `settings`): hence the `thinking` option. It also sets adaptive thinking, which the current models use by
     default anyway.
+  - **While Claude thinks**, the summary streams in (`thinking_delta` events, in pieces over a second or two near
+    the end of the thinking). It is shown below the chat as a thinking line that grows, above the status
+    ("Thinking…"), like the assistant text that streams in: the live state has it as `partialThinking`, and the
+    browser gets it rendered (`partialThinkingHtml` in `chat.live`). It is cleared when the message is complete
+    (then the item comes from the transcript), when a new message starts and at the end of the turn. The browser
+    shows it only with the setting on.
   - Thinking blocks without text, and redacted ones, are never shown. The items are always in what `getChat`
     returns (role `thinking`): the browser leaves them out while the setting is off, so switching it shows or hides
     them in the open chats right away. A blocker check's view follows the setting too (its checks don't ask for

@@ -90,6 +90,9 @@ export interface ChatLiveMessage {
   running: boolean;
   /** The assistant text that is streaming in, rendered */
   partialHtml: string;
+  /** The summary of Claude's thinking that is streaming in, rendered as a thinking item (see renderThinking). Shown
+      only with the setting showThinking. Optional: a backend from before it sends none */
+  partialThinkingHtml?: string;
   /** What Claude is doing, eg. the name of the tool it's using */
   activity: string;
   error: string;

@@ -29,6 +29,8 @@ export interface LiveState {
   running: boolean;
   /** Text of the assistant message that is currently streaming in (not yet in the transcript) */
   partial: string;
+  /** The summary of Claude's thinking that is streaming in (only with the setting showThinking, see conversations.md) */
+  partialThinking: string;
   /** What Claude is doing right now, eg "Bash" while a tool runs */
   activity: string;
   /** Error of the last turn, if any */
@@ -290,8 +292,8 @@ export class ConversationRunner extends EventEmitter {
     const proc = this.processes.get(convId);
     const background = proc && !proc.input.closed ? proc.backgroundTasks : [];
     return conv
-      ? { convId, running: conv.running, partial: conv.partial, activity: conv.activity, error: conv.error, prompt: conv.prompt, queued: conv.queued, requests: conv.requests, transcriptVersion: conv.transcriptVersion, suggestion: conv.suggestion, background }
-      : { convId, running: false, partial: "", activity: "", error: "", prompt: "", queued: [], requests: [], transcriptVersion: 0, suggestion: "", background };
+      ? { convId, running: conv.running, partial: conv.partial, partialThinking: conv.partialThinking, activity: conv.activity, error: conv.error, prompt: conv.prompt, queued: conv.queued, requests: conv.requests, transcriptVersion: conv.transcriptVersion, suggestion: conv.suggestion, background }
+      : { convId, running: false, partial: "", partialThinking: "", activity: "", error: "", prompt: "", queued: [], requests: [], transcriptVersion: 0, suggestion: "", background };
   }
 
   /** Whether a turn ran for the conversation since this backend started. Without one, a stored turn state means
@@ -438,6 +440,7 @@ export class ConversationRunner extends EventEmitter {
       taskId: options.taskId,
       running: true,
       partial: "",
+      partialThinking: "",
       activity: "Starting…",
       error: "",
       prompt: options.prompt,
@@ -499,6 +502,7 @@ export class ConversationRunner extends EventEmitter {
       taskId: options.taskId,
       running: true,
       partial: "",
+      partialThinking: "",
       activity: "Summarizing the conversation…",
       error: "",
       prompt: options.prompt,
@@ -931,6 +935,7 @@ export class ConversationRunner extends EventEmitter {
       taskId: previous.taskId,
       running: true,
       partial: "",
+      partialThinking: "",
       activity: "Thinking…",
       error: "",
       prompt: "",
@@ -967,7 +972,7 @@ export class ConversationRunner extends EventEmitter {
     //Messages sent while the turn ran that Claude Code didn't take in (it was stopped or failed) are dropped
     live.queuedImages.clear();
     live.queuedFiles.clear();
-    this.changed(live, { running: false, partial: "", activity: "", queued: [], requests: [], abort: null }, true);
+    this.changed(live, { running: false, partial: "", partialThinking: "", activity: "", queued: [], requests: [], abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);
     this.emit("turnEnded", live.taskId, live.convId);
@@ -1076,16 +1081,18 @@ export class ConversationRunner extends EventEmitter {
       case "stream_event": {
         const event = msg.event;
         if (event.type === "message_start")
-          this.changed(live, { partial: "", activity: "Thinking…" });
+          this.changed(live, { partial: "", partialThinking: "", activity: "Thinking…" });
         else if (event.type === "content_block_start" && event.content_block.type === "tool_use")
           this.changed(live, { activity: event.content_block.name });
         else if (event.type === "content_block_delta" && event.delta.type === "text_delta")
           this.changed(live, { partial: live.partial + event.delta.text, activity: "" });
+        else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta")
+          this.changed(live, { partialThinking: live.partialThinking + event.delta.thinking });
         break;
       }
       case "assistant":
         //A complete block: it's in the transcript now, so stop showing it as partial
-        this.changed(live, { partial: "" }, true);
+        this.changed(live, { partial: "", partialThinking: "" }, true);
         break;
       case "user":
         //Tool results came back, Claude continues

@@ -387,6 +387,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     <div className="chat" ref={scroller} onScroll={onScroll}>
       <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
         {renderEntries()}
+        {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}

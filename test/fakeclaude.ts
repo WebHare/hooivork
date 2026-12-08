@@ -202,6 +202,11 @@ export function streamText(text: string): SDKMessage {
   return { type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } } as SDKMessage;
 }
 
+/** A piece of the summary of Claude's thinking, as it streams in */
+export function streamThinking(thinking: string): SDKMessage {
+  return { type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking } } } as SDKMessage;
+}
+
 /** The end of a turn. `text` is Claude's final message */
 export function resultMessage(isError = false, text = ""): SDKMessage {
   return { type: "result", subtype: "success", is_error: isError, result: text } as SDKMessage;

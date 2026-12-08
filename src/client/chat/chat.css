@@ -308,6 +308,11 @@
   }
 }
 
+/* Streaming in: the status below says Claude is thinking, no cursor after it */
+.chat__item--thinking.chat__partial::after {
+  content: none;
+}
+
 .chat__toolgroup-items .chat__item--thinking {
   border-left: none;
   padding: 0 0 0 12px;
