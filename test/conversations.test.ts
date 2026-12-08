@@ -372,6 +372,25 @@ test("Claude Code's suggestion for the next prompt is kept until the next turn s
   assert.equal((await until(runner, convId, ended, "the end of the second turn")).suggestion, "");
 });
 
+test("Conversations ask for summaries of Claude's thinking only with the setting showThinking, from their next turn on", async () => {
+  const { updateSettings } = await import("../src/server/settings.ts");
+  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+    yield init("fake-session-thinking", home);
+    yield resultMessage(false, "Done");
+  });
+  try {
+    await until(runner, convId, ended, "the end of the first turn");
+    assert.equal(claude.turns[0].options.thinking, undefined, "off by default: Claude Code's own default");
+
+    await updateSettings({ showThinking: true });
+    await api.sendMessage({ taskId, convId, text: "Again" });
+    await until(runner, convId, ended, "the end of the second turn");
+    assert.deepEqual(claude.turns.at(-1)!.options.thinking, { type: "adaptive", display: "summarized" });
+  } finally {
+    await updateSettings({ showThinking: false });
+  }
+});
+
 test("Claude gets the other folders of the workspace, as they are at the start of each turn", async () => {
   const extra = mkdtempSync(path.join(home, "extra-"));
   const { claude, runner, api, taskId, convId } = await setup(async function* () {

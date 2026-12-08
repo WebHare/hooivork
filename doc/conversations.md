@@ -644,9 +644,29 @@ record of it). While its form is open the question itself isn't repeated in the 
   - A single tool call stays a line of its own. Expanded, a group shows its calls, each of which can be expanded
     in turn to show its result.
   - Groups are formed in the browser, from the items `getChat` returns (each tool item has a `tool` field with
-    the tool's name, the file it edits and whether it failed). A group's key is that of its first call, so a group
+    the tool's name, the file it edits and whether it failed). A group's key is that of its first item, so a group
     you opened stays open while Claude adds calls to it. Which groups are open is forgotten when you switch to
     another conversation; they start closed.
+  - Shown thinking (see below) just before a tool call belongs to its run: it doesn't split the run, and the
+    group shows it among its calls, but doesn't count it in the summary. Thinking before Claude's text stays a line
+    of its own.
+- **Thinking.** With the setting `showThinking` (off by default, see [settings.md](settings.md)), Claude's thinking
+  is shown, as one line "Thinking" with the start of its text (in italics, cut off at the width of the chat), that
+  you can expand to read the whole text (rendered as markdown, like Claude's text).
+  - Claude Code doesn't store what the model thought, only a summary of it, and only if it asked for one. By
+    default it doesn't: most thinking blocks in a transcript have only a signature and an empty text (an
+    occasional one has a short text). So while `showThinking` is on, a conversation starts Claude Code with
+    `thinking: { type: "adaptive", display: "summarized" }`, and its thinking blocks get a summary of a sentence
+    or a few. That is decided when Claude Code starts for a turn, so the setting applies from the next turn on (a
+    turn that runs, or that background tasks keep going, keeps what it started with). Turns from before, or from
+    Claude Code itself, mostly have no summaries to show.
+  - Claude Code's own setting `showThinkingSummaries` does the same, but isn't applied when the SDK passes it
+    (as `settings`): hence the `thinking` option. It also sets adaptive thinking, which the current models use by
+    default anyway.
+  - Thinking blocks without text, and redacted ones, are never shown. The items are always in what `getChat`
+    returns (role `thinking`): the browser leaves them out while the setting is off, so switching it shows or hides
+    them in the open chats right away. A blocker check's view follows the setting too (its checks don't ask for
+    summaries, so it rarely has any).
 - Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
   background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
   `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification
@@ -786,7 +806,8 @@ After every turn (finished, failed or stopped) the conversation is written to
   elsewhere. So it can be opened, mailed or archived by itself.
 - It shows the same as the chat: your messages, Claude's text, one line per tool call (grouped and expandable as in
   the chat, with native `<details>` elements, so no scripts are needed; it follows the setting `collapseToolCalls`
-  at the moment the log is written) and the images shown with
+  at the moment the log is written), Claude's thinking if the setting `showThinking` is on at that moment, and
+  the images shown with
   `show_image` (as data URIs, so the file stays self-contained), below a header with the
   task, the working folder, the model, the Claude session id and when the log was written.
 - It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays

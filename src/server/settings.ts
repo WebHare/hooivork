@@ -27,6 +27,7 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
   return {
     sendKey: sendKeys.includes(input.sendKey as Settings["sendKey"]) ? input.sendKey as Settings["sendKey"] : defaultSettings.sendKey,
     collapseToolCalls: typeof input.collapseToolCalls === "boolean" ? input.collapseToolCalls : defaultSettings.collapseToolCalls,
+    showThinking: typeof input.showThinking === "boolean" ? input.showThinking : defaultSettings.showThinking,
     blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
     blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
     blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,

@@ -43,7 +43,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .tool__diffline--sep, .tool__diffnote { padding: 0 8px; color: #666; }
 .tool__diffno { display: inline-block; min-width: 3.5ch; margin-right: 8px; text-align: right; color: #999; user-select: none; }
 .tool__diffno a { color: inherit; text-decoration: none; }
-.toolgroup { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
+.toolgroup { align-self: flex-start; max-width: 100%; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .toolgroup > summary { font-weight: 600; }
 .toolgroup__items { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 2px; }
 .toolgroup__items .tool { border-left: none; padding: 0 0 0 12px; }
@@ -56,6 +56,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chat-question p { margin: 0 0 4px; }
 .chat-question__header { font-size: 11px; font-weight: 600; text-transform: uppercase; color: #8a5a00; }
 .chat-question__answer { margin: 6px 0 0; color: #555; font-size: 13px; }
+.thinking { align-self: stretch; contain: inline-size; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px dotted #d0d0d0; border-radius: 0; }
+.chat-thinking > summary { cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat-thinking__label { font-weight: 600; }
+.chat-thinking__preview { font-style: italic; }
+.chat-thinking[open] .chat-thinking__preview { display: none; }
+.chat-thinking__text { margin-top: 4px; font-style: italic; color: #444; }
+.chat-thinking__text > :first-child { margin-top: 0; }
+.chat-thinking__text > :last-child { margin-bottom: 0; }
+.toolgroup__items .thinking { border-left: none; padding: 0 0 0 12px; }
+.toolgroup:has(> .toolgroup__items > .thinking) { align-self: stretch; }
 .summary { align-self: stretch; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .chat-summary > summary { cursor: pointer; }
 .chat-summary__usage { display: block; max-width: 100%; margin: 6px 0; overflow-x: auto; white-space: nowrap; }
@@ -87,8 +97,11 @@ function renderGroup(group: ToolGroup<ChatItem>) {
 }
 
 /** The log as an HTML document. Item HTML is already safe to insert (see chatmodel.ts), everything else is escaped
-    here. With `collapseToolCalls`, runs of tool calls are grouped as in the chat */
-export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, items: ChatItem[], generated: Date, { collapseToolCalls = true } = {}): string {
+    here. With `collapseToolCalls`, runs of tool calls are grouped as in the chat. Claude's thinking is only in it
+    with `showThinking` */
+export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, items: ChatItem[], generated: Date, { collapseToolCalls = true, showThinking = false } = {}): string {
+  if (!showThinking)
+    items = items.filter(item => item.role !== "thinking");
   const facts: Array<[string, string]> = [
     ["Workspace", task.title],
     ["Started", new Date(conv.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })],
@@ -135,8 +148,8 @@ export async function writeChatLog(taskId: string, convId: string): Promise<stri
 
   const file = getConversationLogPath(taskId, convId);
   await mkdir(path.dirname(file), { recursive: true });
-  const { collapseToolCalls } = await readSettings();
-  await writeFile(file + ".tmp", renderChatLog(task, conv, items, new Date, { collapseToolCalls }));
+  const { collapseToolCalls, showThinking } = await readSettings();
+  await writeFile(file + ".tmp", renderChatLog(task, conv, items, new Date, { collapseToolCalls, showThinking }));
   await rename(file + ".tmp", file);
 
   /* The task or conversation may have been removed while we were writing. deleteTask and removeConversation update

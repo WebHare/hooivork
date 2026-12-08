@@ -31,12 +31,17 @@ const turnTimeout = 120_000;
     `extraFiles`, the workspace gets a second folder with these files. `images` go along with the prompt */
 async function start(prompt: string, persist = false, extraFiles?: Record<string, string>, images?: PromptImage[]) {
   const results: string[] = [];
+  const thinking: string[] = []; //the text of Claude's thinking blocks
   const query: QueryFunction = params => {
     const sdk = sdkQuery({ ...params, options: { ...params.options, persistSession: persist } });
     const messages = (async function* () {
       for await (const msg of sdk as AsyncIterable<SDKMessage>) {
         if (msg.type === "result")
           results.push("result" in msg ? msg.result : msg.subtype);
+        if (msg.type === "assistant")
+          for (const block of msg.message.content)
+            if (block.type === "thinking")
+              thinking.push(block.thinking);
         yield msg;
       }
     })();
@@ -59,8 +64,21 @@ async function start(prompt: string, persist = false, extraFiles?: Record<string
   const taskId = await api.addTask({ title: "Live test", folders });
   const convId = await api.startConversation({ taskId, prompt, images, model });
   const wait = (what: string, match: Parameters<typeof until>[2]) => until(runner, convId, match, what, turnTimeout);
-  return { runner, api, taskId, convId, cwd, results, wait };
+  return { runner, api, taskId, convId, cwd, results, thinking, wait };
 }
+
+test("With showThinking, Claude's thinking comes with a summary", { timeout: turnTimeout }, async () => {
+  const { updateSettings } = await import("../../src/server/settings.ts");
+  await updateSettings({ showThinking: true });
+  try {
+    const { results, thinking, wait } = await start("Is 8633 a prime number? Think it through carefully, then answer with only yes or no.");
+    await wait("the answer", l => !l.running);
+    assert.match(results[0] ?? "", /no/i);
+    assert.ok(thinking.some(text => text.trim()), `expected a thinking summary, got ${JSON.stringify(thinking)}`);
+  } finally {
+    await updateSettings({ showThinking: false });
+  }
+});
 
 test("Claude asks questions with AskUserQuestion and gets the answers", { timeout: 2 * turnTimeout }, async () => {
   const { api, taskId, convId, results, wait } = await start(

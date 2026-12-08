@@ -785,8 +785,9 @@ export class ConversationRunner extends EventEmitter {
     try {
       //The settings may have been changed while it waited for the previous process
       const { permissionMode, model } = proc.settings;
+      const settings = await readSettings().catch(() => null);
       //register_blocker tells Claude which MCP tools a blocker check may use
-      const checkMcpTools = await readSettings().then(settings => settings.blockerTools, () => []);
+      const checkMcpTools = settings?.blockerTools ?? [];
       proc.bypassAllowed = permissionMode === "bypassPermissions";
       const messages = this.query({
         prompt: proc.input,
@@ -805,6 +806,9 @@ export class ConversationRunner extends EventEmitter {
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
           ...(model ? { model } : {}),
+          /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
+             isn't applied when it's passed in `settings`. Adaptive thinking is what the models use by default */
+          ...(settings?.showThinking ? { thinking: { type: "adaptive" as const, display: "summarized" as const } } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})
         }

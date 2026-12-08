@@ -15,8 +15,9 @@ import { readEditPatches, type EditPatches } from "./editpatches.ts";
 export interface ChatItem {
   key: string;
   /** "image": images Claude showed (show_image), "userimage": images the user sent along with a message, "summary":
-      the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep) */
-  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice" | "summary";
+      the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep),
+      "thinking": the summary of Claude's thinking, shown only with the setting showThinking */
+  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice" | "summary" | "thinking";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
   /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
@@ -61,6 +62,8 @@ export function renderUserText(text: string) {
 type ContentBlock = {
   type: string;
   text?: string;
+  /** A thinking block's text: a summary, and only if Claude Code asked for one (see "Thinking" in doc/conversations.md) */
+  thinking?: string;
   is_error?: boolean;
   id?: string;
   name?: string;
@@ -136,6 +139,13 @@ function renderToolCall(line: string, result?: { text: string; failed: boolean }
   if (!result.text.trim())
     return line + failed;
   return `<details class="tool__call"><summary>${line}${failed}</summary>${renderToolResult(result.text)}</details>`;
+}
+
+/** Claude's thinking: one line with its start, the whole text when you open it */
+export function renderThinking(text: string, folders: readonly string[] = []) {
+  const firstLine = text.trim().split("\n", 1)[0];
+  return `<details class="chat-thinking"><summary><span class="chat-thinking__label">Thinking</span> <span class="chat-thinking__preview">${escapeHTML(firstLine)}</span></summary>`
+    + `<div class="chat-thinking__text">${renderMarkdown(text.trim(), folders)}</div></details>`;
 }
 
 /** Claude's questions (AskUserQuestion), as they were asked */
@@ -319,6 +329,9 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           items.push({ key, role: "user", html: renderUserText(block.text), messageId: uuid });
         else if (msg.type === "assistant")
           items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
+      } else if (block.type === "thinking" && msg.type === "assistant" && block.thinking?.trim()) {
+        //Most thinking blocks have only a signature: Claude Code asks for its text only with showThinking
+        items.push({ key, role: "thinking", html: renderThinking(block.thinking, folders) });
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
         if (pending.has(block.id ?? ""))
           return;
@@ -368,7 +381,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
             items.push({ key, role: "image", html });
         }
       }
-      //thinking and other image blocks aren't shown
+      //redacted thinking and other image blocks aren't shown
     });
   });
   return items;

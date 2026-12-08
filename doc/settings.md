@@ -8,8 +8,8 @@ to every browser: they're stored by the backend, not in the browser.
 The dialog works like macOS Settings:
 
 - A sidebar on the left lists its pages; clicking one shows it on the right. It always opens on **General**.
-  - **General**: the send key, collapsing tool calls, the editor, the model and permission mode for new
-    conversations, and whether this browser shows notifications.
+  - **General**: the send key, collapsing tool calls, showing Claude's thinking, the editor, the model and
+    permission mode for new conversations, and whether this browser shows notifications.
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
   - **Listeners**: the extra addresses the backend listens on, see below.
@@ -147,6 +147,23 @@ eg. "Read 3 files, ran 2 commands" (see "Showing it" in [conversations.md](conve
 - Open chats switch right away. A conversation's log follows the setting the next time it's written (at the end
   of its next turn).
 - With either value, each tool call's own result can be expanded.
+
+
+## Showing Claude's thinking (`showThinking`)
+
+Whether the chat shows Claude's thinking, as a line you can expand (see "Thinking" under "Showing it" in
+[conversations.md](conversations.md)).
+
+| Value | Effect |
+|---|---|
+| `false` (default) | Thinking isn't shown, and Claude Code isn't asked for summaries of it |
+| `true` | Conversations ask Claude Code for a summary of each thinking block, and the chat shows them |
+
+- It's the second checkbox under **Chat** on the General page, with a hint that it applies from a conversation's
+  next turn on, and that earlier turns mostly have nothing to show.
+- Open chats (and a blocker check's view) show or hide the thinking they have right away. Asking for the
+  summaries starts with a conversation's next turn. A conversation's log follows the setting the next time it's
+  written.
 
 
 ## Listeners (`listeners`)

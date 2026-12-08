@@ -108,9 +108,9 @@ function GeneralSettings() {
     saveSettings({ sendKey }).catch((e: Error) => setError(e.message));
   }
 
-  function changeCollapseToolCalls(collapseToolCalls: boolean) {
+  function changeChat(changes: Partial<Pick<Settings, "collapseToolCalls" | "showThinking">>) {
     setError("");
-    saveSettings({ collapseToolCalls }).catch((e: Error) => setError(e.message));
+    saveSettings(changes).catch((e: Error) => setError(e.message));
   }
 
   function changeEditor(editor: Settings["editor"]) {
@@ -136,9 +136,14 @@ function GeneralSettings() {
     <fieldset className="field">
       <legend className="field__label">Chat</legend>
       <label className="checkbox">
-        <input type="checkbox" checked={settings.collapseToolCalls} onChange={e => changeCollapseToolCalls(e.target.checked)} />
+        <input type="checkbox" checked={settings.collapseToolCalls} onChange={e => changeChat({ collapseToolCalls: e.target.checked })} />
         Collapse consecutive tool calls into one line with a summary, eg. "Read 3 files, ran 2 commands"
       </label>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.showThinking} onChange={e => changeChat({ showThinking: e.target.checked })} />
+        Show Claude's thinking, as a summary you can expand
+      </label>
+      <div className="hint">Claude Code only asks for the summaries while this is on: a conversation gets them from its next turn on (a turn that is running, or that background tasks keep going, doesn't). Earlier turns mostly have none.</div>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">New conversations</legend>

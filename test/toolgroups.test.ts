@@ -37,3 +37,21 @@ test("The log groups tool calls as a <details>, unless collapsing is off", () =>
   assert.doesNotMatch(flat, /<details class="item toolgroup">/);
   assert.match(flat, /<div class="item tool"><span class="tool__name">Read<\/span><\/div>\n<div class="item tool">/);
 });
+
+const thinking = (key: string): ChatItem => ({ key, role: "thinking", html: `<details class="chat-thinking">${key}</details>` });
+
+test("Thinking before a tool call joins its run, without counting as a call; other thinking stays where it is", () => {
+  const entries = groupToolCalls([thinking("k1"), tool("a", "Read"), thinking("k2"), tool("b", "Read"), thinking("k3"), text("t1"), thinking("k4"), tool("c", "Bash"), thinking("k5")]);
+  assert.deepEqual(entries.map(entry => isToolGroup(entry) ? `group ${entry.key}: ${entry.items.map(item => item.key).join(" ")}` : entry.key),
+    ["group k1: k1 a k2 b", "k3", "t1", "k4", "c", "k5"]);
+  const group = entries[0];
+  assert.ok(isToolGroup(group));
+  assert.equal(group.summary, "Read 2 files");
+});
+
+test("The log has Claude's thinking only with showThinking", () => {
+  const conv = { id: "c1", name: "Test", type: "claude", sessionId: "s", cwd: "/work", started: 0 } as unknown as Parameters<typeof renderChatLog>[1];
+  const items = [text("t1"), thinking("k1"), tool("a", "Read")];
+  assert.doesNotMatch(renderChatLog({ title: "T" }, conv, items, new Date(0)), /class="item thinking"/);
+  assert.match(renderChatLog({ title: "T" }, conv, items, new Date(0), { showThinking: true }), /<div class="item thinking"><details class="chat-thinking">k1<\/details><\/div>/);
+});

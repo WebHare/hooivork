@@ -261,6 +261,63 @@
   }
 }
 
+/* Claude's thinking (setting showThinking): one line with its start, the whole summary when you open it */
+.chat__item--thinking {
+  align-self: stretch;
+  /* Its one line doesn't widen what it's in (a group of tool calls): it's cut off at that width instead */
+  contain: inline-size;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: light-dark(#666, #a0a0a6);
+  border-left: 3px dotted light-dark(#d0d0d0, #48484e);
+  border-radius: 0;
+}
+
+.chat-thinking {
+  > summary {
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &[open] .chat-thinking__preview {
+    display: none;
+  }
+}
+
+.chat-thinking__label {
+  font-weight: 600;
+}
+
+.chat-thinking__preview {
+  font-style: italic;
+}
+
+.chat-thinking__text {
+  margin-top: 4px;
+  font-style: italic;
+  color: light-dark(#444, #b8b8bd);
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+.chat__toolgroup-items .chat__item--thinking {
+  border-left: none;
+  padding: 0 0 0 12px;
+}
+
+/* A group with thinking is as wide as the chat, so its thinking has room */
+.chat__toolgroup:has(> .chat__toolgroup-items > .chat__item--thinking) {
+  align-self: stretch;
+}
+
 .chat__item--notice {
   align-self: center;
   max-width: 100%;

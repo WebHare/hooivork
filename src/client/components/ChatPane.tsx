@@ -47,8 +47,11 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   const [error, setError] = useState("");
   /** The groups of tool calls you opened, by key. Kept here, so a group stays open while calls are added to it */
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
-  const { collapseToolCalls } = useSettings();
-  const entries = useMemo(() => collapseToolCalls ? groupToolCalls(items) : items, [items, collapseToolCalls]);
+  const { collapseToolCalls, showThinking } = useSettings();
+  const entries = useMemo(() => {
+    const shown = showThinking ? items : items.filter(item => item.role !== "thinking");
+    return collapseToolCalls ? groupToolCalls(shown) : shown;
+  }, [items, collapseToolCalls, showThinking]);
   /** The conversation whose items were fetched (at least once): until they are for this one, they aren't loaded */
   const [loadedFor, setLoadedFor] = useState("");
   const loaded = loadedFor === convId;

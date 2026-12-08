@@ -192,3 +192,17 @@ test("An edit's diff comes from the patch Claude Code stored with its result, wi
   //A Write that created its file has no hunks: the diff from its input stays, without line numbers
   assert.ok(write.html.includes(`<div class="tool__diffline tool__diffline--add">+fresh</div>`), write.html);
 });
+
+test("Thinking with a summary is an item of its own; thinking with only a signature, or redacted, is left out", async () => {
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "Is 9991 prime?" }, origin: { kind: "human" } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "", signature: "sig1" }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "I'm factoring 9991 as `100² − 3²`.\n\nSo it's <not> prime.\n", signature: "sig2" }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "redacted_thinking", data: "xyz" }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "No: 97 × 103." }] } }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.role), ["user", "thinking", "assistant"]);
+  assert.equal(items[1].html, `<details class="chat-thinking"><summary><span class="chat-thinking__label">Thinking</span> <span class="chat-thinking__preview">I&#39;m factoring 9991 as \`100² − 3²\`.</span></summary>`
+    + `<div class="chat-thinking__text"><p>I'm factoring 9991 as <code>100² − 3²</code>.</p>\n<p>So it's &lt;not&gt; prime.</p>\n</div></details>`);
+});
