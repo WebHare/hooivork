@@ -1,8 +1,10 @@
 /* The dialog of the /mcp command (see "MCP servers" in doc/conversations.md): the MCP servers of a conversation, or
    those a new conversation of the workspace gets. Per server its status, where it is configured, the error, and its
-   tools (collapsed). Read-only. /mcp <server> opens that server's tools and scrolls to it */
+   tools (collapsed); a server that needs it can be signed in to (see mcpsignin.ts). /mcp <server> opens that
+   server's tools and scrolls to it */
 
 import { useEffect, useRef, useState } from "react";
+import type { SignInStarted } from "../../server/mcpsignin.ts";
 import { api, type API } from "../api.ts";
 import { closeMcpDialog, useMcpRequest, type McpRequest } from "../mcp.ts";
 import { Dialog } from "./Dialog.tsx";
@@ -95,9 +97,7 @@ function ServersDialog({ request }: { request: McpRequest }) {
                 {/* a claude.ai connector says so already */}
                 {(server.transport && server.transport !== "claudeai-proxy" || server.url) && <div className="hint">{[server.transport, server.url].filter(Boolean).join(" · ")}</div>}
                 {server.error && <div className="error">{server.error}</div>}
-                {server.status === "needs-auth" && <div className="hint">
-                  {server.scope === "claudeai" ? "Connect it in the connector settings on claude.ai." : "Sign in from Claude Code in a terminal: run claude, then /mcp."}
-                </div>}
+                {server.status === "needs-auth" && <SignIn request={request} server={server.name} onSignedIn={() => load(true)} />}
                 {server.tools.map(tool => (
                   <div key={tool.name} className="mcpservers__tool">
                     <span>{tool.title}</span>
@@ -114,4 +114,100 @@ function ServersDialog({ request }: { request: McpRequest }) {
       </div>
     </Dialog>
   );
+}
+
+/** How often to ask how a sign-in is going */
+const signInPollMs = 1500;
+
+/** Signing in to a server that needs it: Sign in starts it (Claude Code runs the OAuth flow), then a link to the
+    page to sign in on. Once Claude Code has the token, `onSignedIn` lists the servers again. When the provider sends
+    the browser to localhost of the machine Hooivork runs on, which a browser elsewhere can't reach, the address you
+    end up on can be pasted here. Closing the dialog stops a sign-in that is still waiting */
+function SignIn({ request, server, onSignedIn }: { request: McpRequest; server: string; onSignedIn: () => void }) {
+  const [flow, setFlow] = useState<SignInStarted | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [pasted, setPasted] = useState("");
+
+  async function start() {
+    setBusy(true);
+    setError("");
+    try {
+      const started = await api.startMcpSignIn({ taskId: request.taskId, ...request.convId && { convId: request.convId }, server, origin: location.origin });
+      if (started.done)
+        return onSignedIn();
+      setFlow(started);
+      //Still within the click's user activation, mostly: otherwise the link is there
+      window.open(started.authUrl, "_blank", "noopener");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  //Ask how it goes while it waits for you; stop it when the dialog closes
+  const waiting = flow && flow.callback !== "none" ? flow.id : null;
+  useEffect(() => {
+    if (!waiting)
+      return;
+    let over = false;
+    const timer = setInterval(() => {
+      api.getMcpSignIn({ id: waiting }).then(status => {
+        if (over || status.state === "waiting")
+          return;
+        over = true;
+        clearInterval(timer);
+        setFlow(null);
+        if (status.state === "done")
+          onSignedIn();
+        else
+          setError(status.error ?? "The sign-in failed");
+      }, () => { });
+    }, signInPollMs);
+    return () => {
+      clearInterval(timer);
+      if (!over)
+        void api.cancelMcpSignIn({ id: waiting }).catch(() => { });
+    };
+  }, [waiting]);
+
+  async function submitPasted() {
+    setBusy(true);
+    setError("");
+    try {
+      await api.submitMcpSignInCallback({ id: flow!.id, callbackUrl: pasted });
+      setFlow(null);
+      onSignedIn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!flow)
+    return <div className="mcpservers__signin">
+      <button type="button" disabled={busy} onClick={() => void start()}>{busy ? "Starting the sign-in…" : "Sign in"}</button>
+      {error && <div className="error">{error}</div>}
+    </div>;
+  if (flow.callback === "none") //a claude.ai connector
+    return <div className="mcpservers__signin">
+      <div className="hint">Connect it on claude.ai: <a href={flow.authUrl} target="_blank" rel="noopener noreferrer">open the connector's page</a>. Then click Refresh.</div>
+    </div>;
+  return <div className="mcpservers__signin">
+    <div className="hint">
+      Sign in on <a href={flow.authUrl} target="_blank" rel="noopener noreferrer">the sign-in page</a> (opened in a new tab, if your browser allowed it).
+      {flow.callback === "hooivork" ? " It sends you back to Hooivork; this updates by itself." : " This updates by itself once you have."}
+    </div>
+    {flow.callback === "localhost" && <>
+      <div className="hint">This server sends you back to localhost of the machine Hooivork runs on. If you use Hooivork from another machine, that page can't be opened: copy its address from the address bar and paste it here.</div>
+      <div className="mcpservers__paste">
+        <input type="url" placeholder="http://localhost:…/callback?code=…" aria-label="The address you ended up on" value={pasted} onChange={e => setPasted(e.target.value)} />
+        <button type="button" disabled={busy || !pasted.trim()} onClick={() => void submitPasted()}>Submit</button>
+      </div>
+    </>}
+    <div><button type="button" onClick={() => { setFlow(null); }}>Cancel</button></div>
+    {error && <div className="error">{error}</div>}
+  </div>;
 }

@@ -1279,6 +1279,24 @@ textarea {
   margin: 4px 0 6px 18px;
 }
 
+.mcpservers__signin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+
+.mcpservers__paste {
+  display: flex;
+  gap: 6px;
+  align-self: stretch;
+}
+
+.mcpservers__paste input {
+  flex: 1;
+}
+
 .mcpservers__tool {
   display: flex;
   gap: 6px;

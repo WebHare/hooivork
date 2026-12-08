@@ -134,6 +134,11 @@ export class McpToolSource {
     return toConversationServers(await waitForServers(status, this.pollMs));
   }
 
+  /** Forget what was remembered: eg. a server you signed in to has more tools now */
+  forget() {
+    this.cache.clear();
+  }
+
   private remember(key: string, refresh: boolean, ask: () => Promise<McpServerTools[]>): Promise<McpServerTools[]> {
     const cached = this.cache.get(key);
     if (!refresh && cached && Date.now() - cached.at < cacheMs)

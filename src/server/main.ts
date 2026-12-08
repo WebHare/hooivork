@@ -29,6 +29,7 @@ import { readSettings, settingsEvents, type Settings } from "./settings.ts";
 import { ConversationRunner } from "./conversations.ts";
 import { SlashCommandSource } from "./slashcommands.ts";
 import { McpToolSource } from "./mcptools.ts";
+import { McpSignIns } from "./mcpsignin.ts";
 import { BlockerRunner } from "./blockers.ts";
 import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
@@ -60,7 +61,7 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource };
+  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
   await services.terminals.recoverSessions();
   //Keep the readable log in the task's folder up to date
   services.conversations.on("turnEnded", (taskId: string, convId: string) => {
@@ -92,10 +93,12 @@ async function main() {
     serveStatic = sirv(clientDir, { single: true, etag: true });
   }
 
-  //The access control, the API, the download of a conversation's log, then the UI (see http.ts)
+  //The access control, the API, the download of a conversation's log, the end of an MCP sign-in, then the UI (see
+  //http.ts)
   const handleRequest = createRequestHandler({
     auth,
     api,
+    mcpSignInCallback: callbackUrl => services.mcpSignIns!.submitCallback(callbackUrl),
     fallback: (req, res) => {
       if (vite)
         return vite.handleRequest(req, res);
@@ -133,6 +136,7 @@ async function main() {
     services.terminals.close(); //writes the end markers to the terminal logs
     services.conversations.close();
     services.blockers?.close();
+    services.mcpSignIns?.close();
     services.usage?.stop();
     services.updates?.stop();
     vite?.stop();

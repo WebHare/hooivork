@@ -92,7 +92,7 @@ export interface ConversationSettings {
     `cancelAsyncMessage` sends Claude Code's cancel_async_message: it drops a message from Claude Code's queue by its
     uuid, and resolves with whether it did (false once Claude Code has taken it in). The SDK's Query has it, but its
     types don't list it */
-export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel" | "mcpServerStatus">> & {
+export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel" | "mcpServerStatus" | "reconnectMcpServer">> & {
   cancelAsyncMessage?: (messageUuid: string) => Promise<boolean>;
 };
 
@@ -688,6 +688,23 @@ export class ConversationRunner extends EventEmitter {
     if (!controls?.mcpServerStatus || this.processes.get(convId)!.input.closed)
       return null;
     return () => controls.mcpServerStatus!();
+  }
+
+  /** Reconnect the MCP server `server` in every running Claude Code that has it but couldn't use it (it needed a
+      sign-in, or failed): after you signed in to it, so they use it right away. Errors are ignored */
+  async reconnectMcpServer(server: string) {
+    await Promise.all([...this.processes.values()].map(async proc => {
+      const controls = proc.controls;
+      if (proc.input.closed || !controls?.mcpServerStatus || !controls.reconnectMcpServer)
+        return;
+      try {
+        const status = (await controls.mcpServerStatus()).find(s => s.name === server)?.status;
+        if (status === "needs-auth" || status === "failed")
+          await controls.reconnectMcpServer(server);
+      } catch {
+        //it stopped meanwhile, or the server still can't be reached: the next turn tries again
+      }
+    }));
   }
 
   /** The SDK's permission callback: every tool call that needs a decision waits here for the user */

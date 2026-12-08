@@ -110,6 +110,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `blockers.ts` | Blockers and the `/blocked` command: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp` |
+| `mcpsignin.ts` | Signs in to an MCP server from the `/mcp` dialog: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
@@ -237,6 +238,10 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 (`usage.ts`), the update status (`updates.ts`), the format of links to conversations (`links.ts`) and the path and
 file name of a conversation's log to download (`chatlog.ts`).
 
+**The end of an MCP sign-in.** `GET /mcp-oauth/callback` is where an MCP server's provider sends the browser back to
+after you signed in from the `/mcp` dialog: `http.ts` hands the address to the sign-in waiting for it
+(`mcpsignin.ts`) and answers with a short page saying how it went.
+
 **Downloads.** The one request besides the API that returns data is `GET /conversation-log/<task id>/<conversation
 id>`: a conversation's HTML log as a file (`Content-Disposition: attachment`), see "The log in the task's folder" in
 [conversations.md](conversations.md). It passes the same access control as the API (`http.ts` checks it before any
@@ -282,6 +287,14 @@ Whoever can reach Hooivork gets a shell as the user who runs it. So:
   `~/.hooivork/token` (mode 600). The URL printed at startup carries it (`/?token=...`); opening that stores it in
   an `HttpOnly`, `SameSite=Strict` cookie (`hooivork_token_<port>`: browsers don't separate cookies by port, so
   every instance needs its own name) and redirects to `/`.
+- **One exception, without anything in it:** `GET /mcp-oauth/callback` without the cookie. After you signed in to an
+  MCP server, its provider sends the browser there from its own site, so the browser leaves the `SameSite=Strict`
+  cookie out. That request gets a fixed page that only loads the same address again, with `hooivork_reload=1`
+  added: started from Hooivork's own page, that is a same-site request, which has the cookie and passes the access
+  control like any other, and only then is the address handed to the sign-in (see "MCP servers" in
+  [conversations.md](conversations.md)). Without the cookie again (`hooivork_reload` present), it is a 401. The page
+  contains nothing of the request and has `Referrer-Policy: no-referrer`. The `Host` and `Origin` checks below come
+  first, as for every request.
 - The `Host` header must be an address Hooivork listens on (the main one or an extra listener's, compared without
   regard to case), and an `Origin` header, if present, must be too. That
   keeps pages of other sites from reaching it through your browser (DNS rebinding, cross-site requests).

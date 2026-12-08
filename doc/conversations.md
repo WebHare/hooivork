@@ -207,15 +207,42 @@ go to Claude, and the message box is emptied.
 - **Per server**: its name, its status (connected, needs sign-in, failed, disabled, still connecting), where it is
   configured, and its number of tools. Opened, it shows how Claude Code talks to it (stdio, http, sse, claude.ai
   connector) and the address of an http or sse server, the error, and its tools: each with its name, whether its
-  server marks it read-only or destructive, and the first line of its description. A server that needs sign-in says
-  where to do that: a claude.ai connector in the connector settings on claude.ai, another in Claude Code in a terminal
-  (`claude`, then `/mcp`).
+  server marks it read-only or destructive, and the first line of its description (when Claude Code reports one). A
+  server that needs sign-in has a **Sign in** button, see below.
 - **Refresh** asks again. A list from a started Claude Code is otherwise remembered a minute per set of folders.
 - **`/mcp <server>`** opens that server and scrolls to it. The name may also be written as in the tools' names (eg.
   `claude_ai_Gmail`), in any case. An unknown name gets a note in the dialog, above the full list.
 
-The dialog only shows; it doesn't change anything. Signing in to a server, and reconnecting, enabling or disabling
-one, are for later.
+Besides signing in, the dialog changes nothing. Reconnecting, enabling or disabling a server, and signing out, are
+for later.
+
+**Signing in.** Sign in (`startMcpSignIn`, `mcpsignin.ts`) has Claude Code do the OAuth flow, as its own `/mcp`
+does: Hooivork starts a Claude Code just for it, without a prompt, in the folders the list was asked in, and calls
+`mcpAuthenticate()` (a method of the SDK's Query that its types don't list). It answers with the page to sign in on;
+the dialog opens it in a new tab (if the browser allows that: it is no longer the click that started it) and links
+to it. How the answer gets back to Claude Code depends on the server:
+
+- **Back to Hooivork.** Hooivork passes its own address as the browser reaches it, `<origin>/mcp-oauth/callback`, as
+  the redirect URI. When the server accepts it, the provider sends the browser there after you signed in, and
+  Hooivork hands that address to Claude Code (`mcpSubmitOAuthCallbackUrl()`). The tab then says you are signed in
+  and can be closed. This works from another machine too (an extra listener address). The browser comes back from
+  the provider's site, so it leaves out Hooivork's `SameSite=Strict` cookie: see "Access control" in
+  [architecture.md](architecture.md) for how that request still gets it.
+- **Localhost.** A server that doesn't accept that address (or has a fixed client id) gets Claude Code's own: a port
+  of localhost, where it waits. That works in a browser on the machine Hooivork runs on: once Claude Code has
+  connected to the server, the dialog sees that. From another machine that page can't be opened; the dialog has a
+  field to paste its address into (copied from the address bar), which Hooivork hands to Claude Code the same way.
+  A wrong address leaves the sign-in waiting for the right one.
+- **claude.ai connectors** are connected on claude.ai: the dialog links to the connector's page there, then you
+  click Refresh.
+- The VS Code view has no address of its own for the browser to come back to: there it is always localhost.
+
+Meanwhile the dialog asks every 1.5 seconds how it goes (`getMcpSignIn`). Once Claude Code has the token, it lists the
+servers again. The token is stored for your user (where Claude Code keeps it), so every Claude Code started after
+that has it; a running conversation's Claude Code that couldn't use the server reconnects to it right away
+(`reconnectMcpServer()`). Cancel, closing the dialog, or 10 minutes stop the sign-in and its Claude Code; so does a
+restart of the backend. A server whose sign-in fails (eg. it refuses to register Claude Code as a client) shows
+Claude Code's error.
 
 ### Background tasks
 

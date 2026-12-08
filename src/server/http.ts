@@ -1,6 +1,7 @@
 /* The backend's HTTP requests: the access control (auth.ts) for every one of them, then the API (POST /api/<call>),
-   the download of a conversation's log (GET /conversation-log/…) and the UI (`fallback`: Vite or the built files).
-   The WebSocket's upgrade requests are in main.ts */
+   the download of a conversation's log (GET /conversation-log/…), the page an MCP server's sign-in returns to
+   (GET /mcp-oauth/callback) and the UI (`fallback`: Vite or the built files). The WebSocket's upgrade requests are
+   in main.ts */
 
 import type * as http from "node:http";
 import type { Auth } from "./auth.ts";
@@ -9,6 +10,7 @@ import { isValidConversationId, isValidTaskId } from "./config.ts";
 import { attachmentHeader, parseChatLogPath } from "../shared/chatlog.ts";
 import { maxImageBytes, maxPromptImages } from "../shared/images.ts";
 import { maxPromptFilesBytes } from "../shared/files.ts";
+import { callbackPath } from "./mcpsignin.ts";
 
 /** Large enough for a message with the most images (maxPromptImages of maxImageBytes) and files (maxPromptFilesBytes)
     it may have, as base64 */
@@ -54,15 +56,63 @@ async function sendChatLog(res: http.ServerResponse, taskId: string, convId: str
   res.end(log.html);
 }
 
+function escapeHtml(text: string) {
+  return text.replaceAll(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
+/** A page of its own, not the UI: for the end of an MCP server's sign-in */
+function sendPage(res: http.ServerResponse, status: number, title: string, body: string, script = "") {
+  res.writeHead(status, {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-store",
+    //its address carries the sign-in's authorization code
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff"
+  });
+  res.end(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px system-ui,sans-serif;margin:3em;color-scheme:light dark}</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p>${script ? `<script>${script}</script>` : ""}</body></html>`);
+}
+
+/** Added to the address when the callback page loads itself again, so it does that only once */
+const reloadParam = "hooivork_reload";
+
+/** GET /mcp-oauth/callback without the cookie. The provider sends the browser here from its own site, and the
+    cookie is SameSite=Strict, so the browser leaves it out. This page has nothing in it and does nothing but load
+    the same address again: from our own page that is a same-site request, which has the cookie, and passes the
+    access control like any other */
+function sendCallbackReload(res: http.ServerResponse, url: URL) {
+  if (url.searchParams.has(reloadParam))
+    return sendText(res, 401, "Not logged in. Open the URL that Hooivork printed when it started (it contains the access token), then sign in again.");
+  sendPage(res, 200, "Signing in…", "Handing the sign-in to Hooivork…",
+    `const u=new URL(location.href);u.searchParams.set(${JSON.stringify(reloadParam)},"1");location.replace(u.href);`);
+}
+
+/** GET /mcp-oauth/callback with the cookie: hand the address to the waiting sign-in (see mcpsignin.ts) */
+async function finishSignIn(res: http.ServerResponse, url: URL, submit: ((callbackUrl: string) => Promise<string>) | undefined) {
+  url.searchParams.delete(reloadParam);
+  if (url.searchParams.has("error"))
+    return sendPage(res, 400, "Sign-in failed", `The provider says: ${url.searchParams.get("error_description") || url.searchParams.get("error")}. Close this tab and try again from /mcp.`);
+  if (!submit)
+    return sendText(res, 404, "Not found");
+  try {
+    const server = await submit(url.href);
+    sendPage(res, 200, `Signed in to ${server}`, "You can close this tab and go back to Hooivork.");
+  } catch (e) {
+    sendPage(res, 400, "Sign-in failed", `${(e as Error).message} Close this tab.`);
+  }
+}
+
 export interface RequestHandlerOptions {
   auth: Auth;
   /** The API calls, by name (see api.ts) */
   api: Record<string, (params: unknown) => Promise<unknown>>;
+  /** Hand the address an MCP server's sign-in returned to to the sign-in waiting for it (McpSignIns.submitCallback).
+      Resolves with the server's name */
+  mcpSignInCallback?: (callbackUrl: string) => Promise<string>;
   /** Everything else, once the request passed the access control: the UI */
   fallback: (req: http.IncomingMessage, res: http.ServerResponse) => void;
 }
 
-export function createRequestHandler({ auth, api, fallback }: RequestHandlerOptions): http.RequestListener {
+export function createRequestHandler({ auth, api, mcpSignInCallback, fallback }: RequestHandlerOptions): http.RequestListener {
   return (req, res) => {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -76,8 +126,11 @@ export function createRequestHandler({ auth, api, fallback }: RequestHandlerOpti
         res.writeHead(302, { "set-cookie": auth.getCookieHeader(), location: "/" });
         return res.end();
       }
-      if (!auth.hasValidCookie(req))
+      if (!auth.hasValidCookie(req)) {
+        if (req.method === "GET" && url.pathname === callbackPath)
+          return sendCallbackReload(res, url);
         return sendText(res, 401, "Not logged in. Open the URL that Hooivork printed when it started (it contains the access token).");
+      }
 
       if (url.pathname.startsWith("/api/")) {
         const method = url.pathname.slice(5);
@@ -88,6 +141,12 @@ export function createRequestHandler({ auth, api, fallback }: RequestHandlerOpti
         } catch (e) {
           return sendJSON(res, 400, { error: (e as Error).message });
         }
+      }
+
+      if (url.pathname === callbackPath) {
+        if (req.method !== "GET")
+          return sendText(res, 405, "Method not allowed");
+        return await finishSignIn(res, url, mcpSignInCallback);
       }
 
       const log = parseChatLogPath(url.pathname);
