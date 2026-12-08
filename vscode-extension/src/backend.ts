@@ -8,6 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import WebSocket from "ws";
 import * as YAML from "yaml";
+import { chatLogPath, fileNameOfAttachment } from "../../src/shared/chatlog.ts";
 import { conversationHash, parseConversationHash, type ConversationLink } from "../../src/shared/links.ts";
 
 /** The default port of the backend, as in src/server/config.ts */
@@ -92,6 +93,26 @@ export async function callBackend(backend: BackendAddress, method: string, body:
       return { status: 0, body: { error: `Hooivork didn't answer ${method} in time` } };
   }
   return { status: response.status, body: parsed };
+}
+
+/** The HTML log of a conversation (GET /conversation-log/…, see shared/chatlog.ts), with the file name the backend
+    suggests. Only from ids, which must be valid. Throws with a message for the user, eg. when it has no log yet */
+export async function fetchChatLog(backend: BackendAddress, taskId: string, convId: string, timeoutMs = callTimeoutMs): Promise<{ fileName: string; html: Uint8Array }> {
+  const parsed = convId ? parseConversationHash(conversationHash({ taskId, convId })) : null;
+  if (!parsed || parsed.taskId !== taskId || parsed.convId !== convId)
+    throw new Error("Invalid workspace or conversation id");
+  let response: Response;
+  try {
+    response = await fetch(backend.origin + chatLogPath(taskId, convId), { headers: { cookie: backend.cookie }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    throw new Error(`Hooivork isn't reachable at ${backend.origin}. Is it running? (${(e as Error).message})`);
+  }
+  if (!response.ok)
+    throw new Error((await response.text().catch(() => "")) || `Cannot download the log (${response.status})`);
+  return {
+    fileName: fileNameOfAttachment(response.headers.get("content-disposition")) || `${convId}.html`,
+    html: new Uint8Array(await response.arrayBuffer())
+  };
 }
 
 export interface SocketHandlers {

@@ -130,7 +130,7 @@ and removes its transcript afterwards.
 - Also count conversation activity as a task update.
 - Archive or close tasks instead of only deleting them.
 - Start conversations in a git worktree per task.
-- Update the conversation's log during long turns too, and link to it from the UI.
+- Update the conversation's log during long turns too.
 - Terminals: snapshots (`@xterm/headless` + serialize addon) so attaching doesn't replay megabytes of log; a size
   limit for logs; renaming terminals; timestamps and durations in the command log (bash 3.2 has no cheap way to get
   the time, so this needs `date` or a newer bash); search in the scrollback.

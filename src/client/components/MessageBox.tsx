@@ -116,6 +116,8 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     if (command) {
       await command.command.run({
         args: command.args,
+        taskId,
+        ...conversation && { convId: conversation.id },
         clearDraft: async () => {
           draft.clear(sent);
           await whenDraftsSaved();

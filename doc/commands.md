@@ -2,7 +2,7 @@
 
 A message that starts with `/` can be a command instead of a message for Claude. There are two kinds:
 
-- **Hooivork's own commands**, such as `/restart`, `/blocked` and `/resume-after-summary`. Hooivork runs them
+- **Hooivork's own commands**, such as `/restart`, `/blocked`, `/resume-after-summary` and `/mcp`. Hooivork runs them
   itself; what each one does is described with its feature (see the table below).
 - **Claude Code's commands and skills**, such as `/compact`, `/model` or a skill like `/whbv:pr-review`. Hooivork
   sends them to Claude Code as they are, which runs them.
@@ -48,7 +48,8 @@ error that names the command that is wrong. `npm run build` copies it to `dist/h
 The first folder of an entrypoint says where the command runs:
 
 - **`client/…`: in the browser.** The function is a `ClientCommand` (`src/shared/commands.ts`): it gets the
-  arguments and a function to clear the message box, and throws to refuse (the message box shows the error and
+  arguments, the workspace and conversation it was typed in (no conversation for a new one) and a function to clear
+  the message box, and throws to refuse (the message box shows the error and
   keeps the message). The message box runs it when you send the command, without attachments (with attachments,
   the message goes to Claude). Vite imports these functions into the UI (as the module
   `virtual:hooivork-commands`): a file or export that doesn't exist fails the build.
@@ -71,6 +72,7 @@ The function lives with its feature, and is exported under the name in the yaml:
 | `/restart` | `client/restart.ts#restartCommand` | "The /restart command" in [architecture.md](architecture.md) |
 | `/blocked` | `server/blockers.ts#blockedCommand` | "Blockers" in [conversations.md](conversations.md) |
 | `/resume-after-summary` | `server/summaryresume.ts#resumeAfterSummary` | "Resuming after a summary" in [conversations.md](conversations.md) |
+| `/mcp` | `client/mcp.ts#mcpCommand` | "MCP servers" in [conversations.md](conversations.md) |
 
 ## Adding a command
 

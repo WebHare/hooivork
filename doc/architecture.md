@@ -8,6 +8,7 @@ VS Code webview ─▶ extension ─┘
                                ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
                                ├─ api.ts            POST /api/<call>
+                               ├─ http.ts           GET /conversation-log/… (and the access control)
                                ├─ push.ts           WebSocket /ws
                                └─ the UI            dist/client, or in development ──▶ Vite (subprocess)
 ```
@@ -91,7 +92,8 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | File | Purpose |
 |---|---|
 | `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend") |
-| `main.ts` | Startup, the HTTP server, routing, shutdown |
+| `main.ts` | Startup, the HTTP server, the WebSocket's upgrade requests, shutdown |
+| `http.ts` | The HTTP requests: the access control for every one of them, then the API, the download of a conversation's log, and the UI |
 | `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
@@ -107,7 +109,8 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `summaryresume.ts`, `summarizer.ts` | `/resume-after-summary`: the command, the message a new session starts with and what is kept of each time it was used; and asking Haiku for the summary of a transcript (see "Resuming after a summary" in conversations.md) |
 | `blockers.ts` | Blockers and the `/blocked` command: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
-| `mcptools.ts` | Lists the MCP servers of the Claude Code settings and their tools, to opt in to tools for blocker checks in the settings |
+| `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp` |
+| `mcpsignin.ts` | Signs in to an MCP server from the `/mcp` dialog: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
@@ -116,11 +119,13 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
 | `todos.ts` | A task's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
+| `tooldiff.ts` | The diff of an edit tool call (Edit, MultiEdit, Write), from its stored patch or its input, for the chat and the log |
+| `editpatches.ts` | Reads the patches of edit tool calls from a transcript file, which the SDK leaves out |
 | `contextstats.ts` | How full a conversation's context is and when its prompt cache expires, from its transcript |
 | `turnusage.ts` | The tokens and estimated cost of each turn of a conversation and of all turns up to it, subagents included |
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |
 | `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
-| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder |
+| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder, and reads it back to download (see "The log in the task's folder" in conversations.md) |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
@@ -141,6 +146,11 @@ A React application (`src/client`), built by Vite.
 Vite is a separate process on purpose: changing the UI must never restart the process that holds the shells.
 Vite reloads changed modules in the browser by itself. If it exits, the backend starts it again (with an
 increasing delay while it keeps failing). Its output appears in the backend's output, prefixed with `[vite]`.
+While Vite isn't accepting connections yet (eg. right after a restart of the backend, when the page reloads as soon
+as the new backend answers), a request without a body waits up to 10 seconds for it. After that the browser gets a
+"Waiting for the Vite dev server…" page that reloads itself every second until Vite is back. It must reload with
+`location.reload()`, not `<meta http-equiv="refresh">`: our URLs end in a fragment (`#!/workspace/...`), and Chrome
+treats a refresh to such a URL as a jump within the page, so it would never reload.
 
 Hooivork's own slash commands that run in the browser come from `src/hooivork.yaml`: a Vite plugin
 (`vite.commands.ts`) turns them into the module `virtual:hooivork-commands`, importing only their `client/…`
@@ -170,6 +180,7 @@ entrypoints (see [commands.md](commands.md)).
 | `chat/bottomup.ts` | Which entries of a chat are drawn: from the bottom up, more as you scroll up (see "Showing it" in conversations.md) |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, the `/restart` command, and what a restart would interrupt (see "Restarting the backend") |
+| `components/McpDialog.tsx`, `mcp.ts` | The `/mcp` command and its dialog with the MCP servers of a conversation (see "MCP servers" in [conversations.md](conversations.md)) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |
@@ -179,6 +190,7 @@ entrypoints (see [commands.md](commands.md)).
 | `stablecallback.ts` | Callbacks that keep their identity from render to render, for the props of the lists (see below) |
 | `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
 | `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
+| `chatlog.ts` | Download log: saving a conversation's HTML log, replaceable by the VS Code host (see "The log in the task's folder" in conversations.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
 The lists (`Grid`, and `ConversationList`, `TodoPane`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
@@ -220,10 +232,21 @@ webview can't reach the backend itself, so the extension relays its API calls an
 **The API** is request/response: `POST /api/<name>` with the parameter as JSON body, answered with
 `{ "result": ... }` or, with status 400, `{ "error": "..." }`. Every function in the object that `createAPI`
 returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
-typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `main.ts`), so a message can carry its
+typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `http.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
 both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and for other files in a message (`files.ts`), the usage report
-(`usage.ts`), the update status (`updates.ts`) and the format of links to conversations (`links.ts`).
+(`usage.ts`), the update status (`updates.ts`), the format of links to conversations (`links.ts`) and the path and
+file name of a conversation's log to download (`chatlog.ts`).
+
+**The end of an MCP sign-in.** `GET /mcp-oauth/callback` is where an MCP server's provider sends the browser back to
+after you signed in from the `/mcp` dialog: `http.ts` hands the address to the sign-in waiting for it
+(`mcpsignin.ts`) and answers with a short page saying how it went.
+
+**Downloads.** The one request besides the API that returns data is `GET /conversation-log/<task id>/<conversation
+id>`: a conversation's HTML log as a file (`Content-Disposition: attachment`), see "The log in the task's folder" in
+[conversations.md](conversations.md). It passes the same access control as the API (`http.ts` checks it before any
+route). It isn't an API call because its answer is a file, not JSON. It doesn't go through the transport: the
+browser fetches it itself, and the VS Code view asks the extension to fetch and save it.
 
 **The WebSocket** (`/ws`) carries what changes by itself. The messages are defined in `src/shared/protocol.ts`:
 
@@ -264,6 +287,14 @@ Whoever can reach Hooivork gets a shell as the user who runs it. So:
   `~/.hooivork/token` (mode 600). The URL printed at startup carries it (`/?token=...`); opening that stores it in
   an `HttpOnly`, `SameSite=Strict` cookie (`hooivork_token_<port>`: browsers don't separate cookies by port, so
   every instance needs its own name) and redirects to `/`.
+- **One exception, without anything in it:** `GET /mcp-oauth/callback` without the cookie. After you signed in to an
+  MCP server, its provider sends the browser there from its own site, so the browser leaves the `SameSite=Strict`
+  cookie out. That request gets a fixed page that only loads the same address again, with `hooivork_reload=1`
+  added: started from Hooivork's own page, that is a same-site request, which has the cookie and passes the access
+  control like any other, and only then is the address handed to the sign-in (see "MCP servers" in
+  [conversations.md](conversations.md)). Without the cookie again (`hooivork_reload` present), it is a 401. The page
+  contains nothing of the request and has `Referrer-Policy: no-referrer`. The `Host` and `Origin` checks below come
+  first, as for every request.
 - The `Host` header must be an address Hooivork listens on (the main one or an extra listener's, compared without
   regard to case), and an `Origin` header, if present, must be too. That
   keeps pages of other sites from reaching it through your browser (DNS rebinding, cross-site requests).

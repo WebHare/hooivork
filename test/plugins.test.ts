@@ -14,7 +14,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
-const { ensureExtension, extensionId, installExtension, slugify, updateWorkspaceFile, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
+const { ensureExtension, extensionBuild, extensionId, installExtension, slugify, updateWorkspaceFile, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
 
 const api = createAPI({ conversations: {} as never, terminals: {} as never });
 
@@ -194,13 +194,18 @@ test("the VS Code plugin's settings page has a button that installs its extensio
   assert.deepEqual(vscode.settingsActions.map(a => ({ id: a.id, title: a.title })), [{ id: "vscode:reinstall", title: "Reinstall the extension in VS Code" }]);
   assert.ok(vscode.settingsActions[0].hint);
 
+  //In a checkout it builds the .vsix first: here with a stand-in that only records it was asked
+  extensionBuild.command = [process.execPath, "-e", `require("fs").appendFileSync(${JSON.stringify(path.join(dir, "calls"))}, "build\\n")`];
   if (existsSync(vsixPath)) { //a built checkout
     const { message } = await api.runSettingsAction({ actionId: "vscode:reinstall" });
-    assert.match(message, /^Installed version .* Reload Window/);
+    assert.match(message, /^Built and installed version .* Reload Window/);
+    assert.equal(calls().at(-2), "build", "built it first");
     assert.equal(calls().at(-1), `--install-extension ${vsixPath} --force`);
   } else {
     await assert.rejects(api.runSettingsAction({ actionId: "vscode:reinstall" }), /npm run build:vsix/);
   }
+  extensionBuild.command = [process.execPath, "-e", "console.error('it broke'); process.exit(1)"];
+  await assert.rejects(api.runSettingsAction({ actionId: "vscode:reinstall" }), /Building the extension .* failed: it broke/s);
 
   await assert.rejects(api.runSettingsAction({ actionId: "vscode:nope" }), /Unknown settings action/);
   await plugins.updatePlugin("vscode", { enabled: false });

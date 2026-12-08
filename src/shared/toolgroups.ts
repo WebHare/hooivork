@@ -33,26 +33,34 @@ export interface ToolGroup<T extends GroupableItem> {
 /** The fewest consecutive tool calls that are grouped. A single call stays a line of its own */
 export const minGroupSize = 2;
 
-/** The items with every run of at least `minGroupSize` consecutive tool calls replaced by a group */
+/** The items with every run of at least `minGroupSize` consecutive tool calls replaced by a group. Claude's thinking
+    (role "thinking") just before a tool call belongs to its run: it doesn't split a run, and isn't counted */
 export function groupToolCalls<T extends GroupableItem>(items: readonly T[]): Array<T | ToolGroup<T>> {
   const result: Array<T | ToolGroup<T>> = [];
   let run: T[] = [];
+  let thinking: T[] = []; //thinking items that join the run if a tool call follows them
   const flush = () => {
-    if (run.length >= minGroupSize)
-      result.push({ type: "toolgroup", key: run[0].key, items: run, summary: summarizeToolCalls(run.map(item => item.tool ?? { name: "tool" })), failed: run.filter(item => item.tool?.failed).length });
+    const calls = run.filter(item => item.role === "tool");
+    if (calls.length >= minGroupSize)
+      result.push({ type: "toolgroup", key: run[0].key, items: run, summary: summarizeToolCalls(calls.map(item => item.tool ?? { name: "tool" })), failed: calls.filter(item => item.tool?.failed).length });
     else
       result.push(...run);
     run = [];
   };
   for (const item of items) {
-    if (item.role === "tool") {
-      run.push(item);
+    if (item.role === "thinking") {
+      thinking.push(item);
+    } else if (item.role === "tool") {
+      run.push(...thinking, item);
+      thinking = [];
     } else {
       flush();
-      result.push(item);
+      result.push(...thinking, item);
+      thinking = [];
     }
   }
   flush();
+  result.push(...thinking);
   return result;
 }
 

@@ -204,15 +204,18 @@ Before it opens the file, it makes sure Hooivork's VS Code extension is installe
 - If installing fails, the window is still opened, and the error says the extension couldn't be installed.
 
 Its settings page has a button **Reinstall the extension in VS Code** (a settings action), for when VS Code should
-get the extension again although it has this version, eg. after you rebuilt it with `npm run build:vsix` while
-developing (the version only changes with a new Hooivork, so Open in VS Code doesn't install it then):
+get the extension again although it has this version, eg. after you changed its UI while developing (the version
+only changes with a new Hooivork, so Open in VS Code doesn't install it then):
 
+- When Hooivork runs from a checkout (`vscode-extension/src/` is there), it first builds the `.vsix` from the
+  sources with `npm run build:vsix`, so it never installs a `.vsix` that is older than the sources. If the build
+  fails, it shows the end of its output and installs nothing. The npm package has no sources and doesn't build.
 - It always installs the `.vsix` with the command line tool from the settings (`--install-extension <vsix>
-  --force`), without asking which version VS Code has. It doesn't build the `.vsix`.
-- When it's done, it says which version it installed and when that `.vsix` was built, and that you need to run
+  --force`), without asking which version VS Code has.
+- When it's done, it says which version it built and installed and when that `.vsix` was built, and that you need to run
   **Developer: Reload Window** in the VS Code windows that show Hooivork, as a running extension isn't replaced.
-- Without a `.vsix` (a checkout that wasn't built), it fails with an error saying to run `npm run build:vsix`
-  first; if the tool fails, its error is shown.
+- Without a `.vsix` (the build made none), it fails with an error saying to run `npm run build:vsix`; if the tool
+  fails, its error is shown.
 
 ## The Nova plugin
 

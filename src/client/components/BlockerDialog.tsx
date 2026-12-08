@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type ChatItem } from "../api.ts";
 import "../chat/chat.css";
 import { formatDate, type ConversationItem, type Run } from "../conversations.ts";
+import { useSettings } from "../settings.ts";
 import type { BlockerRow } from "./BlockerBar.tsx";
 import { describeOutcome } from "./BlockerBar.tsx";
 import { Field } from "./Dialog.tsx";
@@ -44,6 +45,7 @@ export function BlockerDialog({ conversation, blocker, run, onClose }: { convers
   const [checks, setChecks] = useState<CheckRecord[] | null>(null);
   const [openCheck, setOpenCheck] = useState("");
   const [checkItems, setCheckItems] = useState<ChatItem[] | null>(null);
+  const { showThinking } = useSettings();
   const changed = summary !== blocker.summary || checkPrompt !== blocker.checkPrompt || interval !== String(blocker.firstInterval) || maxInterval !== String(blocker.maxInterval);
 
   useEffect(() => {
@@ -155,7 +157,7 @@ export function BlockerDialog({ conversation, blocker, run, onClose }: { convers
               e.preventDefault(); //no viewer here
           }}>
             {checkItems === null ? <div className="hint">Loading…</div>
-              : checkItems.map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }} />)}
+              : checkItems.filter(item => showThinking || item.role !== "thinking").map(item => <div key={item.key} className={`chat__item chat__item--${item.role}`} dangerouslySetInnerHTML={{ __html: item.html }} />)}
           </div>}
         </>}
       </div>

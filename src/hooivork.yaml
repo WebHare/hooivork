@@ -21,6 +21,10 @@ slashCommands:
       description: Go on in a new Claude session that starts from a summary, to shorten the context
       startedConversationOnly: true
       entrypoint: server/summaryresume.ts#resumeAfterSummary
+    - name: mcp
+      argumentHint: "[server]"
+      description: Show the MCP servers of this conversation, their status and their tools
+      entrypoint: client/mcp.ts#mcpCommand
 
   # Commands Claude Code reports that the menu must not offer
   hidden:

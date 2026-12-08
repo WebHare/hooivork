@@ -2,7 +2,7 @@
    tool). The conversations themselves live in Claude's transcripts (~/.claude/projects/...), so they survive a
    restart of Hooivork; only a turn that is running at that moment is cut off. */
 
-import { getSessionInfo, query as sdkQuery, type CanUseTool, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionInfo, query as sdkQuery, type CanUseTool, type McpServerStatus, type Options, type PermissionMode, type PermissionResult, type PermissionUpdate, type Query, type SDKMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { PromptImage } from "../shared/images.ts";
@@ -29,6 +29,8 @@ export interface LiveState {
   running: boolean;
   /** Text of the assistant message that is currently streaming in (not yet in the transcript) */
   partial: string;
+  /** The summary of Claude's thinking that is streaming in (only with the setting showThinking, see conversations.md) */
+  partialThinking: string;
   /** What Claude is doing right now, eg "Bash" while a tool runs */
   activity: string;
   /** Error of the last turn, if any */
@@ -88,11 +90,11 @@ export interface ConversationSettings {
   model: string;
 }
 
-/** What Hooivork uses of the SDK's Query to change a running Claude Code. A fake query may leave them out.
+/** What Hooivork uses of the SDK's Query to change (or ask) a running Claude Code. A fake query may leave them out.
     `cancelAsyncMessage` sends Claude Code's cancel_async_message: it drops a message from Claude Code's queue by its
     uuid, and resolves with whether it did (false once Claude Code has taken it in). The SDK's Query has it, but its
     types don't list it */
-export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel">> & {
+export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel" | "mcpServerStatus" | "reconnectMcpServer">> & {
   cancelAsyncMessage?: (messageUuid: string) => Promise<boolean>;
 };
 
@@ -290,8 +292,8 @@ export class ConversationRunner extends EventEmitter {
     const proc = this.processes.get(convId);
     const background = proc && !proc.input.closed ? proc.backgroundTasks : [];
     return conv
-      ? { convId, running: conv.running, partial: conv.partial, activity: conv.activity, error: conv.error, prompt: conv.prompt, queued: conv.queued, requests: conv.requests, transcriptVersion: conv.transcriptVersion, suggestion: conv.suggestion, background }
-      : { convId, running: false, partial: "", activity: "", error: "", prompt: "", queued: [], requests: [], transcriptVersion: 0, suggestion: "", background };
+      ? { convId, running: conv.running, partial: conv.partial, partialThinking: conv.partialThinking, activity: conv.activity, error: conv.error, prompt: conv.prompt, queued: conv.queued, requests: conv.requests, transcriptVersion: conv.transcriptVersion, suggestion: conv.suggestion, background }
+      : { convId, running: false, partial: "", partialThinking: "", activity: "", error: "", prompt: "", queued: [], requests: [], transcriptVersion: 0, suggestion: "", background };
   }
 
   /** Whether a turn ran for the conversation since this backend started. Without one, a stored turn state means
@@ -438,6 +440,7 @@ export class ConversationRunner extends EventEmitter {
       taskId: options.taskId,
       running: true,
       partial: "",
+      partialThinking: "",
       activity: "Starting…",
       error: "",
       prompt: options.prompt,
@@ -499,6 +502,7 @@ export class ConversationRunner extends EventEmitter {
       taskId: options.taskId,
       running: true,
       partial: "",
+      partialThinking: "",
       activity: "Summarizing the conversation…",
       error: "",
       prompt: options.prompt,
@@ -681,6 +685,32 @@ export class ConversationRunner extends EventEmitter {
     return permissionMode;
   }
 
+  /** How to ask the Claude Code that runs for the conversation (for a turn, or kept for its background tasks) for
+      its MCP servers, as they are now. Null when none runs, or it can't tell */
+  getMcpServerStatus(convId: string): (() => Promise<McpServerStatus[]>) | null {
+    const controls = this.processes.get(convId)?.controls;
+    if (!controls?.mcpServerStatus || this.processes.get(convId)!.input.closed)
+      return null;
+    return () => controls.mcpServerStatus!();
+  }
+
+  /** Reconnect the MCP server `server` in every running Claude Code that has it but couldn't use it (it needed a
+      sign-in, or failed): after you signed in to it, so they use it right away. Errors are ignored */
+  async reconnectMcpServer(server: string) {
+    await Promise.all([...this.processes.values()].map(async proc => {
+      const controls = proc.controls;
+      if (proc.input.closed || !controls?.mcpServerStatus || !controls.reconnectMcpServer)
+        return;
+      try {
+        const status = (await controls.mcpServerStatus()).find(s => s.name === server)?.status;
+        if (status === "needs-auth" || status === "failed")
+          await controls.reconnectMcpServer(server);
+      } catch {
+        //it stopped meanwhile, or the server still can't be reached: the next turn tries again
+      }
+    }));
+  }
+
   /** The SDK's permission callback: every tool call that needs a decision waits here for the user */
   private canUseTool(proc: ClaudeProcess): CanUseTool {
     return (toolName, input, options) => new Promise<PermissionResult>(resolve => {
@@ -759,8 +789,9 @@ export class ConversationRunner extends EventEmitter {
     try {
       //The settings may have been changed while it waited for the previous process
       const { permissionMode, model } = proc.settings;
+      const settings = await readSettings().catch(() => null);
       //register_blocker tells Claude which MCP tools a blocker check may use
-      const checkMcpTools = await readSettings().then(settings => settings.blockerTools, () => []);
+      const checkMcpTools = settings?.blockerTools ?? [];
       proc.bypassAllowed = permissionMode === "bypassPermissions";
       const messages = this.query({
         prompt: proc.input,
@@ -779,6 +810,9 @@ export class ConversationRunner extends EventEmitter {
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
           ...(model ? { model } : {}),
+          /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
+             isn't applied when it's passed in `settings`. Adaptive thinking is what the models use by default */
+          ...(settings?.showThinking ? { thinking: { type: "adaptive" as const, display: "summarized" as const } } : {}),
           ...(permissionMode ? { permissionMode: permissionMode as PermissionMode } : {}),
           ...(proc.bypassAllowed ? { allowDangerouslySkipPermissions: true } : {})
         }
@@ -901,6 +935,7 @@ export class ConversationRunner extends EventEmitter {
       taskId: previous.taskId,
       running: true,
       partial: "",
+      partialThinking: "",
       activity: "Thinking…",
       error: "",
       prompt: "",
@@ -937,7 +972,7 @@ export class ConversationRunner extends EventEmitter {
     //Messages sent while the turn ran that Claude Code didn't take in (it was stopped or failed) are dropped
     live.queuedImages.clear();
     live.queuedFiles.clear();
-    this.changed(live, { running: false, partial: "", activity: "", queued: [], requests: [], abort: null }, true);
+    this.changed(live, { running: false, partial: "", partialThinking: "", activity: "", queued: [], requests: [], abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);
     this.emit("turnEnded", live.taskId, live.convId);
@@ -1046,16 +1081,18 @@ export class ConversationRunner extends EventEmitter {
       case "stream_event": {
         const event = msg.event;
         if (event.type === "message_start")
-          this.changed(live, { partial: "", activity: "Thinking…" });
+          this.changed(live, { partial: "", partialThinking: "", activity: "Thinking…" });
         else if (event.type === "content_block_start" && event.content_block.type === "tool_use")
           this.changed(live, { activity: event.content_block.name });
         else if (event.type === "content_block_delta" && event.delta.type === "text_delta")
           this.changed(live, { partial: live.partial + event.delta.text, activity: "" });
+        else if (event.type === "content_block_delta" && event.delta.type === "thinking_delta")
+          this.changed(live, { partialThinking: live.partialThinking + event.delta.thinking });
         break;
       }
       case "assistant":
         //A complete block: it's in the transcript now, so stop showing it as partial
-        this.changed(live, { partial: "" }, true);
+        this.changed(live, { partial: "", partialThinking: "" }, true);
         break;
       case "user":
         //Tool results came back, Claude continues

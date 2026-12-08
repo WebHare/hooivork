@@ -47,8 +47,11 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   const [error, setError] = useState("");
   /** The groups of tool calls you opened, by key. Kept here, so a group stays open while calls are added to it */
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
-  const { collapseToolCalls } = useSettings();
-  const entries = useMemo(() => collapseToolCalls ? groupToolCalls(items) : items, [items, collapseToolCalls]);
+  const { collapseToolCalls, showThinking } = useSettings();
+  const entries = useMemo(() => {
+    const shown = showThinking ? items : items.filter(item => item.role !== "thinking");
+    return collapseToolCalls ? groupToolCalls(shown) : shown;
+  }, [items, collapseToolCalls, showThinking]);
   /** The conversation whose items were fetched (at least once): until they are for this one, they aren't loaded */
   const [loadedFor, setLoadedFor] = useState("");
   const loaded = loadedFor === convId;
@@ -267,6 +270,12 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     if (!file)
       return; //not found in the work folders
     const line = Number(link.dataset.line) || undefined;
+    //A line number in the diff of an edit only opens the editor: a viewer doesn't fit inside the diff
+    if (link.classList.contains("file-link--editor")) {
+      if (canOpen)
+        openInEditor(file, line);
+      return;
+    }
     //In VS Code, or with Cmd/Ctrl, open it in the editor. The streaming text changes too often to put a viewer in it
     const viewable = getRefPosition(link) !== null;
     if (canOpen && (hostOpensFiles() || event.metaKey || event.ctrlKey || !viewable))
@@ -280,7 +289,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     const file = link.dataset.file!;
     const line = Number(link.dataset.line) || undefined;
     const endLine = Number(link.dataset.endLine) || undefined;
-    const viewable = getRefPosition(link) !== null;
+    const viewable = getRefPosition(link) !== null && !link.classList.contains("file-link--editor");
     const isOpen = viewer.current?.getLink() === link;
     const items: MenuItem[] = [
       { label: isOpen ? "Close the viewer" : "View here", action: () => toggleViewer(link), disabled: !viewable },
@@ -378,6 +387,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     <div className="chat" ref={scroller} onScroll={onScroll}>
       <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
         {renderEntries()}
+        {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}

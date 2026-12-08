@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
 import type { WebSocket } from "ws";
 import type { ClientMessage, NotifyMessage, SavedDraft, ServerMessage } from "../shared/protocol.ts";
 import type { Attention } from "./attention.ts";
-import { renderMarkdown } from "./chatmodel.ts";
+import { renderMarkdown, renderThinking } from "./chatmodel.ts";
 import { getConversationFolders } from "./filelinks.ts";
 import type { Services } from "./api.ts";
 import { pluginEvents } from "./plugins.ts";
@@ -187,6 +187,7 @@ class Client {
       convId: live.convId,
       running: live.running,
       partialHtml: live.partial ? renderMarkdown(live.partial, this.watchFolders) : "",
+      partialThinkingHtml: live.partialThinking.trim() ? renderThinking(live.partialThinking, this.watchFolders) : "",
       activity: live.activity,
       error: live.error,
       queued: live.queued.map(message => ({ id: message.id, text: message.text, images: message.images, files: message.files })),

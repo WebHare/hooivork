@@ -14,6 +14,7 @@ import { getConversationSessions, parseResumePrompt, type SummaryResume } from "
 import { findCommand } from "./commands.ts";
 import type { SlashCommandSource } from "./slashcommands.ts";
 import type { McpServerTools, McpToolSource } from "./mcptools.ts";
+import { callbackPath as signInCallbackPath, type McpSignIns, type SignInStarted, type SignInStatus } from "./mcpsignin.ts";
 import type { SlashCommandInfo } from "../shared/commands.ts";
 import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
@@ -85,6 +86,8 @@ export interface Services {
   slashCommands?: SlashCommandSource;
   /** Lists the MCP tools for Settings > Blockers. Not in most tests */
   mcpTools?: McpToolSource;
+  /** Signs in to MCP servers, for the /mcp dialog. Not in most tests */
+  mcpSignIns?: McpSignIns;
   /** The address of config.yml, and the extra listeners (see listeners.ts). Set by main.ts; not in the tests */
   listeners?: { main: Listener; listeners: Listeners };
 }
@@ -313,6 +316,34 @@ async function describeFolders(folders: WorkFolder[]) {
     }
     return { type: folder.type, value: folder.value, description: describeWorkFolder(folder), path: resolved, error };
   }));
+}
+
+/** The folders Claude Code runs in for a conversation's MCP servers (/mcp): its folder and the task's other folders.
+    Without `convId`: those a new conversation of the task starts in */
+async function getMcpFolders(taskId: string, convId?: string): Promise<{ cwd: string; additional: string[] }> {
+  const state = await readState();
+  if (!convId) {
+    const { primary, additional } = await resolveTaskFolders(getTask(state, taskId));
+    return { cwd: primary, additional };
+  }
+  const conv = getConversation(state, taskId, convId);
+  if (isTerminal(conv))
+    throw new Error("A terminal has no MCP servers");
+  return { cwd: conv.cwd, additional: await getAdditionalFolders(taskId, convId, conv.cwd) };
+}
+
+/** The address the provider of an MCP server sends the browser back to after signing in: Hooivork's callback path,
+    at the address the browser reaches Hooivork at */
+function getSignInRedirectUri(origin: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:")
+    return undefined; //eg. the VS Code view's webview
+  return new URL(signInCallbackPath, url.origin).href;
 }
 
 /** The folders of the task that a conversation running in `cwd` gets as additional directories: all of them (the
@@ -1284,6 +1315,55 @@ export function createAPI(services: Services) {
       if (!services.mcpTools)
         return [];
       return await services.mcpTools.get(refresh);
+    },
+
+    /** The MCP servers of a conversation and their tools, for the /mcp command. While Claude Code runs for the
+        conversation they are asked from it, otherwise from one started for this in the conversation's folders.
+        Without `convId`: those a new conversation of the workspace gets. `live`: asked from the running one. May take
+        some seconds while servers connect. `refresh` asks again, also within the minute */
+    async getMcpServers({ taskId, convId, refresh = false }: { taskId: string; convId?: string; refresh?: boolean }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
+      const { cwd, additional } = await getMcpFolders(taskId, convId);
+      const status = convId ? conversations.getMcpServerStatus(convId) : null;
+      if (status && services.mcpTools)
+        return { servers: await services.mcpTools.getFromRunning(status), live: true, folder: cwd };
+      return { servers: services.mcpTools ? await services.mcpTools.getInFolder(cwd, additional, refresh) : [], live: false, folder: cwd };
+    },
+
+    /** Start signing in to an MCP server of a conversation (or of a new one, without `convId`), from the /mcp
+        dialog. `origin`: the address the browser reaches Hooivork at, so the provider can send it back there.
+        Answers with the page to sign in on, and how the answer gets back (see mcpsignin.ts) */
+    async startMcpSignIn({ taskId, convId, server, origin }: { taskId: string; convId?: string; server: string; origin?: string }): Promise<SignInStarted> {
+      if (!services.mcpSignIns)
+        throw new Error("Signing in to MCP servers isn't available");
+      const { cwd, additional } = await getMcpFolders(taskId, convId);
+      const redirectUri = origin ? getSignInRedirectUri(origin) : undefined;
+      return await services.mcpSignIns.start({
+        cwd, additionalDirectories: additional, server, redirectUri,
+        onDone: name => {
+          services.mcpTools?.forget();
+          void conversations.reconnectMcpServer(name);
+        }
+      });
+    },
+
+    /** How a sign-in started with startMcpSignIn is going */
+    async getMcpSignIn({ id }: { id: string }): Promise<SignInStatus> {
+      if (!services.mcpSignIns)
+        throw new Error("Signing in to MCP servers isn't available");
+      return services.mcpSignIns.getStatus(id);
+    },
+
+    /** The address you ended up on after signing in, pasted in the /mcp dialog: when the provider sent the browser
+        to localhost of the machine Hooivork runs on, which a browser elsewhere can't reach */
+    async submitMcpSignInCallback({ id, callbackUrl }: { id: string; callbackUrl: string }) {
+      if (!services.mcpSignIns)
+        throw new Error("Signing in to MCP servers isn't available");
+      await services.mcpSignIns.submitCallback(callbackUrl, id);
+    },
+
+    /** Stop a sign-in started with startMcpSignIn */
+    async cancelMcpSignIn({ id }: { id: string }) {
+      services.mcpSignIns?.cancel(id);
     },
 
     /** The addresses the backend listens on: the one of config.yml, and the state of each extra listener (the

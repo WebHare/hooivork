@@ -80,6 +80,17 @@ file path, which it turns into a `file:` URI itself: never a URI from the webvie
 another scheme that does more than show a file. The link's context menu still offers **View here** for the inline
 viewer, and the other items as in the browser.
 
+## Download log
+
+A webview can't download files, so **Download log** in a conversation's context menu (see "The log in the task's
+folder" in [conversations.md](conversations.md)) goes through the extension: the webview sends `saveChatLog` with
+the workspace and conversation ids, and the extension fetches the log from the backend itself
+(`fetchChatLog` in `backend.ts`, by the ids alone, which it checks: never a URL from the webview), with the access
+token as the cookie, like its relayed API calls. It then asks where to save it with VS Code's save dialog, in
+`~/Downloads` (if it exists, else your home folder) under the name the backend suggests, and answers with
+`chatLogSaved`. When there is no log yet, or the backend can't be reached, the view's error bar says so; cancelling
+the dialog does nothing.
+
 ## Confirmations
 
 What asks for confirmation in the browser (discarding a draft for a new conversation that has a message or files,
@@ -145,8 +156,8 @@ and bundles the extension with esbuild into `vscode-extension/dist/extension.cjs
 build:vsix` does that and packages the result into `dist/vscode/hooivork-vscode.vsix`.
 
 The webview's UI doesn't hot-reload like the browser's: VS Code runs the installed copy. After a change to the UI
-(also in shared components like the chat), run `npm run build:vsix` and then **Reinstall the extension in VS Code**
-on the plugin's settings page (see "The VS Code plugin" in [plugins.md](plugins.md)), and **Developer: Reload
+(also in shared components like the chat), use **Reinstall the extension in VS Code** on the plugin's settings page,
+which in a checkout builds it (`npm run build:vsix`) and installs it (see "The VS Code plugin" in [plugins.md](plugins.md)), and **Developer: Reload
 Window** in VS Code. Open in VS Code doesn't do this by itself, as the version stays the same.
 
 To try it, open `vscode-extension/` as an extension in development: `code --extensionDevelopmentPath=$PWD/vscode-extension`,

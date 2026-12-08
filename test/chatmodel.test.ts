@@ -110,7 +110,9 @@ test("Tool calls get their result (shortened) and whether they failed, and the f
   assert.deepEqual(items.map(item => item.tool), [undefined, { name: "Bash" }, { name: "Edit", file: "/work/project/src/App.tsx" }, { name: "Read", failed: true }]);
   assert.match(items[1].html, /^<details class="tool__call"><summary><span class="tool__name">Bash<\/span> <code>seq 25<\/code><\/summary><pre class="tool__result">line 1\n/);
   assert.match(items[1].html, /line 20<\/pre><div class="tool__more">5 more lines<\/div><\/details>$/);
-  assert.match(items[2].html, /<pre class="tool__result">Edited &#60;App&#62;<\/pre>/);
+  //An edit shows its diff instead of its result
+  assert.match(items[2].html, /<summary><span class="tool__name">Edit<\/span> <code>\/work\/project\/src\/App.tsx<\/code> <span class="tool__stat"><span class="tool__added">\+1<\/span> <span class="tool__removed">\u22121<\/span><\/span><\/summary><div class="tool__diff">/);
+  assert.ok(!items[2].html.includes("tool__result"));
   assert.match(items[3].html, /<summary><span class="tool__name">Read<\/span> <code>\/nope<\/code> <span class="tool__failed">failed<\/span><\/summary>/);
 });
 
@@ -126,4 +128,81 @@ test("web links in the chat open in a new tab, other links don't", () => {
   assert.equal(renderMarkdown("See [the docs](https://example.com/docs)."), '<p>See <a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">the docs</a>.</p>\n');
   assert.match(renderMarkdown("See http://example.com"), /<a href="http:\/\/example\.com" target="_blank" rel="noopener noreferrer">/);
   assert.doesNotMatch(renderMarkdown("[mail](mailto:me@example.com) [here](#!/workspace/x)"), /target=/);
+});
+
+test("Edit calls show their diff, also before their result; a failed one shows its error", async () => {
+  const sessionId = writeTranscript([
+    {
+      type: "assistant", message: {
+        role: "assistant", content: [
+          { type: "tool_use", id: "toolu_e1", name: "Edit", input: { file_path: "/work/project/a.ts", old_string: "one\ntwo\nthree", new_string: "one\n2 <b>\nthree\nfour" } },
+          { type: "tool_use", id: "toolu_e2", name: "Edit", input: { file_path: "/work/project/b.ts", old_string: "x", new_string: "y", replace_all: true } },
+          { type: "tool_use", id: "toolu_e3", name: "Edit", input: { file_path: "/work/project/c.ts", old_string: "p", new_string: "q" } }
+        ]
+      }
+    },
+    {
+      type: "user", message: {
+        role: "user", content: [
+          { type: "tool_result", tool_use_id: "toolu_e2", content: "The file has been updated" },
+          { type: "tool_result", tool_use_id: "toolu_e3", content: "String to replace not found in file.", is_error: true }
+        ]
+      }
+    }
+  ]);
+  const [running, replaceAll, failed] = await getChatItems(sessionId, cwd);
+  assert.match(running.html, /^<details class="tool__call"><summary>.*<span class="tool__added">\+2<\/span> <span class="tool__removed">\u22121<\/span><\/span><\/summary>/);
+  assert.ok(running.html.includes(
+    `<div class="tool__diffline tool__diffline--same"> one</div>`
+    + `<div class="tool__diffline tool__diffline--del">-two</div>`
+    + `<div class="tool__diffline tool__diffline--add">+2 &#60;b&#62;</div>`
+    + `<div class="tool__diffline tool__diffline--same"> three</div>`
+    + `<div class="tool__diffline tool__diffline--add">+four</div>`), running.html);
+  assert.match(replaceAll.html, /<div class="tool__diffnote">Every occurrence<\/div>/);
+  assert.ok(!replaceAll.html.includes("The file has been updated"));
+  assert.equal(failed.tool?.failed, true);
+  assert.ok(!failed.html.includes("tool__stat") && !failed.html.includes("tool__diff"));
+  assert.match(failed.html, /<span class="tool__failed">failed<\/span><\/summary><pre class="tool__result">String to replace not found in file.<\/pre>/);
+});
+
+test("An edit's diff comes from the patch Claude Code stored with its result, with line numbers linked to the file", async () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "hooivork-patch-"));
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "a.ts");
+  writeFileSync(file, "one\n2\nthree\n");
+  const patch = [{ oldStart: 10, oldLines: 3, newStart: 10, newLines: 3, lines: [" one", "-two", "+2", " three"] }, { oldStart: 40, oldLines: 1, newStart: 40, newLines: 2, lines: [" x", "+y"] }];
+  const sessionId = writeTranscript([
+    {
+      type: "assistant", message: {
+        role: "assistant", content: [
+          { type: "tool_use", id: "toolu_p1", name: "Edit", input: { file_path: file, old_string: "two", new_string: "2" } },
+          { type: "tool_use", id: "toolu_p2", name: "Write", input: { file_path: path.join(folder, "new.ts"), content: "fresh" } }
+        ]
+      }
+    },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_p1", content: "The file has been updated." }] }, toolUseResult: { filePath: file, oldString: "two", newString: "2", originalFile: "one\ntwo\nthree\n", structuredPatch: patch, userModified: false, replaceAll: false } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_p2", content: "File created." }] }, toolUseResult: { type: "create", filePath: path.join(folder, "new.ts"), content: "fresh", structuredPatch: [] } }
+  ]);
+  const [edit, write] = await getChatItems(sessionId, cwd, new Set, [folder]);
+  assert.match(edit.html, /<span class="tool__added">\+2<\/span> <span class="tool__removed">−1<\/span>/);
+  assert.ok(edit.html.includes(`<div class="tool__diffline tool__diffline--del"><span class="tool__diffno"></span>-two</div>`), edit.html);
+  assert.match(edit.html, /<div class="tool__diffline tool__diffline--add"><span class="tool__diffno"><a class="file-link file-link--editor" data-file="[^"]*a\.ts" title="[^"]*a\.ts:11" data-line="11" href="vscode:\/\/file[^"]*a\.ts:11">11<\/a><\/span>\+2<\/div>/);
+  assert.match(edit.html, /tool__diffline--sep"><span class="tool__diffno"><\/span>⋯<\/div>/);
+  assert.match(edit.html, /data-line="41"[^>]*>41<\/a><\/span>\+y<\/div>/);
+  //A Write that created its file has no hunks: the diff from its input stays, without line numbers
+  assert.ok(write.html.includes(`<div class="tool__diffline tool__diffline--add">+fresh</div>`), write.html);
+});
+
+test("Thinking with a summary is an item of its own; thinking with only a signature, or redacted, is left out", async () => {
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "Is 9991 prime?" }, origin: { kind: "human" } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "", signature: "sig1" }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "thinking", thinking: "I'm factoring 9991 as `100² − 3²`.\n\nSo it's <not> prime.\n", signature: "sig2" }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "redacted_thinking", data: "xyz" }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "No: 97 × 103." }] } }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.role), ["user", "thinking", "assistant"]);
+  assert.equal(items[1].html, `<details class="chat-thinking"><summary><span class="chat-thinking__label">Thinking</span> <span class="chat-thinking__preview">I&#39;m factoring 9991 as \`100² − 3²\`.</span></summary>`
+    + `<div class="chat-thinking__text"><p>I'm factoring 9991 as <code>100² − 3²</code>.</p>\n<p>So it's &lt;not&gt; prime.</p>\n</div></details>`);
 });

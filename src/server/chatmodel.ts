@@ -3,18 +3,21 @@
 import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
-import { addFileLinkRules, type FileLinkEnv } from "./filelinks.ts";
+import { addFileLinkRules, resolveFileRef, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
 import { showImageToolName } from "./tools.ts";
 import { loadModels } from "./models.ts";
 import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
 import { getContextStats } from "./contextstats.ts";
+import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
+import { readEditPatches, type EditPatches } from "./editpatches.ts";
 
 export interface ChatItem {
   key: string;
   /** "image": images Claude showed (show_image), "userimage": images the user sent along with a message, "summary":
-      the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep) */
-  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice" | "summary";
+      the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep),
+      "thinking": the summary of Claude's thinking, shown only with the setting showThinking */
+  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice" | "summary" | "thinking";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
   /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
@@ -59,6 +62,8 @@ export function renderUserText(text: string) {
 type ContentBlock = {
   type: string;
   text?: string;
+  /** A thinking block's text: a summary, and only if Claude Code asked for one (see "Thinking" in doc/conversations.md) */
+  thinking?: string;
   is_error?: boolean;
   id?: string;
   name?: string;
@@ -122,14 +127,25 @@ export function renderToolResult(text: string) {
     + (hiddenLines ? `<div class="tool__more">${hiddenLines === 1 ? "1 more line" : `${hiddenLines} more lines`}</div>` : "");
 }
 
-/** A tool call: its line, and once its result is known, that result below it in a <details> you can expand */
-function renderToolCall(line: string, result?: { text: string; failed: boolean }) {
+/** A tool call: its line, and once its result is known, that result below it in a <details> you can expand. An edit
+    call (`diff`, see tooldiff.ts) shows its diff instead, also while it waits for its result, unless it failed: then
+    the error is shown, as nothing was changed */
+function renderToolCall(line: string, result?: { text: string; failed: boolean }, diff?: string) {
+  if (diff && !result?.failed)
+    return `<details class="tool__call"><summary>${line}</summary>${diff}</details>`;
   if (!result)
     return line;
   const failed = result.failed ? ` <span class="tool__failed">failed</span>` : "";
   if (!result.text.trim())
     return line + failed;
   return `<details class="tool__call"><summary>${line}${failed}</summary>${renderToolResult(result.text)}</details>`;
+}
+
+/** Claude's thinking: one line with its start, the whole text when you open it */
+export function renderThinking(text: string, folders: readonly string[] = []) {
+  const firstLine = text.trim().split("\n", 1)[0];
+  return `<details class="chat-thinking"><summary><span class="chat-thinking__label">Thinking</span> <span class="chat-thinking__preview">${escapeHTML(firstLine)}</span></summary>`
+    + `<div class="chat-thinking__text">${renderMarkdown(text.trim(), folders)}</div></details>`;
 }
 
 /** Claude's questions (AskUserQuestion), as they were asked */
@@ -267,7 +283,8 @@ export async function readTranscript(sessionId: string, cwd: string): Promise<Ar
   if (!sessionId)
     return [];
   try {
-    return await getSessionMessages(sessionId, { dir: cwd });
+    const [messages, patches] = await Promise.all([getSessionMessages(sessionId, { dir: cwd }), readEditPatches(sessionId, cwd)]);
+    return patches.size ? messages.map(msg => patches.has(msg.uuid) ? { ...msg, editPatches: patches.get(msg.uuid) } : msg) : messages;
   } catch {
     return []; //transcript not written yet
   }
@@ -279,6 +296,8 @@ export interface TranscriptMessage {
   uuid?: string;
   parent_tool_use_id?: string | null;
   message?: unknown;
+  /** The patches of the edit calls this message has the results of (see editpatches.ts). Not from the SDK */
+  editPatches?: EditPatches;
 }
 
 /** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
@@ -286,7 +305,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
-  const toolItems = new Map<string, { item: ChatItem; line: string }>(); //other tool calls by id, to add their results to
+  const toolItems = new Map<string, { item: ChatItem; line: string; diff?: string; stat?: string; replaceAll?: boolean; file?: string }>(); //other tool calls by id, to add their results to
   messages.forEach((msg, msgIdx) => {
     if (msg.parent_tool_use_id) //skip subagent internals
       return;
@@ -310,6 +329,9 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           items.push({ key, role: "user", html: renderUserText(block.text), messageId: uuid });
         else if (msg.type === "assistant")
           items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
+      } else if (block.type === "thinking" && msg.type === "assistant" && block.thinking?.trim()) {
+        //Most thinking blocks have only a signature: Claude Code asks for its text only with showThinking
+        items.push({ key, role: "thinking", html: renderThinking(block.thinking, folders) });
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === askUserQuestionToolName) {
         if (pending.has(block.id ?? ""))
           return;
@@ -319,12 +341,15 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           questionItems.set(block.id, item);
       } else if (block.type === "tool_use" && msg.type === "assistant") {
         const name = block.name ?? "tool";
+        const toolDiff = getToolDiff(name, block.input);
         const line = describeToolUse(name, block.input);
+        const stat = toolDiff ? renderDiffStat(toolDiff) : "";
+        const diff = toolDiff?.lines.length ? renderToolDiff(toolDiff) : undefined;
         const file = editTools.has(name) && typeof block.input?.file_path === "string" ? block.input.file_path : undefined;
-        const item: ChatItem = { key, role: "tool", html: line, tool: { name, ...file ? { file } : {} }, ...block.id && { toolUseId: block.id } };
+        const item: ChatItem = { key, role: "tool", html: renderToolCall(line + stat, undefined, diff), tool: { name, ...file ? { file } : {} }, ...block.id && { toolUseId: block.id } };
         items.push(item);
         if (block.id)
-          toolItems.set(block.id, { item, line });
+          toolItems.set(block.id, { item, line, diff, stat, replaceAll: toolDiff?.replaceAll, file });
         if (block.name === showImageToolName && block.id)
           imageToolUses.add(block.id);
       } else if (block.type === "tool_result" && msg.type === "user" && questionItems.has(block.tool_use_id ?? "")) {
@@ -340,7 +365,15 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           if (failed)
             call.item.tool!.failed = true;
           //show_image's result is shown as an image item. Its text is only the caption, shown there too
-          call.item.html = renderToolCall(call.line, { text: isImage && !failed ? "" : getResultText(block.content), failed });
+          //The patch Claude Code stored with an edit's result, with line numbers, replaces the diff from its input
+          const hunks = !failed && msg.editPatches?.[block.tool_use_id ?? ""];
+          const patchDiff = hunks ? getPatchDiff(hunks, call.replaceAll) : null;
+          if (patchDiff) {
+            call.stat = renderDiffStat(patchDiff);
+            call.diff = renderToolDiff(patchDiff, call.file ? resolveFileRef({ folders }, call.file) : null);
+          }
+          //A failed edit changed nothing: no "+3 −1", and its error instead of the diff
+          call.item.html = renderToolCall(call.line + (failed ? "" : call.stat ?? ""), { text: isImage && !failed ? "" : getResultText(block.content), failed }, call.diff);
         }
         if (isImage) {
           const html = renderImageResult(block.content);
@@ -348,7 +381,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
             items.push({ key, role: "image", html });
         }
       }
-      //thinking and other image blocks aren't shown
+      //redacted thinking and other image blocks aren't shown
     });
   });
   return items;

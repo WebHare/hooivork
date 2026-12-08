@@ -112,6 +112,61 @@
   font-style: italic;
 }
 
+/* The diff of an edit call (server/tooldiff.ts): "+3 −1" after its line, the diff when you expand it */
+.tool__added {
+  color: light-dark(#1a7f37, #4fc26a);
+}
+
+.tool__removed {
+  color: var(--error);
+}
+
+.tool__diff {
+  margin: 4px 0 0;
+  max-height: 320px;
+  overflow: auto;
+  font: 11.5px/1.45 ui-monospace, Menlo, monospace;
+  color: light-dark(#333, #c8c8cc);
+  background: light-dark(#fbfbfc, #1a1a1c);
+}
+
+.tool__diffline {
+  padding: 0 8px;
+  white-space: pre;
+}
+
+.tool__diffline--add {
+  background: light-dark(#e6f7ea, #1b3323);
+}
+
+.tool__diffline--del {
+  background: light-dark(#fdeaea, #3d1c1f);
+}
+
+.tool__diffline--sep, .tool__diffnote {
+  padding: 0 8px;
+  color: var(--muted);
+}
+
+.tool__diffno {
+  display: inline-block;
+  min-width: 3.5ch;
+  margin-right: 8px;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  a:hover {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+}
+
 .tool__failed {
   color: var(--error);
   font-weight: 600;
@@ -204,6 +259,68 @@
       margin-bottom: 0;
     }
   }
+}
+
+/* Claude's thinking (setting showThinking): one line with its start, the whole summary when you open it */
+.chat__item--thinking {
+  align-self: stretch;
+  /* Its one line doesn't widen what it's in (a group of tool calls): it's cut off at that width instead */
+  contain: inline-size;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: light-dark(#666, #a0a0a6);
+  border-left: 3px dotted light-dark(#d0d0d0, #48484e);
+  border-radius: 0;
+}
+
+.chat-thinking {
+  > summary {
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &[open] .chat-thinking__preview {
+    display: none;
+  }
+}
+
+.chat-thinking__label {
+  font-weight: 600;
+}
+
+.chat-thinking__preview {
+  font-style: italic;
+}
+
+.chat-thinking__text {
+  margin-top: 4px;
+  font-style: italic;
+  color: light-dark(#444, #b8b8bd);
+
+  > :first-child {
+    margin-top: 0;
+  }
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+}
+
+/* Streaming in: the status below says Claude is thinking, no cursor after it */
+.chat__item--thinking.chat__partial::after {
+  content: none;
+}
+
+.chat__toolgroup-items .chat__item--thinking {
+  border-left: none;
+  padding: 0 0 0 12px;
+}
+
+/* A group with thinking is as wide as the chat, so its thinking has room */
+.chat__toolgroup:has(> .chat__toolgroup-items > .chat__item--thinking) {
+  align-self: stretch;
 }
 
 .chat__item--notice {

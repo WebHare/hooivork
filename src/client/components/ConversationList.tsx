@@ -5,6 +5,7 @@ import { api } from "../api.ts";
 import { conversationDragType, formatAge, formatDate, isNewRow, useNow, type ConversationItem, type Run } from "../conversations.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 import { copyConversationLink } from "../links.ts";
+import { downloadChatLog } from "../chatlog.ts";
 import { conversationIdOfDraft } from "../../shared/links.ts";
 
 export interface ConversationListProps {
@@ -74,6 +75,8 @@ function ConversationListImpl(props: ConversationListProps) {
             { label: "Unarchive", disabled: !c.archived, action: () => props.onUnarchive(c) },
             "separator",
             { label: "Copy link", action: () => copyConversationLink({ taskId: c.taskId, convId: c.id }) },
+            //Without a log yet (no turn has ended) the error bar says so
+            { label: "Download log", disabled: c.type !== "claude", action: () => void run(() => downloadChatLog(c.taskId, c.id)) },
             { label: "Settings…", action: props.onSettings },
             { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
             { label: "Remove from workspace…", action: () => props.onRemove(c) }

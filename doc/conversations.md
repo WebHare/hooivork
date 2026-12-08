@@ -124,7 +124,7 @@ A message can have images, pasted or dropped into the message box (see "Images a
 - The backend checks them (`checkPromptImages` in `imagetool.ts`): at most 10, each at most 5 MB, and a PNG, JPEG,
   GIF or WebP by its first bytes. The media type is taken from those bytes, not from the browser, as the Claude API
   refuses an image whose type doesn't match its data. Anything else refuses the whole message. The HTTP request
-  limit is large enough for 10 images of 5 MB (`maxBodySize` in `main.ts`).
+  limit is large enough for 10 images of 5 MB (`maxBodySize` in `http.ts`).
 - The message goes to Claude Code with the images as `image` content blocks (base64), followed by a `text` block
   with the text, if there is any. Without images the content stays plain text.
 - A message with images sent while Claude works is queued with its images, like any other. The live state that
@@ -161,7 +161,7 @@ but a copy on disk that it reads with its own tools, so any type of file can be 
 
 ### Slash commands
 
-A message can be a slash command: one of Hooivork's own (`/restart`, `/blocked`, `/resume-after-summary`, listed in
+A message can be a slash command: one of Hooivork's own (`/restart`, `/blocked`, `/resume-after-summary`, `/mcp`, listed in
 `src/hooivork.yaml`, see [commands.md](commands.md)), or one of Claude Code's commands and skills (eg. `/compact`,
 `/model`, `/whbv:pr-review`), which go to Claude Code as they are.
 
@@ -187,6 +187,62 @@ its `supportedCommands()`, which costs no tokens and takes well under a second. 
 set of folders, the browser too, so a skill added on disk shows up within about a minute. Left out: the commands
 the yaml hides (internal ones, and those that only work in Claude Code's terminal app), and Claude Code's commands
 with the name of one of Hooivork's. A name Claude Code reports twice is shown once, its own command first.
+
+### MCP servers
+
+`/mcp` shows the MCP servers of the conversation it is typed in, in a dialog. It is Hooivork's own command (Claude
+Code's `/mcp` is a screen of its terminal app, which doesn't work here). It works in every message box: in a
+conversation that has started, while Claude works, and in a new conversation before its first message. It doesn't
+go to Claude, and the message box is emptied.
+
+- **Which servers.** Those Claude Code gets for the conversation: of your user settings, the project's `.mcp.json`,
+  your local settings for the project, claude.ai connectors, plugins and managed settings. Not Hooivork's own tools
+  (the in-process server `hooivork`), which every conversation has; the dialog says so.
+- **Where they're asked.** While Claude Code runs for the conversation (a turn, or kept for background tasks), from
+  that Claude Code (`mcpServerStatus()`): what it has now, including a server that dropped during the session.
+  Otherwise from a Claude Code started just for this, without a prompt (`mcptools.ts`), in the conversation's folder
+  with the workspace's other folders and the settings a conversation loads: what the next turn connects to. For a
+  new conversation, in the folders it would start in. The dialog says which of the two it shows. Servers that are
+  still connecting are asked again, for at most 20 seconds; any still connecting then are shown as such.
+- **Per server**: its name, its status (connected, needs sign-in, failed, disabled, still connecting), where it is
+  configured, and its number of tools. Opened, it shows how Claude Code talks to it (stdio, http, sse, claude.ai
+  connector) and the address of an http or sse server, the error, and its tools: each with its name, whether its
+  server marks it read-only or destructive, and the first line of its description (when Claude Code reports one). A
+  server that needs sign-in has a **Sign in** button, see below.
+- **Refresh** asks again. A list from a started Claude Code is otherwise remembered a minute per set of folders.
+- **`/mcp <server>`** opens that server and scrolls to it. The name may also be written as in the tools' names (eg.
+  `claude_ai_Gmail`), in any case. An unknown name gets a note in the dialog, above the full list.
+
+Besides signing in, the dialog changes nothing. Reconnecting, enabling or disabling a server, and signing out, are
+for later.
+
+**Signing in.** Sign in (`startMcpSignIn`, `mcpsignin.ts`) has Claude Code do the OAuth flow, as its own `/mcp`
+does: Hooivork starts a Claude Code just for it, without a prompt, in the folders the list was asked in, and calls
+`mcpAuthenticate()` (a method of the SDK's Query that its types don't list). It answers with the page to sign in on;
+the dialog opens it in a new tab (if the browser allows that: it is no longer the click that started it) and links
+to it. How the answer gets back to Claude Code depends on the server:
+
+- **Back to Hooivork.** Hooivork passes its own address as the browser reaches it, `<origin>/mcp-oauth/callback`, as
+  the redirect URI. When the server accepts it, the provider sends the browser there after you signed in, and
+  Hooivork hands that address to Claude Code (`mcpSubmitOAuthCallbackUrl()`). The tab then says you are signed in
+  and can be closed. This works from another machine too (an extra listener address). The browser comes back from
+  the provider's site, so it leaves out Hooivork's `SameSite=Strict` cookie: see "Access control" in
+  [architecture.md](architecture.md) for how that request still gets it.
+- **Localhost.** A server that doesn't accept that address (or has a fixed client id) gets Claude Code's own: a port
+  of localhost, where it waits. That works in a browser on the machine Hooivork runs on: once Claude Code has
+  connected to the server, the dialog sees that. From another machine that page can't be opened; the dialog has a
+  field to paste its address into (copied from the address bar), which Hooivork hands to Claude Code the same way.
+  A wrong address leaves the sign-in waiting for the right one.
+- **claude.ai connectors** are connected on claude.ai: the dialog links to the connector's page there, then you
+  click Refresh.
+- The VS Code view has no address of its own for the browser to come back to: there it is always localhost.
+
+Meanwhile the dialog asks every 1.5 seconds how it goes (`getMcpSignIn`). Once Claude Code has the token, it lists the
+servers again. The token is stored for your user (where Claude Code keeps it), so every Claude Code started after
+that has it; a running conversation's Claude Code that couldn't use the server reconnects to it right away
+(`reconnectMcpServer()`). Cancel, closing the dialog, or 10 minutes stop the sign-in and its Claude Code; so does a
+restart of the backend. A server whose sign-in fails (eg. it refuses to register Claude Code as a client) shows
+Claude Code's error.
 
 ### Background tasks
 
@@ -550,6 +606,34 @@ record of it). While its form is open the question itself isn't repeated in the 
   at most 20 lines and 3000 characters, escaped, with a note on how many lines were left out. A call whose result
   is an error is marked **failed** (also while collapsed). A call that is still running, or whose result has no
   text (eg. `Read` of an image), is a plain line. For `show_image` only the image item is shown, not its result.
+- **Diffs of edits.** An `Edit`, `MultiEdit` or `Write` call shows how many lines it adds and removes after its
+  line ("+3 −1", in green and red), and expanded, the diff of what it changed instead of its result text
+  (`src/server/tooldiff.ts`). It shows what this one call changed, not the file as it is now (that's the Changes
+  panel, see [ui.md](ui.md)).
+  - **Once the call has its result**, the diff comes from the patch Claude Code stored with it in the transcript
+    (`toolUseResult.structuredPatch`: hunks with line numbers and the lines around the change). Hunks are separated
+    by "⋯". A gutter shows each added and unchanged line's number in the file after the edit. If the file is in the
+    conversation's work folders, the number is a link: clicking it opens the file at that line in the editor (never
+    the viewer in the chat, which doesn't fit inside a diff); the log links it with a `vscode://` URL.
+    - The SDK's `getSessionMessages()` leaves `toolUseResult` out, so `readTranscript` also reads the transcript
+      file (`src/server/editpatches.ts`) and puts the patches on the messages by their uuid. Only lines that
+      mention `structuredPatch` are parsed, and only the hunks are kept (not `originalFile`, the whole file). An
+      entry with the results of more than one call is skipped, as its one `toolUseResult` can't be told apart.
+    - The file is `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/<working folder, every character other than a letter
+      or digit replaced by ->/<session id>.jsonl`. If it isn't there (eg. Claude Code shortened a long folder
+      name), the project folders are searched for `<session id>.jsonl`, and the place found is remembered.
+  - **Before that**, or when there is no patch (a `Write` that created its file stores no hunks, a transcript that
+    can't be read), the diff is made from the call's own input: the text it replaces and the text it puts there
+    (`old_string`, `new_string`), the edits of a `MultiEdit` (separated by "⋯"), or the whole content of a `Write`
+    (all added lines). It is a line diff: lines both have in common are shown unchanged, removed lines before
+    added ones. It has no line numbers and no lines around the change, as the input doesn't have them. For a very
+    large change (more than 250,000 pairs of old and new lines) common lines aren't looked for: all old lines are
+    shown removed and all new ones added. So the diff can be expanded as soon as the call is made, also while it
+    waits for permission or runs.
+  - An `Edit` with `replace_all` says "Every occurrence" above its diff.
+  - If the call fails, nothing was changed: it then shows no counts, and expanded, its error instead of the diff.
+  - At most 40 lines are shown, with a note on how many were left out.
+  - The conversation's log shows the same diffs.
 - **Groups of tool calls.** With the setting `collapseToolCalls` (on by default, see
   [settings.md](settings.md)), every run of 2 or more tool calls with nothing else between them (no text of
   Claude's, question, image or notice) is shown as one line you can expand, with a summary of what they did, eg.
@@ -560,9 +644,35 @@ record of it). While its form is open the question itself isn't repeated in the 
   - A single tool call stays a line of its own. Expanded, a group shows its calls, each of which can be expanded
     in turn to show its result.
   - Groups are formed in the browser, from the items `getChat` returns (each tool item has a `tool` field with
-    the tool's name, the file it edits and whether it failed). A group's key is that of its first call, so a group
+    the tool's name, the file it edits and whether it failed). A group's key is that of its first item, so a group
     you opened stays open while Claude adds calls to it. Which groups are open is forgotten when you switch to
     another conversation; they start closed.
+  - Shown thinking (see below) just before a tool call belongs to its run: it doesn't split the run, and the
+    group shows it among its calls, but doesn't count it in the summary. Thinking before Claude's text stays a line
+    of its own.
+- **Thinking.** With the setting `showThinking` (off by default, see [settings.md](settings.md)), Claude's thinking
+  is shown, as one line "Thinking" with the start of its text (in italics, cut off at the width of the chat), that
+  you can expand to read the whole text (rendered as markdown, like Claude's text).
+  - Claude Code doesn't store what the model thought, only a summary of it, and only if it asked for one. By
+    default it doesn't: most thinking blocks in a transcript have only a signature and an empty text (an
+    occasional one has a short text). So while `showThinking` is on, a conversation starts Claude Code with
+    `thinking: { type: "adaptive", display: "summarized" }`, and its thinking blocks get a summary of a sentence
+    or a few. That is decided when Claude Code starts for a turn, so the setting applies from the next turn on (a
+    turn that runs, or that background tasks keep going, keeps what it started with). Turns from before, or from
+    Claude Code itself, mostly have no summaries to show.
+  - Claude Code's own setting `showThinkingSummaries` does the same, but isn't applied when the SDK passes it
+    (as `settings`): hence the `thinking` option. It also sets adaptive thinking, which the current models use by
+    default anyway.
+  - **While Claude thinks**, the summary streams in (`thinking_delta` events, in pieces over a second or two near
+    the end of the thinking). It is shown below the chat as a thinking line that grows, above the status
+    ("Thinking…"), like the assistant text that streams in: the live state has it as `partialThinking`, and the
+    browser gets it rendered (`partialThinkingHtml` in `chat.live`). It is cleared when the message is complete
+    (then the item comes from the transcript), when a new message starts and at the end of the turn. The browser
+    shows it only with the setting on.
+  - Thinking blocks without text, and redacted ones, are never shown. The items are always in what `getChat`
+    returns (role `thinking`): the browser leaves them out while the setting is off, so switching it shows or hides
+    them in the open chats right away. A blocker check's view follows the setting too (its checks don't ask for
+    summaries, so it rarely has any).
 - Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
   background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
   `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification
@@ -702,15 +812,36 @@ After every turn (finished, failed or stopped) the conversation is written to
   elsewhere. So it can be opened, mailed or archived by itself.
 - It shows the same as the chat: your messages, Claude's text, one line per tool call (grouped and expandable as in
   the chat, with native `<details>` elements, so no scripts are needed; it follows the setting `collapseToolCalls`
-  at the moment the log is written) and the images shown with
+  at the moment the log is written), Claude's thinking if the setting `showThinking` is on at that moment, and
+  the images shown with
   `show_image` (as data URIs, so the file stays self-contained), below a header with the
   task, the working folder, the model, the Claude session id and when the log was written.
 - It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays
-  the source: the log is only for reading, and Hooivork never reads it back.
+  the source: the log is only for reading, and Hooivork never reads it back to show the chat.
 - If the transcript can't be read (eg. it was deleted from `~/.claude`), the existing log is left as it is.
 - A conversation gets its log at the end of its next turn. There is none yet for a conversation whose first turn
   is still running.
 - Removing the conversation from its task deletes its log, deleting the task deletes all of them.
+
+**Download log**, in the context menu of a Claude conversation (also an archived one), saves its log as a file. It is
+disabled for terminals, which have no such log.
+
+- The backend serves it at `GET /conversation-log/<task id>/<conversation id>` (`src/server/http.ts`, the path in
+  `src/shared/chatlog.ts`), behind the same access control as every other request (the access token cookie, the
+  Host and Origin checks). Both ids are checked before they become a path: invalid ones get a 400. A conversation
+  that isn't in that workspace, a terminal, or a conversation without a log get a 404.
+- The response is `text/html` with `Content-Disposition: attachment`, named after the conversation: its name without
+  the characters file systems don't take (`/ \ : * ? " < > |`, control characters), whitespace collapsed, no leading
+  dots, at most 100 characters, plus `.html`. When nothing is left of the name, the conversation id. The name is
+  sent as UTF-8 (`filename*`) and, for old clients, as ASCII.
+- The menu doesn't know whether the log exists (it would have to look on disk for every row), so the item is enabled
+  for every Claude conversation. Without a log yet (no turn has ended) the error bar says so: "This conversation has
+  no log yet: it is written when Claude's first turn ends". The browser fetches the log first and only then saves it
+  (`src/client/chatlog.ts`), so a missing log never ends up as a downloaded error page.
+- In the VS Code extension's view a webview can't download files. The view sends `saveChatLog` with the ids; the
+  extension fetches the log from the backend itself, like its relayed API calls (with the access token as the
+  cookie, never a URL from the webview), and asks where to save it with VS Code's save dialog (in `~/Downloads`
+  under the suggested name). An error (eg. no log yet) shows in the view's error bar.
 
 ## Statuses
 

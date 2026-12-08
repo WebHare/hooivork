@@ -8,6 +8,8 @@ export interface Settings {
   sendKey: "mod-enter" | "enter";
   /** Whether runs of consecutive tool calls in a chat are shown as one line that you can expand */
   collapseToolCalls: boolean;
+  /** Whether conversations ask for a summary of Claude's thinking and the chat shows it. See doc/settings.md */
+  showThinking: boolean;
   /** How many times a blocker is checked before it stops (since it was accepted or last resumed). Also how many
       checks of a blocker keep their full history */
   blockerMaxChecks: number;
@@ -40,6 +42,7 @@ export interface Listener {
 export const defaultSettings: Settings = {
   sendKey: "mod-enter",
   collapseToolCalls: true,
+  showThinking: false,
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
   blockerModel: "haiku",
