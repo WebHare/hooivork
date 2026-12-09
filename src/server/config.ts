@@ -4,9 +4,11 @@
      config.yml                       settings, see Config
      settings.yml                     the settings changed in the UI, see settings.ts
      plugins.yml                      the enabled plugins and their settings, see plugins.ts
-     workspaces.yml                   the tasks and their conversations, see state.ts
+     workspaces.yml                   the tasks and their folders, see state.ts
      token                            the access token, see auth.ts
-     workspaces/<task id>/            the big things of one task
+     workspaces/<task id>/            everything else of one task
+       conversations.yml              its conversations, see state.ts
+       todos.yml                      its todo list, see state.ts
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
        conversations/<conversation id>.files/ the files handed over with it (from its draft), see drafts.ts
        terminals/<conversation id>/   the log of one terminal, see terminals.ts

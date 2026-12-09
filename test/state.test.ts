@@ -128,6 +128,57 @@ test("tasks from before they had folders of their own get a copy of their worksp
   assert.ok(!existsSync(backup), "a current file gets no backup");
 });
 
+test("workspaces.yml lists the workspaces, their conversations and todos are in the workspace's folder", async () => {
+  const { readFile, writeFile, rm } = await import("node:fs/promises");
+  const YAML = await import("yaml");
+  const saved = await readFile(config.paths.tasksFile, "utf8");
+  const backup = config.paths.tasksFile + ".pre-split";
+  const id1 = state.newTaskId(), id2 = state.newTaskId();
+  const conv = (id: string) => ({ id, sessionId: "", name: id, prompt: "hello", started: "2026-01-01T00:00:00.000Z", startFolder: "/x", cwd: "/x" });
+  const todo = { id: "aaaaaaaaaaaa", title: "Write it", created: "2026-01-01T00:00:00.000Z" };
+  const task = (id: string, extra: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z", folders: [], ...extra });
+  //From before the split: everything under `tasks`
+  const old = YAML.stringify({ tasks: [task(id1, { conversations: [conv("c1"), conv("c2")], todos: [todo] }), task(id2, { conversations: [] })] });
+  await writeFile(config.paths.tasksFile, old);
+
+  const before = await state.readState();
+  assert.deepEqual(before.tasks.map(t => t.conversations.map(c => c.id)), [["c1", "c2"], []]);
+  assert.deepEqual(before.tasks[0].todos, [todo]);
+
+  await state.updateState(() => { });
+  assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
+  const main = YAML.parse(await readFile(config.paths.tasksFile, "utf8"));
+  assert.deepEqual(Object.keys(main), ["workspaces"]);
+  assert.deepEqual(main.workspaces[0], task(id1, {}), "without its conversations and todos");
+  const partOf = async (id: string, file: string) => YAML.parse(await readFile(path.join(config.getTaskDir(id), file), "utf8"));
+  assert.deepEqual((await partOf(id1, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c1", "c2"]);
+  assert.deepEqual((await partOf(id1, "todos.yml")).todos, [todo]);
+  assert.deepEqual(await state.readState(), before, "reading what was written gives the same");
+
+  //What readState gives is a copy
+  (await state.readState()).tasks[0].title = "changed";
+  assert.equal((await state.readState()).tasks[0].title, id1);
+
+  //Moving a conversation rewrites both workspaces' conversations, not the todos
+  const todosFile = path.join(config.getTaskDir(id1), "todos.yml");
+  await writeFile(todosFile, "todos: []\n"); //not read again: the backend is the only writer of these files
+  await state.updateState(s => {
+    s.tasks[1].conversations.push(s.tasks[0].conversations.pop()!);
+  });
+  assert.deepEqual((await partOf(id2, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c2"]);
+  assert.deepEqual((await partOf(id1, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c1"]);
+  assert.equal(await readFile(todosFile, "utf8"), "todos: []\n", "the todos didn't change, so they weren't written");
+
+  //A change of workspaces.yml by someone else is noticed
+  const edited = YAML.parse(await readFile(config.paths.tasksFile, "utf8"));
+  edited.workspaces[0].title = "edited";
+  await writeFile(config.paths.tasksFile, YAML.stringify(edited));
+  assert.equal((await state.readState()).tasks[0].title, "edited");
+
+  await writeFile(config.paths.tasksFile, saved);
+  await rm(backup);
+});
+
 test("the conversation log is self-contained and escapes what isn't rendered HTML", async () => {
   const { renderChatLog } = await import("../src/server/chatlog.ts");
   const taskId = state.newTaskId();

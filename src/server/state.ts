@@ -1,13 +1,14 @@
-/* Hooivork state: ~/.hooivork/workspaces.yml holds the workspaces (called tasks in the code) and their conversations. It
-   stays small: anything big (terminal logs) goes into the task's own folder, and Claude keeps its transcripts itself
-   in ~/.claude/projects. */
+/* Hooivork state: ~/.hooivork/workspaces.yml lists the workspaces (called tasks in the code) with their folders. Each
+   task's conversations and todo list are in its own folder (workspaces/<task id>/conversations.yml and todos.yml), as
+   is anything big (terminal logs). Claude keeps its transcripts itself in ~/.claude/projects. The backend keeps the
+   state in memory and only writes the files that changed, see readState and updateState */
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { constants, copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { constants, copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { expandHome, paths } from "./config.ts";
+import { expandHome, getTaskDir, isValidTaskId, paths } from "./config.ts";
 import { getWorkFolderType } from "./plugins.ts";
 import type { SummaryResume } from "./summaryresume.ts";
 
@@ -183,7 +184,9 @@ export interface HooivorkState {
   tasks: Task[];
 }
 
-/** What workspaces.yml looked like before tasks had folders of their own */
+/** What workspaces.yml looked like before it was split up: the tasks with their conversations and todos, under
+    `tasks`. Even older versions had shared `workspaces` (only their ids and folders matter), and tasks with a
+    `workspace` or a single `workFolder` instead of folders of their own */
 interface OldState {
   workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
   /** `pr`: the URL of a linked pull request, which tasks no longer have. `workLocations`: now kept per conversation,
@@ -191,35 +194,95 @@ interface OldState {
   tasks?: Array<Partial<Task> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[] }>;
 }
 
-/** The file that was read is from before tasks had folders of their own: keep a copy before it is first written */
-let backupBeforeWrite = false;
+/** What workspaces.yml holds now: the tasks without their conversations and todos, which are in the task's folder
+    (see TaskParts). A task whose id isn't valid (it can't have a folder) keeps them in here */
+interface StoredState {
+  workspaces?: Array<Partial<Task>>;
+}
+
+/** The parts of a task kept in files of their own in the task's folder, so workspaces.yml stays small and an update
+    only rewrites what changed */
+const taskParts = {
+  conversations: "conversations.yml",
+  todos: "todos.yml"
+} as const;
+type TaskPart = keyof typeof taskParts;
+
+function getTaskPartPath(taskId: string, part: TaskPart) {
+  return path.join(getTaskDir(taskId), taskParts[part]);
+}
+
+/** The state as last read or written, see readState */
+interface LoadedState {
+  state: HooivorkState;
+  /** What identifies the version of workspaces.yml it was read from: another one means someone else wrote it */
+  version: string;
+  /** The JSON of what each file holds, by path, as read or written: a file is only written when that changes. A
+      file that wasn't read (it's still in workspaces.yml) has none */
+  written: Map<string, string>;
+  /** Copy workspaces.yml to a file with this suffix before it is first written (it is in an older format), or "" */
+  backup: string;
+}
+
+let loaded: { version: string; promise: Promise<LoadedState> } | null = null;
 
 /** Emits "changed" after the state file was written */
 export const stateEvents = new EventEmitter;
 
-export async function readState(): Promise<HooivorkState> {
-  let text: string;
+async function getVersion(): Promise<string> {
   try {
-    text = await readFile(paths.tasksFile, "utf8");
+    const info = await stat(paths.tasksFile);
+    return `${info.ino}:${info.size}:${info.mtimeMs}`;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT")
-      return { tasks: [] };
+      return "";
     throw e;
   }
-  const parsed = (YAML.parse(text) ?? {}) as OldState;
-  backupBeforeWrite = Boolean(parsed.workspaces) || Boolean(parsed.tasks?.some(t => t.workspace !== undefined || t.workFolder));
-  const state: HooivorkState = {
-    tasks: (parsed.tasks ?? []).map(t => {
-      const { workspace, workFolder, pr, workLocations, ...task } = t; //work locations used to belong to the task
-      return {
-        ...task,
-        updated: t.updated ?? t.started,
-        folders: task.folders ?? migrateFolders(parsed, workspace, workFolder),
-        conversations: t.conversations ?? []
-      } as Task;
-    })
-  };
-  return state;
+}
+
+async function readYAML(file: string): Promise<unknown> {
+  try {
+    return YAML.parse(await readFile(file, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT")
+      return undefined;
+    throw e;
+  }
+}
+
+async function loadState(version: string): Promise<LoadedState> {
+  const written = new Map<string, string>();
+  const parsed = (await readYAML(paths.tasksFile) ?? {}) as OldState & StoredState;
+  //A file with `tasks` is from before the split (its `workspaces`, if any, are the shared ones of even older versions)
+  const old = Boolean(parsed.tasks);
+  const backup = parsed.tasks && (parsed.workspaces || parsed.tasks.some(t => t.workspace !== undefined || t.workFolder)) ? ".pre-merge"
+    : old ? ".pre-split"
+      : "";
+  const stored = ((old ? parsed.tasks : parsed.workspaces) ?? []) as NonNullable<OldState["tasks"]>;
+  if (!old)
+    written.set(paths.tasksFile, JSON.stringify(toStored(stored as Task[])));
+  const tasks = await Promise.all(stored.map(async t => {
+    const { workspace, workFolder, pr, workLocations, ...task } = t; //work locations used to belong to the task
+    const parts: { conversations?: Conversation[]; todos?: Todo[] } = {};
+    for (const part of Object.keys(taskParts) as TaskPart[]) {
+      if (old || !isValidTaskId(task.id)) {
+        parts[part] = task[part] as never;
+        continue;
+      }
+      const file = getTaskPartPath(task.id!, part);
+      const content = (await readYAML(file) ?? {}) as Record<string, unknown>;
+      parts[part] = content[part] as never;
+      written.set(file, JSON.stringify(content[part] ?? []));
+    }
+    return {
+      ...task,
+      updated: t.updated ?? t.started,
+      folders: task.folders ?? migrateFolders(parsed, workspace, workFolder),
+      conversations: parts.conversations ?? [],
+      ...(parts.todos?.length ? { todos: parts.todos } : {})
+    } as Task;
+  }));
+  return { state: { tasks }, version, written, backup };
 }
 
 /** The folders of a task from before tasks had folders of their own. First tasks had a single working folder
@@ -232,30 +295,101 @@ function migrateFolders(parsed: OldState, workspace?: string, workFolder?: WorkF
   return workFolder ? [copy(workFolder)] : [];
 }
 
-async function writeState(state: HooivorkState) {
-  await mkdir(path.dirname(paths.tasksFile), { recursive: true });
-  if (backupBeforeWrite) {
-    try {
-      await copyFile(paths.tasksFile, paths.tasksFile + ".pre-merge", constants.COPYFILE_EXCL);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") //an older backup stays
-        throw e;
-    }
-    backupBeforeWrite = false;
+/** The state as it is on disk. It is kept in memory: workspaces.yml is only read again when someone else wrote it
+    (the files in the task folders aren't checked, only the backend writes them). Each call gets its own copy, so
+    changing it changes nothing: use updateState */
+export async function readState(): Promise<HooivorkState> {
+  return structuredClone((await getLoadedState()).state);
+}
+
+async function getLoadedState(): Promise<LoadedState> {
+  const version = await getVersion();
+  if (!loaded || loaded.version !== version) {
+    const current = { version, promise: loadState(version) };
+    loaded = current;
+    current.promise.catch(() => {
+      if (loaded === current) //read it again next time
+        loaded = null;
+    });
   }
-  const tmp = paths.tasksFile + ".tmp";
-  await writeFile(tmp, YAML.stringify(state));
-  await rename(tmp, paths.tasksFile); //atomic replace so a crash never leaves a half-written state file
+  return await loaded.promise;
+}
+
+/** The tasks as workspaces.yml stores them: without the parts in their own files */
+function toStored(tasks: Task[]): StoredState {
+  return {
+    workspaces: tasks.map(task => {
+      if (!isValidTaskId(task.id))
+        return task;
+      const { conversations, todos, ...rest } = task;
+      return rest;
+    })
+  };
+}
+
+async function writeFileAtomic(file: string, text: string) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + ".tmp";
+  await writeFile(tmp, text);
+  await rename(tmp, file); //atomic replace so a crash never leaves a half-written file
+}
+
+/** Write the files whose content changed: first the task folders, then workspaces.yml. So a file from before the split
+    keeps the conversations and todos until they are in their own files. A conversation that moves to another task
+    is written to that task first: a crash in between leaves it in both rather than in neither */
+async function writeState(state: HooivorkState, previous: LoadedState): Promise<LoadedState> {
+  const written = new Map(previous.written);
+  const previousCount = new Map(previous.state.tasks.map(task => [task.id, task.conversations.length]));
+  const changed: Array<{ file: string; json: string; content: unknown; growth: number }> = [];
+  for (const task of state.tasks) {
+    if (!isValidTaskId(task.id))
+      continue;
+    for (const part of Object.keys(taskParts) as TaskPart[]) {
+      const value = task[part] ?? [];
+      const file = getTaskPartPath(task.id, part);
+      const json = JSON.stringify(value);
+      if (written.get(file) !== json)
+        changed.push({ file, json, content: { [part]: value }, growth: part === "conversations" ? value.length - (previousCount.get(task.id) ?? 0) : 0 });
+    }
+  }
+  changed.sort((a, b) => b.growth - a.growth);
+  for (const { file, json, content } of changed) {
+    await writeFileAtomic(file, YAML.stringify(content));
+    written.set(file, json);
+  }
+
+  const stored = toStored(state.tasks);
+  const json = JSON.stringify(stored);
+  if (written.get(paths.tasksFile) !== json) {
+    if (previous.backup) {
+      try {
+        await copyFile(paths.tasksFile, paths.tasksFile + previous.backup, constants.COPYFILE_EXCL);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") //an older backup stays
+          throw e;
+      }
+    }
+    await writeFileAtomic(paths.tasksFile, YAML.stringify(stored));
+    written.set(paths.tasksFile, json);
+  }
+  return { state: structuredClone(state), version: await getVersion(), written, backup: "" };
 }
 
 let queue: Promise<unknown> = Promise.resolve();
 
-/** Read, modify and write the state. Updates run one at a time: this process is the only writer of the file */
+/** Read, modify and write the state. Updates run one at a time: this process is the only writer of the files */
 export function updateState<T>(updater: (state: HooivorkState) => T | Promise<T>): Promise<T> {
   const run = queue.then(async () => {
-    const state = await readState();
+    const previous = await getLoadedState();
+    const state = structuredClone(previous.state);
     const result = await updater(state);
-    await writeState(state);
+    try {
+      const next = await writeState(state, previous);
+      loaded = { version: next.version, promise: Promise.resolve(next) };
+    } catch (e) {
+      loaded = null; //some files may have been written: read them all again
+      throw e;
+    }
     stateEvents.emit("changed");
     return result;
   });

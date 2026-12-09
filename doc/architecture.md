@@ -98,7 +98,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
 | `listeners.ts` | The extra addresses to listen on (the `listeners` setting, see settings.md): starting and stopping them |
-| `state.ts` | `workspaces.yml`: reading it, and updating it one update at a time |
+| `state.ts` | `workspaces.yml` and each workspace's `conversations.yml` and `todos.yml`: reading them (kept in memory), and updating them one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `api.ts` | The API for the UI |
 | `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
