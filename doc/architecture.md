@@ -91,7 +91,8 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 
 | File | Purpose |
 |---|---|
-| `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend") |
+| `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend"), or runs a command with `cli.ts` |
+| `cli.ts` | The commands of `hooivork`, eg. `hooivork run <macro>`: parses them and calls the API of the backend that runs (see "The command line") |
 | `main.ts` | Startup, the HTTP server, the WebSocket's upgrade requests, shutdown |
 | `http.ts` | The HTTP requests: the access control for every one of them, then the API, the download of a conversation's log, and the UI |
 | `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
@@ -226,6 +227,39 @@ needs no separate login.
 `vscode-extension/` shows one workspace in a VS Code view, with the same UI code (`src/client/vscode/`). The
 webview can't reach the backend itself, so the extension relays its API calls and WebSocket. See
 [vscode-extension.md](vscode-extension.md).
+
+## The command line
+
+`hooivork` without a command (or with only options, eg. `--port 7799`) starts Hooivork, through the launcher. When
+its first argument is a word instead of an option, it is a **command** instead: the launcher loads `cli.ts` and runs
+that, without starting a backend. The arguments are parsed by `@webhare/cli`; a wrong command line (an unknown
+command or option, a missing argument) prints the help and exits with 1. `--help` prints the help too.
+
+A command talks to the backend that runs for the data folder (`$HOOIVORK_HOME`, or `~/.hooivork`), like the browser:
+to the address in its `config.yml` (the loopback address when it listens on every address), with the access token
+from its `token` file as the browser's cookie. So it goes through the same access control as everything else (see
+"Access control" below), and only works for whoever can read the token. It imports nothing of the backend but
+`config.ts`, so it starts quickly. A backend started with `--port` instead of a port in `config.yml` can't be found.
+Errors go to stderr with exit code 1: Hooivork never ran with the data folder (no token), nothing answers (it isn't
+running), the backend refuses the token, or the API call fails (its message).
+
+### hooivork run
+
+`hooivork run [--title <title>] [--draft] [--open] <macro> [text...]` runs a macro (see "Macros" in
+[settings.md](settings.md)) through the API call `runMacro`:
+
+- `<macro>`: the macro's name, case-insensitively.
+- `[text...]`: the text for `{{text}}` in its prompt. Several words are joined with single spaces, so quoting is only
+  needed to keep other spacing. `-` reads the text from stdin instead (without the newline that ends it), eg.
+  `git diff | hooivork run review -`. No text: `{{text}}` becomes empty. A text for a macro without `{{text}}` is an
+  error.
+- `--title <title>`: the conversation's name (or the draft's title).
+- `--draft`: only add the prompt as a draft for a new conversation, which you send yourself.
+- `--open`: also open the conversation (or draft) in the default browser (`open` on macOS, `xdg-open` elsewhere),
+  through the address with the access token, so it works in a browser that isn't logged in yet.
+
+It prints the link to the conversation or draft (without the token) on stdout, and nothing else, so scripts can use
+it.
 
 ## How the browser and the backend talk
 

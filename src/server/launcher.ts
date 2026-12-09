@@ -2,6 +2,8 @@
 /* The launcher: what `npm run dev`, `npm start` and the `hooivork` command run. It starts the backend (main.ts, or
    main.js next to it in the npm package) as a child process with the same arguments, and keeps a channel to it so
    the backend can ask to be restarted (see "Restarting the backend" in doc/architecture.md).
+   When its first argument is a command instead of an option (eg. `hooivork run <macro>`), it runs that instead (cli.ts,
+   loaded only then), without starting a backend.
 
    The channel is Node's IPC channel on file descriptor 3 (stdio: inherit, inherit, inherit, ipc): the backend finds
    it through NODE_CHANNEL_FD and uses process.send(). The backend's output goes straight to ours.
@@ -69,7 +71,15 @@ function osSignalNumber(signal: NodeJS.Signals): number {
 }
 
 if (import.meta.main) {
-  //main.ts from the sources, main.js in the npm package (compiled by `npm run build:server`)
-  const script = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "./main.ts" : "./main.js", import.meta.url));
-  process.exitCode = await launch(script, process.argv.slice(2));
+  //.ts from the sources, .js in the npm package (compiled by `npm run build:server`)
+  const ext = import.meta.url.endsWith(".ts") ? ".ts" : ".js";
+  const args = process.argv.slice(2);
+  if (args[0] && !args[0].startsWith("-")) {
+    //A command (eg. `hooivork run <macro>`) instead of options: it talks to the backend that runs, see cli.ts
+    const { runCommandLine } = await import(new URL(`./cli${ext}`, import.meta.url).href) as typeof import("./cli.ts");
+    void runCommandLine(args);
+  } else {
+    const script = fileURLToPath(new URL(`./main${ext}`, import.meta.url));
+    process.exitCode = await launch(script, args);
+  }
 }
