@@ -105,10 +105,30 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     return () => clearTimeout(timer);
   }, [focusRequest]); //only when asked
 
+  /** The drafts (`taskId/convId`) whose message is being sent: until the backend has queued it (or refused it), Send
+      and the send key do nothing for that draft, so a slow backend doesn't get the same message twice. A ref, so a
+      second key press before the rerender is also stopped; the state rerenders Send */
+  const sendingRef = useRef(new Set<string>());
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
+  const draftKey = `${taskId}/${conversation?.id ?? draftId}`;
+  const isSending = sending.has(draftKey);
+
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
-    if ((!message.trim() && !attachments.length && !files.length) || !taskId)
+    if ((!message.trim() && !attachments.length && !files.length) || !taskId || sendingRef.current.has(draftKey))
       return;
+    const key = draftKey;
+    sendingRef.current.add(key);
+    setSending(new Set(sendingRef.current));
+    try {
+      await deliverMessage();
+    } finally {
+      sendingRef.current.delete(key);
+      setSending(new Set(sendingRef.current));
+    }
+  });
+
+  const deliverMessage = async () => {
     const sent = { taskId, convId: conversation?.id ?? draftId };
     //One of Hooivork's commands that runs in the browser (eg. /restart, see hooivork.yaml): instead of sending it.
     //Not with attachments: then it goes to Claude
@@ -136,9 +156,9 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
       draft.clear(sent);
       onStarted(newConvId);
     }
-  });
+  };
 
-  const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true) && !cacheExpired.covered;
+  const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true) && !cacheExpired.covered && !isSending;
 
   /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
      right away, or without a selected conversation the defaults for new conversations */
