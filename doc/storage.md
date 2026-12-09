@@ -20,10 +20,12 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   settings.yml                       the settings changed in the UI (the backend writes this)
   plugins.yml                        the enabled plugins and their settings (the backend writes this)
   models.json                        the context window Claude Code last reported per model (the backend writes this)
-  workspaces.yml                     the workspaces (tasks in the code) and their conversations
+  workspaces.yml                     the workspaces (tasks in the code) and their folders
   token                              the access token
   workspaces/
-    <task id>/                       the big things of one task
+    <task id>/                       everything else of one task
+      conversations.yml              its conversations and terminals, see "workspaces.yml" below
+      todos.yml                      its todo list, see "workspaces.yml" below
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
         <conversation id>.files/     the files handed over with it: sent along with its messages, or from the draft it was started from (see below)
@@ -45,9 +47,9 @@ Only Hooivork writes here. Claude is told so (in the instructions of Hooivork's 
 it wants to hand to another conversation go through a draft's attachments (see below), not into a folder of its
 own here.
 
-The rule: small things that describe a task go into `workspaces.yml`, anything that grows goes into the task's own
-folder `workspaces/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
-conversation" in [ui.md](ui.md)) moves its entry in `workspaces.yml` and its log or terminal folder along, and the
+The rule: `workspaces.yml` only lists the tasks, everything else of a task goes into its own folder
+`workspaces/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
+conversation" in [ui.md](ui.md)) moves its entry in `conversations.yml` and its log or terminal folder along, and the
 history of its blockers.
 
 `drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and for
@@ -142,10 +144,11 @@ vscode:
 
 ## workspaces.yml
 
-The workspaces of the UI are stored as `tasks`.
+`workspaces.yml` lists the workspaces (tasks in the code). Their conversations and todo lists are in their own
+folders, so an update only rewrites the files it changes, and switching workspaces doesn't mean reading everything.
 
 ```yaml
-tasks:
+workspaces:
   - id: 11d81239-3bb8-4659-a89d-fe5d7328843d   # random UUID, also the name of the task's folder
     title: Fix the frobnicator
     started: 2026-11-27T10:40:37.852Z   # task created
@@ -153,75 +156,91 @@ tasks:
     folders:                            # where it works, see "Workspaces" in ui.md. The first is the primary folder
       - { type: folder, value: ~/projects/hooivork }
       - { type: webhare:module, value: dev }   # or another type from a plugin
-    todos:                              # the task's todo list, see ui.md
-      - id: 9f2c1a7e04b3                # random hex
-        title: Write the tests
-        created: 2026-11-27T11:02:13.000Z
-        done: 2026-11-27T15:40:00.000Z  # only once it's completed
-        createdBy: you                  # who added it: you (in the UI), or Claude:
-        doneBy:                         # who completed it (only once it's completed)
-          convId: 28e9e2cd1569          # Claude in this conversation
-          toolUseId: toolu_01AbC...     # with this tool call (if Claude Code passed its id)
-    conversations:
-      - id: 28e9e2cd1569                # our own id, known before Claude assigns a session id
-        sessionId: b44b4ce4-5336-...    # Claude session id (resume, claude --resume <sessionId>)
-        name: "Fix the frobnicator #1"
-        prompt: ...                     # the first prompt
-        started: 2026-11-27T10:40:42.958Z
-        lastMessage: 2026-11-27T11:02:10.311Z # optional: you sent a message or a turn ended (a terminal: a command
-                                        # ended). Missing for older conversations: `started` counts instead
-        startFolder: /Users/.../x       # where we started it
-        cwd: /Users/.../x               # where its Claude session started (and keeps its transcript), as reported by Claude
-        permissionMode: auto            # optional, otherwise the user's Claude Code settings decide
-        model: haiku                    # optional
-        contextWindow: 1000000          # optional: its model's context window, as Claude Code last reported it
-        unread: true                    # optional: a turn ended while nobody was looking at it
-        question: Which config file     # optional: what Claude wants after its last turn
-        turnState: working              # optional: working, input or error, see "Resume" in conversations.md
-        dismissed: true                 # optional: you dismissed what it wanted, until the next turn
-        archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
-        workLocations:                  # optional: git checkouts Claude listed, see "Work locations" in ui.md
-          - path: /Users/.../hooivork-wt  # the checkout's top folder
-            branch: feature/temporary   # "" when detached
-            added: 2026-11-27T11:30:00.000Z
-        blockers:                       # optional: what it waits for, see "Blockers" in conversations.md
-          - id: 4f1c0a9b2e7d            # random hex, also the name of its history folder
-            summary: wait for #3298     # a few words, shown in the status
-            kind: check                 # check, or time (resolved at nextCheck, without a check)
-            checkPrompt: Look at https://...   # the self-contained instructions of the check ("" for time)
-            state: active               # proposed, active, resolved or stopped
-            created: 2026-12-02T10:00:00.000Z
-            nextCheck: 2026-12-02T10:40:00.000Z
-            interval: 40                # minutes until the check after the next one (doubles up to maxInterval)
-            firstInterval: 10           # the interval it started with (and starts with again when resumed)
-            maxInterval: 240
-            checks: 3                   # all checks, and those since it was accepted or last resumed
-            checksSinceStart: 3
-            tokens: { input: 31200, output: 912, cacheRead: 18000, cacheCreation: 4100 }  # all checks together
-            costUsd: 0.0213
-            lastCheck: 2026-12-02T10:20:00.000Z  # optional, with lastOutcome (resolved, blocked, unknown, error)
-            lastOutcome: blocked
-            lastFinding: No reply yet.  # what the last check found
-            ended: ...                  # optional: when it was resolved or stopped
-            handled: ...                # optional: when you continued or dismissed it; then it's only history
-        summaryResumes:                 # optional: each /resume-after-summary, see "Resuming after a summary" in conversations.md
-          - at: 2026-12-04T09:12:00.000Z
-            sessionId: 7c1d02aa-91f3-...  # the Claude session that was summarized (sessionId above: the one after it)
-            before: { responses: 212, input: 4100, output: 96000, cacheRead: 31000000, cacheWrite: 820000, costUsd: 24.31 }
-                                        # what the whole conversation had used until then (estimated; unpricedModels:
-                                        # the models that aren't in the cost)
-            model: claude-haiku-5-5     # the model that wrote the summary
-            summary: { responses: 1, input: 88000, output: 1900, cacheRead: 0, cacheWrite: 0, costUsd: 0.0098 }
-      - id: b126d0c25465
-        type: terminal                  # a terminal (no type: a Claude conversation)
-        name: Fix the frobnicator shell
-        sessionId: ""                   # unused for terminals, as are prompt, permissionMode and model
-        started: 2026-11-27T16:53:12.000Z
-        startFolder: /Users/.../x       # where the first shell started
-        cwd: /Users/.../x               # the live working folder comes from the terminal's meta.json instead
+```
+
+`workspaces/<task id>/todos.yml`, the task's todo list (see ui.md):
+
+```yaml
+todos:
+  - id: 9f2c1a7e04b3                # random hex
+    title: Write the tests
+    created: 2026-11-27T11:02:13.000Z
+    done: 2026-11-27T15:40:00.000Z  # only once it's completed
+    createdBy: you                  # who added it: you (in the UI), or Claude:
+    doneBy:                         # who completed it (only once it's completed)
+      convId: 28e9e2cd1569          # Claude in this conversation
+      toolUseId: toolu_01AbC...     # with this tool call (if Claude Code passed its id)
+```
+
+`workspaces/<task id>/conversations.yml`, the task's conversations and terminals:
+
+```yaml
+conversations:
+  - id: 28e9e2cd1569                # our own id, known before Claude assigns a session id
+    sessionId: b44b4ce4-5336-...    # Claude session id (resume, claude --resume <sessionId>)
+    name: "Fix the frobnicator #1"
+    prompt: ...                     # the first prompt
+    started: 2026-11-27T10:40:42.958Z
+    lastMessage: 2026-11-27T11:02:10.311Z # optional: you sent a message or a turn ended (a terminal: a command
+                                    # ended). Missing for older conversations: `started` counts instead
+    startFolder: /Users/.../x       # where we started it
+    cwd: /Users/.../x               # where its Claude session started (and keeps its transcript), as reported by Claude
+    permissionMode: auto            # optional, otherwise the user's Claude Code settings decide
+    model: haiku                    # optional
+    contextWindow: 1000000          # optional: its model's context window, as Claude Code last reported it
+    unread: true                    # optional: a turn ended while nobody was looking at it
+    question: Which config file     # optional: what Claude wants after its last turn
+    turnState: working              # optional: working, input or error, see "Resume" in conversations.md
+    dismissed: true                 # optional: you dismissed what it wanted, until the next turn
+    archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
+    workLocations:                  # optional: git checkouts Claude listed, see "Work locations" in ui.md
+      - path: /Users/.../hooivork-wt  # the checkout's top folder
+        branch: feature/temporary   # "" when detached
+        added: 2026-11-27T11:30:00.000Z
+    blockers:                       # optional: what it waits for, see "Blockers" in conversations.md
+      - id: 4f1c0a9b2e7d            # random hex, also the name of its history folder
+        summary: wait for #3298     # a few words, shown in the status
+        kind: check                 # check, or time (resolved at nextCheck, without a check)
+        checkPrompt: Look at https://...   # the self-contained instructions of the check ("" for time)
+        state: active               # proposed, active, resolved or stopped
+        created: 2026-12-02T10:00:00.000Z
+        nextCheck: 2026-12-02T10:40:00.000Z
+        interval: 40                # minutes until the check after the next one (doubles up to maxInterval)
+        firstInterval: 10           # the interval it started with (and starts with again when resumed)
+        maxInterval: 240
+        checks: 3                   # all checks, and those since it was accepted or last resumed
+        checksSinceStart: 3
+        tokens: { input: 31200, output: 912, cacheRead: 18000, cacheCreation: 4100 }  # all checks together
+        costUsd: 0.0213
+        lastCheck: 2026-12-02T10:20:00.000Z  # optional, with lastOutcome (resolved, blocked, unknown, error)
+        lastOutcome: blocked
+        lastFinding: No reply yet.  # what the last check found
+        ended: ...                  # optional: when it was resolved or stopped
+        handled: ...                # optional: when you continued or dismissed it; then it's only history
+    summaryResumes:                 # optional: each /resume-after-summary, see "Resuming after a summary" in conversations.md
+      - at: 2026-12-04T09:12:00.000Z
+        sessionId: 7c1d02aa-91f3-...  # the Claude session that was summarized (sessionId above: the one after it)
+        before: { responses: 212, input: 4100, output: 96000, cacheRead: 31000000, cacheWrite: 820000, costUsd: 24.31 }
+                                    # what the whole conversation had used until then (estimated; unpricedModels:
+                                    # the models that aren't in the cost)
+        model: claude-haiku-5-5     # the model that wrote the summary
+        summary: { responses: 1, input: 88000, output: 1900, cacheRead: 0, cacheWrite: 0, costUsd: 0.0098 }
+  - id: b126d0c25465
+    type: terminal                  # a terminal (no type: a Claude conversation)
+    name: Fix the frobnicator shell
+    sessionId: ""                   # unused for terminals, as are prompt, permissionMode and model
+    started: 2026-11-27T16:53:12.000Z
+    startFolder: /Users/.../x       # where the first shell started
+    cwd: /Users/.../x               # the live working folder comes from the terminal's meta.json instead
 ```
 
 Older versions of the file are converted when they are read:
+
+- Until December 2026 the file held everything, under `tasks` (each with its `conversations` and `todos`). A file
+  with `tasks` is read that way; when the backend first writes it, it writes the conversations and todos to the
+  tasks' folders first, then copies the old file to `workspaces.yml.pre-split` (unless that file already exists) and
+  writes the new one. A task whose id isn't a UUID (it can't have a folder) keeps its conversations and todos in
+  `workspaces.yml`.
 
 - Tasks used to pick one of a list of shared `workspaces:` (`workspace: <its id>`). Each task gets a copy of the
   folders of its workspace; a task whose workspace is gone gets no folders (and shows that it has none until you
@@ -235,7 +254,12 @@ Older versions of the file are converted when they are read:
   So `webhare:module` keeps working when the module moves. The types are described in [plugins.md](plugins.md).
 - `updated` changes when you edit the task (its title or folders), start or remove a conversation, or send a message. Claude's own
   activity inside a turn doesn't change it.
-- The file is written by `updateState` in `src/server/state.ts` only: updates run one at a time, and the file is
-  replaced atomically (written to `workspaces.yml.tmp`, then renamed). The backend is the only writer; don't edit the
-  file while it runs, your change can be overwritten by its next update.
+- The files are written by `updateState` in `src/server/state.ts` only: updates run one at a time, only the files
+  whose content changed are written, and each is replaced atomically (written to `<name>.tmp`, then renamed). The
+  files in the tasks' folders are written before `workspaces.yml`, and a conversation that moves to another task is
+  written to that task first: a crash in between leaves it in both rather than in neither.
+- The backend keeps the state in memory: it reads the files once, and every read gets its own copy of what it has.
+  It only reads them again when `workspaces.yml` was changed by someone else (another inode, size or modification
+  time). Changes to `conversations.yml` and `todos.yml` by anyone else aren't noticed. The backend is the only
+  writer; don't edit the files while it runs, your change can be overwritten (or ignored) by it.
 - Ids end up in paths and arrive from the browser, so `config.ts` checks their format wherever a path is made.
