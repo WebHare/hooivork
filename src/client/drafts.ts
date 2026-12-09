@@ -27,14 +27,14 @@ export interface Draft {
 }
 
 interface DraftKey {
-  taskId: string;
+  workspaceId: string;
   /** A conversation's id, or the id of a draft for a new conversation ("new-<hex>", see isNewDraftId) */
   convId: string;
 }
 
 /** A draft for a new conversation, as a row in the conversation list */
 export interface NewDraftRow {
-  taskId: string;
+  workspaceId: string;
   /** Its id, "new-<hex>" */
   id: string;
   number: number;
@@ -66,7 +66,7 @@ const shared = (import.meta.hot?.data ?? {}) as {
   newRows?: Map<string, NewDraftRow>;
   rowListeners?: Set<() => void>;
 };
-/** The drafts known in this page, by "<task id>/<conversation id>". The latest version: unsaved changes included */
+/** The drafts known in this page, by "<workspace id>/<conversation id>". The latest version: unsaved changes included */
 const drafts = shared.drafts ??= new Map<string, Draft>();
 /** The workspaces whose drafts were fetched (or are being fetched) from the backend */
 const fetched = shared.fetched ??= new Map<string, Promise<void>>();
@@ -85,8 +85,8 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Saves are sent one after the other, so an older version never overwrites a newer one */
 let saving: Promise<void> = Promise.resolve();
 
-function keyOf({ taskId, convId }: DraftKey) {
-  return `${taskId}/${convId}`;
+function keyOf({ workspaceId, convId }: DraftKey) {
+  return `${workspaceId}/${convId}`;
 }
 
 function rowsChanged() {
@@ -96,7 +96,7 @@ function rowsChanged() {
 }
 
 function setNewRow(row: NewDraftRow) {
-  newRows.set(keyOf({ taskId: row.taskId, convId: row.id }), row);
+  newRows.set(keyOf({ workspaceId: row.workspaceId, convId: row.id }), row);
   rowsChanged();
 }
 
@@ -156,7 +156,7 @@ function flushWhileLeaving() {
 function changeDraft(which: DraftKey, change: Partial<Draft>) {
   const key = keyOf(which);
   if (isNewDraftId(which.convId) && !newRows.has(key)) //eg. one that was sent or discarded in another browser
-    setNewRow({ taskId: which.taskId, id: which.convId, number: freeNumber(which.taskId), created: new Date().toISOString() });
+    setNewRow({ workspaceId: which.workspaceId, id: which.convId, number: freeNumber(which.workspaceId), created: new Date().toISOString() });
   const draft = { ...drafts.get(key) ?? emptyDraft, ...change };
   if (!draft.text && !draft.attachments.length && !draft.files?.length)
     drafts.delete(key);
@@ -169,56 +169,56 @@ function changeDraft(which: DraftKey, change: Partial<Draft>) {
 }
 
 /** Fetch the drafts of a workspace from the backend, once. A draft changed in this page meanwhile is kept */
-function fetchDrafts(taskId: string) {
-  let fetching = fetched.get(taskId);
+function fetchDrafts(workspaceId: string) {
+  let fetching = fetched.get(workspaceId);
   if (!fetching) {
-    fetching = api.getDrafts({ taskId }).then(saved => {
+    fetching = api.getDrafts({ workspaceId }).then(saved => {
       for (const [convId, draft] of Object.entries(saved)) {
-        const key = keyOf({ taskId, convId });
+        const key = keyOf({ workspaceId, convId });
         if (!drafts.has(key) && !unsaved.has(key)) {
           drafts.set(key, { ...draft, attachments: [] });
           if (isNewDraftId(convId) && !newRows.has(key))
-            addRowOf(taskId, convId, draft);
+            addRowOf(workspaceId, convId, draft);
         }
       }
     }, () => {
-      fetched.delete(taskId); //try again next time
+      fetched.delete(workspaceId); //try again next time
     });
-    fetched.set(taskId, fetching);
+    fetched.set(workspaceId, fetching);
   }
   return fetching;
 }
 
 /** The row of a draft for a new conversation that the backend has. An empty row you added here that has the same
     number gets another one */
-function addRowOf(taskId: string, id: string, draft: { number?: number; created?: string }) {
-  const number = draft.number ?? freeNumber(taskId);
+function addRowOf(workspaceId: string, id: string, draft: { number?: number; created?: string }) {
+  const number = draft.number ?? freeNumber(workspaceId);
   for (const [key, row] of newRows)
-    if (row.taskId === taskId && row.number === number && !drafts.has(key)) {
+    if (row.workspaceId === workspaceId && row.number === number && !drafts.has(key)) {
       newRows.delete(key);
-      setNewRow({ ...row, number: freeNumber(taskId, number) });
+      setNewRow({ ...row, number: freeNumber(workspaceId, number) });
     }
-  setNewRow({ taskId, id, number, created: draft.created ?? new Date().toISOString() });
+  setNewRow({ workspaceId, id, number, created: draft.created ?? new Date().toISOString() });
 }
 
 /** Claude wrote a draft (see draft_new_conversation in server/tools.ts). Keep what you typed but haven't saved yet,
     and the images of the draft. A workspace whose drafts weren't fetched gets it when they are */
 function showPushedDraft(msg: ServerMessage) {
-  if (msg.type !== "draft" || !fetched.has(msg.taskId))
+  if (msg.type !== "draft" || !fetched.has(msg.workspaceId))
     return;
   const key = keyOf(msg);
   if (unsaved.has(key))
     return;
   drafts.set(key, { ...msg.draft, attachments: drafts.get(key)?.attachments ?? [] });
   if (isNewDraftId(msg.convId) && !newRows.has(key))
-    addRowOf(msg.taskId, msg.convId, msg.draft);
+    addRowOf(msg.workspaceId, msg.convId, msg.draft);
   for (const rerender of rerenders)
     rerender();
 }
 
 /** The lowest number that no draft for a new conversation in the workspace has (besides `taken`) */
-function freeNumber(taskId: string, taken?: number) {
-  const used = new Set([...newRows.values()].filter(row => row.taskId === taskId).map(row => row.number));
+function freeNumber(workspaceId: string, taken?: number) {
+  const used = new Set([...newRows.values()].filter(row => row.workspaceId === workspaceId).map(row => row.number));
   if (taken)
     used.add(taken);
   let number = 1;
@@ -229,15 +229,15 @@ function freeNumber(taskId: string, taken?: number) {
 
 /** Add an empty draft for a new conversation to the workspace, with the lowest free number. Returns its id. Until
     you type in it, it only exists in this page */
-export function addNewDraft(taskId: string) {
+export function addNewDraft(workspaceId: string) {
   const id = `new-${[...crypto.getRandomValues(new Uint8Array(6))].map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
-  setNewRow({ taskId, id, number: freeNumber(taskId), created: new Date().toISOString() });
+  setNewRow({ workspaceId, id, number: freeNumber(workspaceId), created: new Date().toISOString() });
   return id;
 }
 
 /** You left a draft for a new conversation: if it is empty (no text, no images), its row goes away */
-export function forgetEmptyDraft(taskId: string, id: string) {
-  const key = keyOf({ taskId, convId: id });
+export function forgetEmptyDraft(workspaceId: string, id: string) {
+  const key = keyOf({ workspaceId, convId: id });
   if (isNewDraftId(id) && !drafts.has(key))
     deleteNewRow(key);
 }
@@ -253,8 +253,8 @@ export function useNewDraftRows(): NewDraftRow[] {
 }
 
 /** Make sure the drafts of the workspace are fetched, eg. to show its rows when all workspaces are listed */
-export function loadDrafts(taskId: string) {
-  void fetchDrafts(taskId);
+export function loadDrafts(workspaceId: string) {
+  void fetchDrafts(workspaceId);
 }
 
 shared.onLeave = flushWhileLeaving;
@@ -269,12 +269,12 @@ if (!shared.listening) {
 }
 
 /** A conversation moved to another workspace: so does its draft (the backend moved the saved one already) */
-export function moveDraft(convId: string, fromTaskId: string, toTaskId: string) {
-  const from = keyOf({ taskId: fromTaskId, convId });
+export function moveDraft(convId: string, fromWorkspaceId: string, toWorkspaceId: string) {
+  const from = keyOf({ workspaceId: fromWorkspaceId, convId });
   const draft = drafts.get(from);
   if (!draft)
     return;
-  const to = { taskId: toTaskId, convId };
+  const to = { workspaceId: toWorkspaceId, convId };
   drafts.delete(from);
   unsaved.delete(from);
   drafts.set(keyOf(to), draft);
@@ -313,7 +313,7 @@ export function clearDraft(which: DraftKey) {
   if (isNewDraftId(which.convId)) {
     unsaved.delete(cleared);
     flushDrafts();
-    saving = saving.then(() => api.discardDraft({ taskId: which.taskId, draftId: which.convId }).catch(() => undefined));
+    saving = saving.then(() => api.discardDraft({ workspaceId: which.workspaceId, draftId: which.convId }).catch(() => undefined));
   } else {
     unsaved.set(cleared, which);
     flushDrafts();
@@ -324,7 +324,7 @@ export function clearDraft(which: DraftKey) {
 
 /** Remove a file that Claude attached to a draft for a new conversation */
 export async function removeDraftFile(which: DraftKey, name: string) {
-  await api.removeDraftFile({ taskId: which.taskId, draftId: which.convId, name });
+  await api.removeDraftFile({ workspaceId: which.workspaceId, draftId: which.convId, name });
   const draft = drafts.get(keyOf(which));
   if (draft)
     changeDraft(which, { files: draft.files?.filter(file => file.name !== name) });
@@ -334,30 +334,30 @@ export async function removeDraftFile(which: DraftKey, name: string) {
 
 /** Whether there is a draft (text, images or files) for the conversation, as far as this page knows: a workspace's drafts
     are only known once it was selected */
-export function hasDraft(taskId: string, convId: string) {
-  return drafts.has(keyOf({ taskId, convId }));
+export function hasDraft(workspaceId: string, convId: string) {
+  return drafts.has(keyOf({ workspaceId, convId }));
 }
 
 /** The draft in the message box for the conversation (or a draft id: a new conversation in the workspace). Give
     `textareaRef` to the message box's textarea, and call `onChange` and `onSelect` from it: the draft records the
     selection and restores it when you come back to it */
-export function useDraft(taskId: string, convId: string) {
+export function useDraft(workspaceId: string, convId: string) {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /** Set the textarea's selection to the draft's after the next render */
   const restoreSelection = useRef(true);
   const restoreTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const key = keyOf({ taskId, convId });
-  const draft = taskId ? drafts.get(key) ?? emptyDraft : emptyDraft;
+  const key = keyOf({ workspaceId, convId });
+  const draft = workspaceId ? drafts.get(key) ?? emptyDraft : emptyDraft;
 
   //Switched: save what you typed in the previous one right away, and show this one (once it's fetched)
   useLayoutEffect(() => {
     flushDrafts();
     restoreSelection.current = true;
-    if (!taskId)
+    if (!workspaceId)
       return;
     let current = true;
-    void fetchDrafts(taskId).then(() => {
+    void fetchDrafts(workspaceId).then(() => {
       if (current) {
         restoreSelection.current = true;
         rerender();
@@ -366,7 +366,7 @@ export function useDraft(taskId: string, convId: string) {
     return () => {
       current = false;
     };
-  }, [taskId, convId]);
+  }, [workspaceId, convId]);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;
@@ -397,15 +397,15 @@ export function useDraft(taskId: string, convId: string) {
 
   /** Record the text and selection as they are in the textarea now */
   const record = useCallback((text: string) => {
-    if (!taskId)
+    if (!workspaceId)
       return;
     const textarea = textareaRef.current;
     const selection = textarea && textarea.value === text
       ? { selectionStart: textarea.selectionStart, selectionEnd: textarea.selectionEnd, selectionDirection: textarea.selectionDirection }
       : { selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" as const };
-    changeDraft({ taskId, convId }, { text, ...selection });
+    changeDraft({ workspaceId, convId }, { text, ...selection });
     rerender();
-  }, [taskId, convId]);
+  }, [workspaceId, convId]);
 
   /** The text was typed in the textarea */
   const onChange = record;
@@ -420,20 +420,20 @@ export function useDraft(taskId: string, convId: string) {
 
   /** Replace the text, with the cursor at its end */
   const setText = useCallback((text: string) => {
-    if (!taskId)
+    if (!workspaceId)
       return;
-    changeDraft({ taskId, convId }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+    changeDraft({ workspaceId, convId }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
     restoreSelection.current = true;
     rerender();
-  }, [taskId, convId]);
+  }, [workspaceId, convId]);
 
   /** Change the attached images and files. Those that were still being read when you switched go to the draft they were added to */
   const setAttachments = useCallback((update: (attachments: Attachment[]) => Attachment[]) => {
-    if (!taskId)
+    if (!workspaceId)
       return;
-    changeDraft({ taskId, convId }, { attachments: update(drafts.get(keyOf({ taskId, convId }))?.attachments ?? []) });
+    changeDraft({ workspaceId, convId }, { attachments: update(drafts.get(keyOf({ workspaceId, convId }))?.attachments ?? []) });
     rerender();
-  }, [taskId, convId]);
+  }, [workspaceId, convId]);
 
   /** Throw away a draft (this one or another), eg. once it was sent. Saved right away */
   const clear = useCallback((which: DraftKey) => {

@@ -1,6 +1,6 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
    - show_image puts an image file in the chat (imagetool.ts)
-   - add_todo, list_todos and set_todo_done work on the task's todo list, the user's todos and reminders (todos.ts)
+   - add_todo, list_todos and set_todo_done work on the workspace's todo list, the user's todos and reminders (todos.ts)
    - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
@@ -19,7 +19,7 @@ import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
 import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes, maxDraftFiles, maxDraftFilesBytes } from "./drafts.ts";
 import { getBaseUrl } from "./config.ts";
-import { describeWorkFolder, readState, type Conversation, type Task, type TodoActor } from "./state.ts";
+import { describeWorkFolder, readState, type Conversation, type Workspace, type TodoActor } from "./state.ts";
 import { conversationIdOfDraft, conversationUrl } from "../shared/links.ts";
 import { splitMcpToolName } from "../shared/settings.ts";
 import { addTodo, listTodos, setTodoDone } from "./todos.ts";
@@ -31,7 +31,7 @@ import { requestRestart, type RestartAnswer } from "./restart.ts";
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 
-/** The tools that never need permission: they only read a file or the list of workspaces, or only change the task's
+/** The tools that never need permission: they only read a file or the list of workspaces, or only change the workspace's
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
     the user to restart the backend (a dialog: the user decides) */
@@ -70,8 +70,8 @@ function claudeActor(convId: string, extra: unknown): TodoActor {
   return typeof toolUseId === "string" && toolUseId ? { convId, toolUseId } : { convId };
 }
 
-/** The todo tools, for the task the conversation `convId` belongs to */
-export function todoTools(taskId: string, convId: string) {
+/** The todo tools, for the workspace the conversation `convId` belongs to */
+export function todoTools(workspaceId: string, convId: string) {
   return {
     addTodo: tool("add_todo",
       "Add an item to the user's todo list of this workspace, which they see next to this conversation in Hooivork. Use it when the user asks you to remind them of something or to add something to their list. Also use it on your own, before ending your turn, for every step your reply leaves for the user to do: eg. store a secret in 1Password, fill in placeholder config values, rotate a leaked credential, run a command on a server, verify something after a deploy. Tell them you added it. Not for your own work steps. Items have no due date or time: if when matters, say it in the title.",
@@ -80,7 +80,7 @@ export function todoTools(taskId: string, convId: string) {
       },
       async ({ title }, extra) => {
         try {
-          await addTodo(taskId, title, claudeActor(convId, extra));
+          await addTodo(workspaceId, title, claudeActor(convId, extra));
           return { content: [{ type: "text", text: `Added to the todo list: ${title.trim()}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -94,7 +94,7 @@ export function todoTools(taskId: string, convId: string) {
       },
       async ({ include_completed }) => {
         try {
-          const items = (await listTodos(taskId)).filter(item => include_completed || !item.done);
+          const items = (await listTodos(workspaceId)).filter(item => include_completed || !item.done);
           const text = items.length
             ? items.map(item => item.done ? `- [x] ${item.title} (completed ${item.done}, id ${item.id})` : `- [ ] ${item.title} (id ${item.id})`).join("\n")
             : include_completed ? "The todo list is empty." : "Nothing left to do on the todo list.";
@@ -112,8 +112,8 @@ export function todoTools(taskId: string, convId: string) {
       },
       async ({ todo_id, done }, extra) => {
         try {
-          await setTodoDone(taskId, todo_id, done, claudeActor(convId, extra));
-          const title = (await listTodos(taskId)).find(item => item.id === todo_id)?.title ?? todo_id;
+          await setTodoDone(workspaceId, todo_id, done, claudeActor(convId, extra));
+          const title = (await listTodos(workspaceId)).find(item => item.id === todo_id)?.title ?? todo_id;
           return { content: [{ type: "text", text: done ? `Completed on the todo list: ${title}` : `Back on the todo list: ${title}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -124,8 +124,8 @@ export function todoTools(taskId: string, convId: string) {
 }
 
 /** The link that opens a workspace, or one of its conversations, in Hooivork */
-export function linkTo(taskId: string, convId = "") {
-  return conversationUrl(getBaseUrl(), { taskId, convId });
+export function linkTo(workspaceId: string, convId = "") {
+  return conversationUrl(getBaseUrl(), { workspaceId, convId });
 }
 
 /** At most this many conversations are listed by default */
@@ -146,12 +146,12 @@ function matchesQuery(conv: Conversation, words: string[]) {
 }
 
 /** A conversation as list_conversations lists it */
-function describeConversation(task: Task, conv: Conversation, own: { taskId: string; convId: string }) {
+function describeConversation(workspace: Workspace, conv: Conversation, own: { workspaceId: string; convId: string }) {
   return [
     `- ${conv.name || "(no name yet)"}${conv.id === own.convId ? " (this conversation)" : ""}`,
-    `  link: ${linkTo(task.id, conv.id)}`,
+    `  link: ${linkTo(workspace.id, conv.id)}`,
     `  id: ${conv.id}`,
-    `  workspace: ${task.title} (id ${task.id}${task.id === own.taskId ? ", this conversation's workspace" : ""})`,
+    `  workspace: ${workspace.title} (id ${workspace.id}${workspace.id === own.workspaceId ? ", this conversation's workspace" : ""})`,
     `  first prompt: ${oneLine(conv.prompt, promptLength) || "(none)"}`,
     `  started: ${conv.started}`,
     `  last message: ${conv.lastMessage ?? conv.started}`,
@@ -161,25 +161,25 @@ function describeConversation(task: Task, conv: Conversation, own: { taskId: str
   ].join("\n");
 }
 
-/** The workspace tools. taskId: the task the conversation belongs to, convId the conversation */
-export function workspaceTools(taskId: string, convId = "") {
+/** The workspace tools. workspaceId: the workspace the conversation belongs to, convId the conversation */
+export function workspaceTools(workspaceId: string, convId = "") {
   return {
     listWorkspaces: tool("list_workspaces",
       "List all workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and how many drafts for new conversations wait for the user.",
       {},
       async () => {
         try {
-          const { tasks } = await readState();
-          const lines = await Promise.all(tasks.map(async task => {
-            const folders = task.folders.map(describeWorkFolder).join(", ");
-            const conversations = task.conversations.filter(conv => !conv.archived).length;
+          const { workspaces } = await readState();
+          const lines = await Promise.all(workspaces.map(async workspace => {
+            const folders = workspace.folders.map(describeWorkFolder).join(", ");
+            const conversations = workspace.conversations.filter(conv => !conv.archived).length;
             return [
-              `- ${task.title}${task.id === taskId ? " (this conversation's workspace)" : ""}`,
-              `  id: ${task.id}`,
-              `  link: ${linkTo(task.id)}`,
+              `- ${workspace.title}${workspace.id === workspaceId ? " (this conversation's workspace)" : ""}`,
+              `  id: ${workspace.id}`,
+              `  link: ${linkTo(workspace.id)}`,
               `  folders: ${folders || "none"}`,
               `  conversations: ${conversations}`,
-              ...await countNewConversationDrafts(task.id).then(count => count ? [`  drafts for new conversations: ${count}`] : [])
+              ...await countNewConversationDrafts(workspace.id).then(count => count ? [`  drafts for new conversations: ${count}`] : [])
             ].join("\n");
           }));
           return { content: [{ type: "text", text: lines.length ? lines.join("\n") : "There are no workspaces." }] };
@@ -198,19 +198,19 @@ export function workspaceTools(taskId: string, convId = "") {
       },
       async ({ workspace_id, query, include_archived, limit }) => {
         try {
-          const { tasks } = await readState();
+          const { workspaces } = await readState();
           const target = workspace_id?.trim();
-          if (target && !tasks.some(t => t.id === target))
+          if (target && !workspaces.some(t => t.id === target))
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
           const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
           /** Looked up by its id or session id: also when it's archived */
           const isExactId = (conv: Conversation) => words.length === 1 && (conv.id === words[0] || conv.sessionId === words[0]);
-          const found = tasks.filter(task => !target || task.id === target)
-            .flatMap(task => task.conversations.map(conv => ({ task, conv })))
+          const found = workspaces.filter(workspace => !target || workspace.id === target)
+            .flatMap(workspace => workspace.conversations.map(conv => ({ workspace, conv })))
             .filter(({ conv }) => conv.type !== "terminal" && (include_archived || !conv.archived || isExactId(conv)) && matchesQuery(conv, words))
             .sort((a, b) => (b.conv.lastMessage ?? b.conv.started).localeCompare(a.conv.lastMessage ?? a.conv.started));
           const max = limit ?? defaultConversationLimit;
-          const shown = found.slice(0, max).map(({ task, conv }) => describeConversation(task, conv, { taskId, convId }));
+          const shown = found.slice(0, max).map(({ workspace, conv }) => describeConversation(workspace, conv, { workspaceId, convId }));
           if (!shown.length)
             return { content: [{ type: "text", text: `No conversations found${include_archived ? "" : " (archived ones left out: use include_archived)"}.` }] };
           const more = found.length > max ? `\n\n${found.length - max} more: use a query or a higher limit.` : "";
@@ -229,13 +229,13 @@ export function workspaceTools(taskId: string, convId = "") {
       },
       async ({ workspace_id, prompt, attachments }) => {
         try {
-          const target = workspace_id?.trim() || taskId;
-          const task = (await readState()).tasks.find(t => t.id === target);
-          if (!task)
+          const target = workspace_id?.trim() || workspaceId;
+          const workspace = (await readState()).workspaces.find(t => t.id === target);
+          if (!workspace)
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
-          const { id, number, files } = await addNewConversationDraft(task.id, prompt, attachments);
+          const { id, number, files } = await addNewConversationDraft(workspace.id, prompt, attachments);
           const attached = files.length ? ` with ${files.length === 1 ? "1 attached file" : `${files.length} attached files`}` : "";
-          return { content: [{ type: "text", text: `The prompt is in Draft #${number}${attached}, a draft for a new conversation in workspace '${task.title}' (${linkTo(task.id)}). The user decides whether to send it. Its link, which opens the draft now and the conversation once the user sends it: ${linkTo(task.id, conversationIdOfDraft(id))}` }] };
+          return { content: [{ type: "text", text: `The prompt is in Draft #${number}${attached}, a draft for a new conversation in workspace '${workspace.title}' (${linkTo(workspace.id)}). The user decides whether to send it. Its link, which opens the draft now and the conversation once the user sends it: ${linkTo(workspace.id, conversationIdOfDraft(id))}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }
@@ -275,7 +275,7 @@ export function describeCheckMcpTools(names: readonly string[]) {
 
 /** The register_blocker tool. `approve` tells whether the user asked for the blocker with /blocked in this turn (it
     uses that up): then it is checked right away, otherwise it is a proposal */
-export function blockerTool(taskId: string, convId: string, approve: () => boolean, checkMcpTools: readonly string[] = []) {
+export function blockerTool(workspaceId: string, convId: string, approve: () => boolean, checkMcpTools: readonly string[] = []) {
   return tool("register_blocker",
     `Register what this conversation waits for, so Hooivork checks it on a schedule and tells the user when it is resolved; the user then continues the conversation (you never continue by yourself). Call it when the user marks the conversation as blocked with /blocked; then it's checked right away. You may also call it yourself when you can't go on until something outside your control happens; that's a proposal the user must accept first, so tell them. The check runs WITHOUT this conversation's context, by a smaller model that may only read: files, web pages, git/gh/glab commands that only read (eg. git log, gh pr view, glab ci list, gh api GET) and curl GET, but no other shell commands; ${describeCheckMcpTools(checkMcpTools)}: check_prompt must say exactly what to look at (full URLs, ids, branch, folder) and when the blocker counts as resolved. A blocker that only waits for a time (eg. 'at 9:00 update the server') needs no check: use kind 'time' with the time in first_check_at. After each check that finds it still blocked, the interval doubles, up to max_interval_minutes.`,
     {
@@ -290,7 +290,7 @@ export function blockerTool(taskId: string, convId: string, approve: () => boole
     async input => {
       try {
         const approved = approve();
-        const blocker = await addBlocker(taskId, convId, {
+        const blocker = await addBlocker(workspaceId, convId, {
           summary: input.summary,
           kind: input.kind,
           checkPrompt: input.check_prompt,
@@ -315,7 +315,7 @@ export function blockerTool(taskId: string, convId: string, approve: () => boole
 }
 
 /** The restart_hooivork tool: asks the user to restart Hooivork's backend (see restart.ts) */
-export function restartTool(taskId: string, convId: string) {
+export function restartTool(workspaceId: string, convId: string) {
   return tool("restart_hooivork",
     "Ask the user to restart Hooivork's backend: Hooivork shows them a dialog with your reason, and they choose to restart now or cancel. ONLY for when you work on Hooivork's own source code and a change you made needs a restart to take effect: a change to its backend (src/server, src/shared, src/plugins). UI changes (src/client) are hot-reloaded and need no restart. It waits for the user's answer. A restart ends every shell and cuts off every running Claude turn, this one too (the conversation can be continued after it), so call it as the very last step, after you finished and verified your work (the restarted backend must start) and told the user what you did: you may not get to say anything after it. When the user cancels, it tells you so. It refuses (and tells why) when Hooivork can't restart itself; then ask the user to restart it by hand.",
     {
@@ -326,10 +326,10 @@ export function restartTool(taskId: string, convId: string) {
         if (!reason.trim())
           throw new Error("Give the reason for the restart");
         const state = await readState();
-        const task = state.tasks.find(t => t.id === taskId);
-        const conv = task?.conversations.find(c => c.id === convId);
+        const workspace = state.workspaces.find(t => t.id === workspaceId);
+        const conv = workspace?.conversations.find(c => c.id === convId);
         const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
-        const { answer } = requestRestart({ reason: reason.trim(), taskId, convId, conversation: conv?.name ?? "", workspace: task?.title ?? "" }, signal);
+        const { answer } = requestRestart({ reason: reason.trim(), workspaceId, convId, conversation: conv?.name ?? "", workspaceTitle: workspace?.title ?? "" }, signal);
         const text: Record<RestartAnswer, string> = {
           cancelled: "The user cancelled the restart. Hooivork's backend keeps running without your changes to it until it is restarted. Don't ask again unless the user asks you to.",
           replaced: "Another conversation asked for a restart after you, and the user answers that request instead. Don't ask again unless the user asks you to.",
@@ -344,12 +344,12 @@ export function restartTool(taskId: string, convId: string) {
 }
 
 /** The server's instructions for a conversation: toolInstructions, and the conversation's own link */
-export function instructionsFor(taskId: string, convId: string) {
-  return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(taskId, convId)}, and its workspace's ${linkTo(taskId)}.`;
+export function instructionsFor(workspaceId: string, convId: string) {
+  return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(workspaceId, convId)}, and its workspace's ${linkTo(workspaceId)}.`;
 }
 
 /** The add_work_location tool. `cwd` is the folder the conversation runs in: a relative folder is relative to it */
-export function workLocationTools(taskId: string, convId: string, cwd: string) {
+export function workLocationTools(workspaceId: string, convId: string, cwd: string) {
   return {
     addWorkLocation: tool("add_work_location",
       "Report use of a temporary git checkout (eg git worktree or git clone or first use of a pre-existing checkout) to Hooivork, so user can view changes made there. Doesn't change anything on disk",
@@ -360,7 +360,7 @@ export function workLocationTools(taskId: string, convId: string, cwd: string) {
         try {
           if (!folder.trim())
             throw new Error("No folder given");
-          const top = await addWorkLocation(taskId, convId, path.resolve(cwd, folder.trim()));
+          const top = await addWorkLocation(workspaceId, convId, path.resolve(cwd, folder.trim()));
           return { content: [{ type: "text", text: `Listed the checkout ${top} in this conversation's folders.` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -372,11 +372,11 @@ export function workLocationTools(taskId: string, convId: string, cwd: string) {
 
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
     see archiveTool, `approveBlocker`: see blockerTool */
-export function createToolServer({ cwd, taskId, convId, archive, approveBlocker, checkMcpTools = [] }: { cwd: string; taskId: string; convId: string; archive: () => string; approveBlocker: () => boolean; checkMcpTools?: readonly string[] }) {
+export function createToolServer({ cwd, workspaceId, convId, archive, approveBlocker, checkMcpTools = [] }: { cwd: string; workspaceId: string; convId: string; archive: () => string; approveBlocker: () => boolean; checkMcpTools?: readonly string[] }) {
   return createSdkMcpServer({
     name: toolServerName,
     version: "1.0.0",
-    instructions: instructionsFor(taskId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(taskId, convId)), ...Object.values(workspaceTools(taskId, convId)), archiveTool(archive), blockerTool(taskId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(taskId, convId, cwd)), restartTool(taskId, convId)]
+    instructions: instructionsFor(workspaceId, convId),
+    tools: [showImageTool(cwd), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), archiveTool(archive), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId)]
   });
 }

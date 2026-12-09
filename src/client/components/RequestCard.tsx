@@ -11,7 +11,7 @@ import { api } from "../api.ts";
 const other = "\u0000other"; //the choice key of "Other"
 
 interface Props {
-  taskId: string;
+  workspaceId: string;
   convId: string;
   request: PendingRequest;
 }
@@ -22,14 +22,14 @@ export function RequestCard(props: Props) {
     : <PermissionCard {...props} request={props.request} />;
 }
 
-function useAnswer({ taskId, convId, request }: Props) {
+function useAnswer({ workspaceId, convId, request }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function send(answer: { allow: boolean; answers?: Record<string, string>; message?: string; always?: boolean }) {
     setBusy(true);
     setError("");
     try {
-      await api.answerRequest({ taskId, convId, requestId: request.id, ...answer });
+      await api.answerRequest({ workspaceId, convId, requestId: request.id, ...answer });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

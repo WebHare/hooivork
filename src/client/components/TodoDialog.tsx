@@ -16,9 +16,9 @@ function ActorLine({ actor, onOpen }: { actor: TodoRow["createdBy"]; onOpen: (li
     return null;
   if (actor.by === "you")
     return <div className="todo-props__by">by you</div>;
-  if (!actor.taskId)
+  if (!actor.workspaceId)
     return <div className="todo-props__by">by Claude, in a conversation that no longer exists</div>;
-  const link: ConversationLink = { taskId: actor.taskId, convId: actor.convId, ...actor.toolUseId && { anchor: actor.toolUseId } };
+  const link: ConversationLink = { workspaceId: actor.workspaceId, convId: actor.convId, ...actor.toolUseId && { anchor: actor.toolUseId } };
   return <div className="todo-props__by">
     by Claude in <a href={conversationHash(link)} title={actor.toolUseId ? "Open the conversation at this spot" : "Open the conversation"}
       onClick={event => {
@@ -28,7 +28,7 @@ function ActorLine({ actor, onOpen }: { actor: TodoRow["createdBy"]; onOpen: (li
   </div>;
 }
 
-export function TodoDialog({ taskId, todo, onClose }: { taskId: string; todo: TodoRow; onClose: () => void }) {
+export function TodoDialog({ workspaceId, todo, onClose }: { workspaceId: string; todo: TodoRow; onClose: () => void }) {
   const [title, setTitle] = useState(todo.title);
   const [done, setDone] = useState(Boolean(todo.done));
 
@@ -38,7 +38,7 @@ export function TodoDialog({ taskId, todo, onClose }: { taskId: string; todo: To
     if (!newTitle)
       throw new Error("A todo item needs a title");
     if (newTitle !== todo.title || done !== Boolean(todo.done))
-      await api.updateTodo({ taskId, todoId: todo.id, ...newTitle !== todo.title && { title: newTitle }, ...done !== Boolean(todo.done) && { done } });
+      await api.updateTodo({ workspaceId, todoId: todo.id, ...newTitle !== todo.title && { title: newTitle }, ...done !== Boolean(todo.done) && { done } });
   }
 
   function open(link: ConversationLink) {

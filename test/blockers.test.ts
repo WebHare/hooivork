@@ -47,13 +47,13 @@ async function setup(answers: string[] = []) {
   const check = fakeCheck(answers);
   const blockerRunner = new BlockerRunner({ query: check.query });
   const api = createAPI({ conversations: runner, terminals: {} as never, blockers: blockerRunner });
-  const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: home }] });
-  const convId = await api.startConversation({ taskId, prompt: "Go" });
+  const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: home }] });
+  const convId = await api.startConversation({ workspaceId, prompt: "Go" });
   await until(runner, convId, l => !l.running);
-  const row = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
-  const task = async () => (await api.listTasks()).find(t => t.id === taskId)!;
+  const row = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  const workspace = async () => (await api.listWorkspaces()).find(t => t.id === workspaceId)!;
   after(() => blockerRunner.close());
-  return { runner, blockerRunner, api, taskId, convId, row, task, check };
+  return { runner, blockerRunner, api, workspaceId, convId, row, workspace, check };
 }
 
 /** Make a blocker due now */
@@ -65,9 +65,9 @@ async function makeDue(convId: string) {
 }
 
 test("/blocked needs a reason", async () => {
-  const { api, taskId, convId } = await setup();
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "/blocked" }), /Say what the conversation waits for/);
-  await assert.rejects(api.sendMessage({ taskId, convId, text: " /blocked \n " }), /Say what the conversation waits for/);
+  const { api, workspaceId, convId } = await setup();
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "/blocked" }), /Say what the conversation waits for/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: " /blocked \n " }), /Say what the conversation waits for/);
 });
 
 test("The answer of a check is parsed; anything else is unknown", () => {
@@ -95,7 +95,7 @@ test("A new blocker is checked, its intervals are clamped, and a time blocker ne
 });
 
 test("/blocked lets Claude register an active blocker; otherwise it's a proposal", async () => {
-  const { runner, api, taskId, convId } = await setup();
+  const { runner, api, workspaceId, convId } = await setup();
   //The fake Claude doesn't call tools: ask the runner as register_blocker does, while the turn runs
   let approved: boolean[] = [];
   const holdScript: Script = async function* (turn) {
@@ -105,49 +105,49 @@ test("/blocked lets Claude register an active blocker; otherwise it's a proposal
   };
   //Replace the query of the runner for this turn
   (runner as unknown as { query: QueryFunction }).query = fakeClaude(holdScript).query;
-  await api.sendMessage({ taskId, convId, text: "/blocked waiting for the pipeline" });
+  await api.sendMessage({ workspaceId, convId, text: "/blocked waiting for the pipeline" });
   await until(runner, convId, l => !l.running);
   assert.deepEqual(approved, [true, false], "only the first blocker of the turn is accepted");
 
-  await api.sendMessage({ taskId, convId, text: "Something else" });
+  await api.sendMessage({ workspaceId, convId, text: "Something else" });
   await until(runner, convId, l => !l.running);
   assert.deepEqual(approved, [false, false], "without /blocked: a proposal");
 
-  await assert.rejects(api.startConversation({ taskId, prompt: "/blocked wait" }), /has started/);
+  await assert.rejects(api.startConversation({ workspaceId, prompt: "/blocked wait" }), /has started/);
 });
 
 test("A proposal makes the conversation wait for you; accepting it makes it Blocked", async () => {
-  const { api, taskId, convId, row, task } = await setup();
-  const blocker = await addBlocker(taskId, convId, { summary: "wait for CI", kind: "check", checkPrompt: "Look at the pipeline" }, true);
+  const { api, workspaceId, convId, row, workspace } = await setup();
+  const blocker = await addBlocker(workspaceId, convId, { summary: "wait for CI", kind: "check", checkPrompt: "Look at the pipeline" }, true);
   assert.equal((await row()).status, "question");
   assert.equal((await row()).statusDetail, "accept blocker wait for CI");
-  await api.acceptBlocker({ taskId, convId, blockerId: blocker.id });
+  await api.acceptBlocker({ workspaceId, convId, blockerId: blocker.id });
   const r = await row();
   assert.equal(r.status, "blocked");
   assert.equal(r.statusLabel, "Blocked");
   assert.equal(r.statusDetail, "wait for CI");
   assert.equal(r.canArchive, false, "not while it waits for a blocker");
-  assert.equal((await task()).status, "blocked");
-  assert.equal((await task()).statusDetail, "wait for CI");
+  assert.equal((await workspace()).status, "blocked");
+  assert.equal((await workspace()).statusDetail, "wait for CI");
 
-  await addBlocker(taskId, convId, { summary: "wait for Jan", kind: "check", checkPrompt: "Look" }, false);
+  await addBlocker(workspaceId, convId, { summary: "wait for Jan", kind: "check", checkPrompt: "Look" }, false);
   assert.equal((await row()).statusLabel, "2 blockers");
 
   //Dismissing rejects a proposal
-  await addBlocker(taskId, convId, { summary: "maybe", kind: "check", checkPrompt: "Look" }, true);
+  await addBlocker(workspaceId, convId, { summary: "maybe", kind: "check", checkPrompt: "Look" }, true);
   assert.equal((await row()).status, "question");
-  await api.dismissConversation({ taskId, convId });
+  await api.dismissConversation({ workspaceId, convId });
   assert.equal((await row()).status, "blocked");
   assert.equal((await row()).blockers.length, 2);
 });
 
 test("A check that finds it still blocked backs off; a resolved one makes the conversation Unblocked", async () => {
-  const { blockerRunner, api, taskId, convId, row, task, check } = await setup(["BLOCKED\nStill running", "RESOLVED\nThe pipeline passed."]);
+  const { blockerRunner, api, workspaceId, convId, row, workspace, check } = await setup(["BLOCKED\nStill running", "RESOLVED\nThe pipeline passed."]);
   const attention: unknown[] = [];
   const unblocked: string[] = [];
   blockerRunner.on("attention", (_t, _c, a) => attention.push(a));
   blockerRunner.on("unblocked", (_t, c) => unblocked.push(c));
-  const blocker = await addBlocker(taskId, convId, { summary: "wait for CI", kind: "check", checkPrompt: "Look at pipeline 42", intervalMinutes: 10, maxIntervalMinutes: 30 }, false);
+  const blocker = await addBlocker(workspaceId, convId, { summary: "wait for CI", kind: "check", checkPrompt: "Look at pipeline 42", intervalMinutes: 10, maxIntervalMinutes: 30 }, false);
   blockerRunner.start();
 
   await makeDue(convId);
@@ -178,24 +178,24 @@ test("A check that finds it still blocked backs off; a resolved one makes the co
   assert.ok(Math.abs(b.costUsd - 0.004) < 1e-9);
   assert.match(b.continueMessage, /The blocker "wait for CI" is resolved: The pipeline passed\./);
   assert.equal((await row()).statusLabel, "Unblocked");
-  assert.equal((await task()).status, "unblocked");
+  assert.equal((await workspace()).status, "unblocked");
   assert.deepEqual(unblocked, [convId]);
   assert.deepEqual(attention, [{ kind: "unblocked", text: "Unblocked: wait for CI (The pipeline passed.)" }]);
   assert.equal((await row()).canDismiss, true);
 
   //The history: newest first, with the outcome; one check as chat items
-  const checks = await api.listBlockerChecks({ taskId, convId, blockerId: blocker.id });
+  const checks = await api.listBlockerChecks({ workspaceId, convId, blockerId: blocker.id });
   assert.deepEqual(checks.map(c => c.outcome), ["resolved", "blocked"]);
   assert.equal(checks[0].tokens.output, 20);
-  const items = await api.getBlockerCheck({ taskId, convId, blockerId: blocker.id, checkId: checks[1].id });
+  const items = await api.getBlockerCheck({ workspaceId, convId, blockerId: blocker.id, checkId: checks[1].id });
   assert.equal(items[0].role, "user");
   assert.match(items[0].html, /Look at pipeline 42/);
   assert.ok(items.some(item => item.role === "assistant" && item.html.includes("Looking…")));
   assert.match(items.at(-1)!.html, /BLOCKED/);
-  await assert.rejects(api.getBlockerCheck({ taskId, convId, blockerId: blocker.id, checkId: "../../x" }), /Invalid check id/);
+  await assert.rejects(api.getBlockerCheck({ workspaceId, convId, blockerId: blocker.id, checkId: "../../x" }), /Invalid check id/);
 
   //You continue it: the blocker is over, and kept for its history
-  await api.sendMessage({ taskId, convId, text: b.continueMessage });
+  await api.sendMessage({ workspaceId, convId, text: b.continueMessage });
   await eventually(async () => assert.ok((await row()).blockers[0].handled));
   assert.notEqual((await row()).status, "unblocked");
 });
@@ -203,8 +203,8 @@ test("A check that finds it still blocked backs off; a resolved one makes the co
 test("A blocker stops after the maximum number of checks, and can be resumed", async () => {
   await updateSettings({ blockerMaxChecks: 2 });
   try {
-    const { blockerRunner, api, taskId, convId, row } = await setup(["BLOCKED\na", "UNKNOWN\nb", "BLOCKED\nc", "BLOCKED\nd"]);
-    const blocker = await addBlocker(taskId, convId, { summary: "wait", kind: "check", checkPrompt: "Look" }, false);
+    const { blockerRunner, api, workspaceId, convId, row } = await setup(["BLOCKED\na", "UNKNOWN\nb", "BLOCKED\nc", "BLOCKED\nd"]);
+    const blocker = await addBlocker(workspaceId, convId, { summary: "wait", kind: "check", checkPrompt: "Look" }, false);
     blockerRunner.start();
     for (let i = 1; i <= 2; ++i) {
       await makeDue(convId);
@@ -216,32 +216,32 @@ test("A blocker stops after the maximum number of checks, and can be resumed", a
     assert.equal(r.status, "unblocked");
     assert.equal(r.statusLabel, "Blocker stopped");
     //Resuming checks right away, as many times as at the start
-    await api.resumeBlocker({ taskId, convId, blockerId: blocker.id });
+    await api.resumeBlocker({ workspaceId, convId, blockerId: blocker.id });
     await eventually(async () => assert.equal((await row()).blockers[0].checks, 3), 2000);
     assert.equal((await row()).blockers[0].state, "active");
     assert.equal((await row()).blockers[0].checksSinceStart, 1);
 
     //Check now: outside the schedule, which stays as it is
     const scheduled = (await row()).blockers[0].nextCheck;
-    await api.checkBlockerNow({ taskId, convId, blockerId: blocker.id });
+    await api.checkBlockerNow({ workspaceId, convId, blockerId: blocker.id });
     await eventually(async () => assert.equal((await row()).blockers[0].checks, 4), 2000);
     assert.equal((await row()).blockers[0].nextCheck, scheduled);
     assert.equal((await row()).blockers[0].state, "stopped", "Check now counts too");
     //Only the newest checks keep their history
-    await eventually(async () => assert.equal(readdirSync(getBlockerDir(taskId, convId, blocker.id)).length, 2));
+    await eventually(async () => assert.equal(readdirSync(getBlockerDir(workspaceId, convId, blocker.id)).length, 2));
 
-    await api.removeBlocker({ taskId, convId, blockerId: blocker.id });
+    await api.removeBlocker({ workspaceId, convId, blockerId: blocker.id });
     assert.equal((await row()).blockers.length, 0);
-    assert.equal(existsSync(getBlockerDir(taskId, convId, blocker.id)), false, "its history is removed too");
+    assert.equal(existsSync(getBlockerDir(workspaceId, convId, blocker.id)), false, "its history is removed too");
   } finally {
     await updateSettings({ blockerMaxChecks: 50 });
   }
 });
 
 test("A time blocker is resolved when its time comes, without a check", async () => {
-  const { blockerRunner, taskId, convId, row, check, api } = await setup();
-  const blocker = await addBlocker(taskId, convId, { summary: "wait until 9:00", kind: "time", firstCheckInMinutes: 60 }, false);
-  await assert.rejects(api.checkBlockerNow({ taskId, convId, blockerId: blocker.id }), /waits for a time/);
+  const { blockerRunner, workspaceId, convId, row, check, api } = await setup();
+  const blocker = await addBlocker(workspaceId, convId, { summary: "wait until 9:00", kind: "time", firstCheckInMinutes: 60 }, false);
+  await assert.rejects(api.checkBlockerNow({ workspaceId, convId, blockerId: blocker.id }), /waits for a time/);
   blockerRunner.start();
   await makeDue(convId);
   blockerRunner.reschedule();
@@ -251,12 +251,12 @@ test("A time blocker is resolved when its time comes, without a check", async ()
 });
 
 test("Removing a conversation removes the history of its blockers", async () => {
-  const { blockerRunner, api, taskId, convId, row } = await setup(["BLOCKED\nx"]);
-  const blocker = await addBlocker(taskId, convId, { summary: "wait", kind: "check", checkPrompt: "Look" }, false);
-  await blockerRunner.checkNow(taskId, convId, blocker.id);
+  const { blockerRunner, api, workspaceId, convId, row } = await setup(["BLOCKED\nx"]);
+  const blocker = await addBlocker(workspaceId, convId, { summary: "wait", kind: "check", checkPrompt: "Look" }, false);
+  await blockerRunner.checkNow(workspaceId, convId, blocker.id);
   await eventually(async () => assert.equal((await row()).blockers[0].checks, 1), 2000);
-  assert.ok(existsSync(getBlockerDir(taskId, convId, blocker.id)));
-  await api.removeConversation({ taskId, convId });
-  assert.equal(existsSync(getBlockerDir(taskId, convId, blocker.id)), false);
+  assert.ok(existsSync(getBlockerDir(workspaceId, convId, blocker.id)));
+  await api.removeConversation({ workspaceId, convId });
+  assert.equal(existsSync(getBlockerDir(workspaceId, convId, blocker.id)), false);
   assert.equal(findConversation(await readState(), convId), undefined);
 });

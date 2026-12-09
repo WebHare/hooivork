@@ -61,10 +61,10 @@ function freeName(name: string, taken: Set<string>) {
 
 /** Store the checked files in the conversation's folder with files. A file never replaces one that is there: it
     gets " (2)" etc. before its extension. Nothing of these is left behind if one fails */
-export async function savePromptFiles(taskId: string, convId: string, files: CheckedFile[]): Promise<SentFile[]> {
+export async function savePromptFiles(workspaceId: string, convId: string, files: CheckedFile[]): Promise<SentFile[]> {
   if (!files.length)
     return [];
-  const dir = getConversationFilesDir(taskId, convId);
+  const dir = getConversationFilesDir(workspaceId, convId);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const taken = new Set((await readdir(dir)).map(name => name.toLowerCase()));
   const saved: SentFile[] = [];

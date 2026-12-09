@@ -1,4 +1,4 @@
-/* The selected task's todo list (see doc/ui.md): tick an item to complete it, click its title to edit it, type
+/* The selected workspace's todo list (see doc/ui.md): tick an item to complete it, click its title to edit it, type
    below the list to add one. Completed items are hidden unless "Show completed" is ticked, except those completed
    since you last looked at the list (see useLastSeen): they stay, struck through, until you leave the workspace */
 
@@ -16,27 +16,27 @@ function readLastSeen(): Record<string, string> {
   return stored && typeof stored === "object" ? stored as Record<string, string> : {};
 }
 
-function storeLastSeen(taskId: string, iso: string) {
-  storeJSON("todos.lastSeen", { ...readLastSeen(), [taskId]: iso });
+function storeLastSeen(workspaceId: string, iso: string) {
+  storeJSON("todos.lastSeen", { ...readLastSeen(), [workspaceId]: iso });
 }
 
 /** Until when you looked at the workspace's todo list before you selected the workspace this time. Items completed
     after that are still shown. Looking means: the workspace was selected while the window had the focus. Leaving it
     (selecting another workspace, closing or reloading the page) stores until when you looked: just now if the
     window has the focus, else when it lost it. A workspace seen for the first time counts as seen just now */
-function useLastSeen(taskId: string): string {
-  const [lastSeen, setLastSeen] = useState({ taskId: "", iso: "" });
+function useLastSeen(workspaceId: string): string {
+  const [lastSeen, setLastSeen] = useState({ workspaceId: "", iso: "" });
   useEffect(() => {
-    if (!taskId)
+    if (!workspaceId)
       return;
     //Read once per selection: StrictMode runs this again right after a leave() that stored just now
     setLastSeen(current => {
-      if (current.taskId === taskId)
+      if (current.workspaceId === workspaceId)
         return current;
-      let stored = readLastSeen()[taskId];
+      let stored = readLastSeen()[workspaceId];
       if (!stored)
-        storeLastSeen(taskId, stored = new Date().toISOString());
-      return { taskId, iso: stored };
+        storeLastSeen(workspaceId, stored = new Date().toISOString());
+      return { workspaceId, iso: stored };
     });
 
     const looking = () => document.visibilityState === "visible" && document.hasFocus();
@@ -48,8 +48,8 @@ function useLastSeen(taskId: string): string {
     const onVisibility = () => document.visibilityState === "hidden" && stopLooking();
     const leave = () => {
       const until = looking() ? new Date().toISOString() : seenUntil;
-      if (until && until > (readLastSeen()[taskId] ?? ""))
-        storeLastSeen(taskId, until);
+      if (until && until > (readLastSeen()[workspaceId] ?? ""))
+        storeLastSeen(workspaceId, until);
     };
     window.addEventListener("blur", stopLooking);
     document.addEventListener("visibilitychange", onVisibility);
@@ -60,13 +60,13 @@ function useLastSeen(taskId: string): string {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", leave);
     };
-  }, [taskId]);
+  }, [workspaceId]);
   //Until it's read for a newly selected workspace: nothing completed counts as new
-  return lastSeen.taskId === taskId ? lastSeen.iso : "9999";
+  return lastSeen.workspaceId === workspaceId ? lastSeen.iso : "9999";
 }
 
-function TodoPaneImpl({ taskId, refresh, run }: {
-  taskId: string;
+function TodoPaneImpl({ workspaceId, refresh, run }: {
+  workspaceId: string;
   /** Changes when the lists should be fetched again */
   refresh: number;
   /** Runs something that talks to the backend, showing its error */
@@ -83,13 +83,13 @@ function TodoPaneImpl({ taskId, refresh, run }: {
 
   useEffect(() => {
     let stopped = false;
-    if (!taskId) {
+    if (!workspaceId) {
       setTodos([]);
       return;
     }
     void run(async () => {
       try {
-        const list = await api.listTodos({ taskId });
+        const list = await api.listTodos({ workspaceId });
         if (!stopped)
           setTodos(list);
       } catch (e) {
@@ -103,9 +103,9 @@ function TodoPaneImpl({ taskId, refresh, run }: {
     return () => {
       stopped = true;
     };
-  }, [taskId, refresh, run]);
+  }, [workspaceId, refresh, run]);
 
-  const lastSeen = useLastSeen(taskId);
+  const lastSeen = useLastSeen(workspaceId);
   /** Completed items show with "Show completed", and those completed since you last looked always */
   const rows = useMemo(() => showCompleted ? todos : todos.filter(t => !t.done || t.done > lastSeen), [todos, showCompleted, lastSeen]);
 
@@ -118,20 +118,20 @@ function TodoPaneImpl({ taskId, refresh, run }: {
         ? { done: t.done || new Date().toISOString(), doneBy: t.done ? t.doneBy : { by: "you" as const } }
         : { done: "", doneBy: null })
     }));
-    void run(() => api.updateTodo({ taskId, todoId: todo.id, ...change }));
+    void run(() => api.updateTodo({ workspaceId, todoId: todo.id, ...change }));
   }
 
   const add = () => run(async () => {
     if (!newTitle.trim())
       return;
-    const todoId = await api.addTodo({ taskId, title: newTitle });
+    const todoId = await api.addTodo({ workspaceId, title: newTitle });
     setNewTitle("");
     setTodos(list => [...list, { id: todoId, title: newTitle.trim(), created: new Date().toISOString(), done: "", createdBy: { by: "you" }, doneBy: null }]);
   });
 
   const deleteTodo = (todo: TodoRow) => run(async () => {
     if (await askConfirm(`Delete '${todo.title}' from the todo list?`, "Delete"))
-      await api.deleteTodo({ taskId, todoId: todo.id });
+      await api.deleteTodo({ workspaceId, todoId: todo.id });
   });
 
   const columns: GridColumn<TodoRow>[] = [
@@ -157,7 +157,7 @@ function TodoPaneImpl({ taskId, refresh, run }: {
     <div className="pane">
       <div className="list">
         <Grid id="todos" columns={columns} rows={rows} rowKey={t => t.id} selected={selected} onSelect={setSelected}
-          empty={!taskId ? "Select a workspace" : todos.length ? "Everything is done" : "Nothing to do yet. Add an item below."}
+          empty={!workspaceId ? "Select a workspace" : todos.length ? "Everything is done" : "Nothing to do yet. Add an item below."}
           onKeyDown={(t, event) => {
             if (event.key === " ") { //Space ticks the item
               event.preventDefault();
@@ -177,7 +177,7 @@ function TodoPaneImpl({ taskId, refresh, run }: {
         e.preventDefault();
         void add();
       }}>
-        <textarea ref={newTitleRef} rows={1} value={newTitle} disabled={!taskId} placeholder="Add a todo item… (Enter)"
+        <textarea ref={newTitleRef} rows={1} value={newTitle} disabled={!workspaceId} placeholder="Add a todo item… (Enter)"
           onChange={e => setNewTitle(e.target.value.replace(/\s*\n\s*/g, " "))} //a todo item is one line, which wraps
           onKeyDown={e => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -190,7 +190,7 @@ function TodoPaneImpl({ taskId, refresh, run }: {
           Show completed{todos.some(t => t.done) && ` (${todos.filter(t => t.done).length})`}
         </label>
       </form>
-      {properties && <TodoDialog taskId={taskId} todo={properties} onClose={() => setProperties(null)} />}
+      {properties && <TodoDialog workspaceId={workspaceId} todo={properties} onClose={() => setProperties(null)} />}
     </div>
   );
 }

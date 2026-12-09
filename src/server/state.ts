@@ -1,5 +1,5 @@
-/* Hooivork state: ~/.hooivork/workspaces.yml lists the workspaces (called tasks in the code) with their folders. Each
-   task's conversations and todo list are in its own folder (workspaces/<task id>/conversations.yml and todos.yml), as
+/* Hooivork state: ~/.hooivork/workspaces.yml lists the workspaces with their folders. Each
+   workspace's conversations and todo list are in its own folder (workspaces/<workspace id>/conversations.yml and todos.yml), as
    is anything big (terminal logs). Claude keeps its transcripts itself in ~/.claude/projects. The backend keeps the
    state in memory and only writes the files that changed, see readState and updateState */
 
@@ -8,11 +8,11 @@ import { EventEmitter } from "node:events";
 import { constants, copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { expandHome, getTaskDir, isValidTaskId, paths } from "./config.ts";
+import { expandHome, getWorkspaceDir, isValidWorkspaceId, paths } from "./config.ts";
 import { getWorkFolderType } from "./plugins.ts";
 import type { SummaryResume } from "./summaryresume.ts";
 
-/** A folder of a task. `type` is "folder" (value: its path) or a type added by a plugin, see plugins.ts */
+/** A folder of a workspace. `type` is "folder" (value: its path) or a type added by a plugin, see plugins.ts */
 export interface WorkFolder {
   type: string;
   value: string;
@@ -37,7 +37,7 @@ export interface Conversation {
   /** When the last message was exchanged (ISO date): you sent one, or a turn ended (for a terminal: a command
       ended, or the shell exited). Not set for conversations from before this was stored: then `started` counts */
   lastMessage?: string;
-  /** The folder the conversation was started in (the task's working folder at that time) */
+  /** The folder the conversation was started in (the workspace's working folder at that time) */
   startFolder: string;
   /** The working folder of the conversation's Claude session, as reported by Claude when the session started. Claude
       keeps the transcript under it, and every turn is started in it. Not updated when Claude cd's elsewhere */
@@ -138,7 +138,7 @@ export type TodoActor = "you" | {
   toolUseId?: string;
 };
 
-/** An item on a task's todo list */
+/** An item on a workspace's todo list */
 export interface Todo {
   /** Random hex, see newTodoId */
   id: string;
@@ -164,24 +164,24 @@ export interface WorkLocation {
 }
 
 /** A workspace in the UI: a title, the folders it works in, and its conversations and todo list */
-export interface Task {
-  /** A random UUID, also the name of the task's folder in ~/.hooivork/workspaces/ */
+export interface Workspace {
+  /** A random UUID, also the name of the workspace's folder in ~/.hooivork/workspaces/ */
   id: string;
   title: string;
-  /** When the task was created (ISO date) */
+  /** When the workspace was created (ISO date) */
   started: string;
-  /** When the task or one of its conversations was last changed through Hooivork (ISO date) */
+  /** When the workspace or one of its conversations was last changed through Hooivork (ISO date) */
   updated: string;
-  /** Where the task works, like the folders of a VS Code workspace. Claude and shells start in the first (primary)
+  /** Where the workspace works, like the folders of a VS Code workspace. Claude and shells start in the first (primary)
       folder; Claude also gets the others as additional directories. Should have at least one */
   folders: WorkFolder[];
   conversations: Conversation[];
-  /** The task's todo list, in the order the items were added */
+  /** The workspace's todo list, in the order the items were added */
   todos?: Todo[];
 }
 
 export interface HooivorkState {
-  tasks: Task[];
+  workspaces: Workspace[];
 }
 
 /** What workspaces.yml looked like before it was split up: the tasks with their conversations and todos, under
@@ -189,27 +189,27 @@ export interface HooivorkState {
     `workspace` or a single `workFolder` instead of folders of their own */
 interface OldState {
   workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
-  /** `pr`: the URL of a linked pull request, which tasks no longer have. `workLocations`: now kept per conversation,
-      the ones a task had are dropped */
-  tasks?: Array<Partial<Task> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[] }>;
+  /** `pr`: the URL of a linked pull request, which workspaces no longer have. `workLocations`: now kept per conversation,
+      the ones a workspace had are dropped */
+  tasks?: Array<Partial<Workspace> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[] }>;
 }
 
-/** What workspaces.yml holds now: the tasks without their conversations and todos, which are in the task's folder
-    (see TaskParts). A task whose id isn't valid (it can't have a folder) keeps them in here */
+/** What workspaces.yml holds now: the workspaces without their conversations and todos, which are in the workspace's folder
+    (see WorkspaceParts). A workspace whose id isn't valid (it can't have a folder) keeps them in here */
 interface StoredState {
-  workspaces?: Array<Partial<Task>>;
+  workspaces?: Array<Partial<Workspace>>;
 }
 
-/** The parts of a task kept in files of their own in the task's folder, so workspaces.yml stays small and an update
+/** The parts of a workspace kept in files of their own in the workspace's folder, so workspaces.yml stays small and an update
     only rewrites what changed */
-const taskParts = {
+const workspaceParts = {
   conversations: "conversations.yml",
   todos: "todos.yml"
 } as const;
-type TaskPart = keyof typeof taskParts;
+type WorkspacePart = keyof typeof workspaceParts;
 
-function getTaskPartPath(taskId: string, part: TaskPart) {
-  return path.join(getTaskDir(taskId), taskParts[part]);
+function getWorkspacePartPath(workspaceId: string, part: WorkspacePart) {
+  return path.join(getWorkspaceDir(workspaceId), workspaceParts[part]);
 }
 
 /** The state as last read or written, see readState */
@@ -231,7 +231,7 @@ export const stateEvents = new EventEmitter;
 
 async function getVersion(): Promise<string> {
   try {
-    const info = await stat(paths.tasksFile);
+    const info = await stat(paths.workspacesFile);
     return `${info.ino}:${info.size}:${info.mtimeMs}`;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT")
@@ -252,7 +252,7 @@ async function readYAML(file: string): Promise<unknown> {
 
 async function loadState(version: string): Promise<LoadedState> {
   const written = new Map<string, string>();
-  const parsed = (await readYAML(paths.tasksFile) ?? {}) as OldState & StoredState;
+  const parsed = (await readYAML(paths.workspacesFile) ?? {}) as OldState & StoredState;
   //A file with `tasks` is from before the split (its `workspaces`, if any, are the shared ones of even older versions)
   const old = Boolean(parsed.tasks);
   const backup = parsed.tasks && (parsed.workspaces || parsed.tasks.some(t => t.workspace !== undefined || t.workFolder)) ? ".pre-merge"
@@ -260,43 +260,43 @@ async function loadState(version: string): Promise<LoadedState> {
       : "";
   const stored = ((old ? parsed.tasks : parsed.workspaces) ?? []) as NonNullable<OldState["tasks"]>;
   if (!old)
-    written.set(paths.tasksFile, JSON.stringify(toStored(stored as Task[])));
-  const tasks = await Promise.all(stored.map(async t => {
-    const { workspace, workFolder, pr, workLocations, ...task } = t; //work locations used to belong to the task
+    written.set(paths.workspacesFile, JSON.stringify(toStored(stored as Workspace[])));
+  const workspaces = await Promise.all(stored.map(async t => {
+    const { workspace: sharedWorkspace, workFolder, pr, workLocations, ...workspace } = t; //work locations used to belong to the workspace
     const parts: { conversations?: Conversation[]; todos?: Todo[] } = {};
-    for (const part of Object.keys(taskParts) as TaskPart[]) {
-      if (old || !isValidTaskId(task.id)) {
-        parts[part] = task[part] as never;
+    for (const part of Object.keys(workspaceParts) as WorkspacePart[]) {
+      if (old || !isValidWorkspaceId(workspace.id)) {
+        parts[part] = workspace[part] as never;
         continue;
       }
-      const file = getTaskPartPath(task.id!, part);
+      const file = getWorkspacePartPath(workspace.id!, part);
       const content = (await readYAML(file) ?? {}) as Record<string, unknown>;
       parts[part] = content[part] as never;
       written.set(file, JSON.stringify(content[part] ?? []));
     }
     return {
-      ...task,
+      ...workspace,
       updated: t.updated ?? t.started,
-      folders: task.folders ?? migrateFolders(parsed, workspace, workFolder),
+      folders: workspace.folders ?? migrateFolders(parsed, sharedWorkspace, workFolder),
       conversations: parts.conversations ?? [],
       ...(parts.todos?.length ? { todos: parts.todos } : {})
-    } as Task;
+    } as Workspace;
   }));
-  return { state: { tasks }, version, written, backup };
+  return { state: { workspaces }, version, written, backup };
 }
 
-/** The folders of a task from before tasks had folders of their own. First tasks had a single working folder
-    (`workFolder`), then they shared workspaces (`workspace`, the id of one of the `workspaces`). Each task gets a
-    copy of its workspace's folders; a task whose workspace is gone gets none */
-function migrateFolders(parsed: OldState, workspace?: string, workFolder?: WorkFolder): WorkFolder[] {
+/** The folders of a workspace from before workspaces had folders of their own. First they had a single working folder
+    (`workFolder`), then they shared the folders of an old-style shared workspace (`workspace`, the id of one of the
+    `workspaces`). Each gets a copy of those folders; one whose shared workspace is gone gets none */
+function migrateFolders(parsed: OldState, sharedWorkspace?: string, workFolder?: WorkFolder): WorkFolder[] {
   const copy = (folder: WorkFolder): WorkFolder => ({ type: String(folder.type), value: String(folder.value ?? "") });
-  if (workspace !== undefined)
-    return (parsed.workspaces?.find(w => w.id === workspace)?.folders ?? []).map(copy);
+  if (sharedWorkspace !== undefined)
+    return (parsed.workspaces?.find(w => w.id === sharedWorkspace)?.folders ?? []).map(copy);
   return workFolder ? [copy(workFolder)] : [];
 }
 
 /** The state as it is on disk. It is kept in memory: workspaces.yml is only read again when someone else wrote it
-    (the files in the task folders aren't checked, only the backend writes them). Each call gets its own copy, so
+    (the files in the workspace folders aren't checked, only the backend writes them). Each call gets its own copy, so
     changing it changes nothing: use updateState */
 export async function readState(): Promise<HooivorkState> {
   return structuredClone((await getLoadedState()).state);
@@ -315,13 +315,13 @@ async function getLoadedState(): Promise<LoadedState> {
   return await loaded.promise;
 }
 
-/** The tasks as workspaces.yml stores them: without the parts in their own files */
-function toStored(tasks: Task[]): StoredState {
+/** The workspaces as workspaces.yml stores them: without the parts in their own files */
+function toStored(workspaces: Workspace[]): StoredState {
   return {
-    workspaces: tasks.map(task => {
-      if (!isValidTaskId(task.id))
-        return task;
-      const { conversations, todos, ...rest } = task;
+    workspaces: workspaces.map(workspace => {
+      if (!isValidWorkspaceId(workspace.id))
+        return workspace;
+      const { conversations, todos, ...rest } = workspace;
       return rest;
     })
   };
@@ -334,22 +334,22 @@ async function writeFileAtomic(file: string, text: string) {
   await rename(tmp, file); //atomic replace so a crash never leaves a half-written file
 }
 
-/** Write the files whose content changed: first the task folders, then workspaces.yml. So a file from before the split
-    keeps the conversations and todos until they are in their own files. A conversation that moves to another task
-    is written to that task first: a crash in between leaves it in both rather than in neither */
+/** Write the files whose content changed: first the workspace folders, then workspaces.yml. So a file from before the split
+    keeps the conversations and todos until they are in their own files. A conversation that moves to another workspace
+    is written to that workspace first: a crash in between leaves it in both rather than in neither */
 async function writeState(state: HooivorkState, previous: LoadedState): Promise<LoadedState> {
   const written = new Map(previous.written);
-  const previousCount = new Map(previous.state.tasks.map(task => [task.id, task.conversations.length]));
+  const previousCount = new Map(previous.state.workspaces.map(workspace => [workspace.id, workspace.conversations.length]));
   const changed: Array<{ file: string; json: string; content: unknown; growth: number }> = [];
-  for (const task of state.tasks) {
-    if (!isValidTaskId(task.id))
+  for (const workspace of state.workspaces) {
+    if (!isValidWorkspaceId(workspace.id))
       continue;
-    for (const part of Object.keys(taskParts) as TaskPart[]) {
-      const value = task[part] ?? [];
-      const file = getTaskPartPath(task.id, part);
+    for (const part of Object.keys(workspaceParts) as WorkspacePart[]) {
+      const value = workspace[part] ?? [];
+      const file = getWorkspacePartPath(workspace.id, part);
       const json = JSON.stringify(value);
       if (written.get(file) !== json)
-        changed.push({ file, json, content: { [part]: value }, growth: part === "conversations" ? value.length - (previousCount.get(task.id) ?? 0) : 0 });
+        changed.push({ file, json, content: { [part]: value }, growth: part === "conversations" ? value.length - (previousCount.get(workspace.id) ?? 0) : 0 });
     }
   }
   changed.sort((a, b) => b.growth - a.growth);
@@ -358,19 +358,19 @@ async function writeState(state: HooivorkState, previous: LoadedState): Promise<
     written.set(file, json);
   }
 
-  const stored = toStored(state.tasks);
+  const stored = toStored(state.workspaces);
   const json = JSON.stringify(stored);
-  if (written.get(paths.tasksFile) !== json) {
+  if (written.get(paths.workspacesFile) !== json) {
     if (previous.backup) {
       try {
-        await copyFile(paths.tasksFile, paths.tasksFile + previous.backup, constants.COPYFILE_EXCL);
+        await copyFile(paths.workspacesFile, paths.workspacesFile + previous.backup, constants.COPYFILE_EXCL);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "EEXIST") //an older backup stays
           throw e;
       }
     }
-    await writeFileAtomic(paths.tasksFile, YAML.stringify(stored));
-    written.set(paths.tasksFile, json);
+    await writeFileAtomic(paths.workspacesFile, YAML.stringify(stored));
+    written.set(paths.workspacesFile, json);
   }
   return { state: structuredClone(state), version: await getVersion(), written, backup: "" };
 }
@@ -397,19 +397,19 @@ export function updateState<T>(updater: (state: HooivorkState) => T | Promise<T>
   return run;
 }
 
-export function getTask(state: HooivorkState, taskId: string): Task {
-  const task = state.tasks.find(t => t.id === taskId);
-  if (!task)
-    throw new Error(`No such workspace '${taskId}'`);
-  return task;
+export function getWorkspace(state: HooivorkState, workspaceId: string): Workspace {
+  const workspace = state.workspaces.find(t => t.id === workspaceId);
+  if (!workspace)
+    throw new Error(`No such workspace '${workspaceId}'`);
+  return workspace;
 }
 
-/** Mark a task as updated now */
-export function touchTask(task: Task) {
-  task.updated = new Date().toISOString();
+/** Mark a workspace as updated now */
+export function touchWorkspace(workspace: Workspace) {
+  workspace.updated = new Date().toISOString();
 }
 
-export function newTaskId() {
+export function newWorkspaceId() {
   return randomUUID();
 }
 
@@ -421,33 +421,33 @@ export function newTodoId() {
   return randomBytes(6).toString("hex");
 }
 
-export function getTodo(task: Task, todoId: string): Todo {
-  const todo = task.todos?.find(t => t.id === todoId);
+export function getTodo(workspace: Workspace, todoId: string): Todo {
+  const todo = workspace.todos?.find(t => t.id === todoId);
   if (!todo)
     throw new Error(`No such todo item '${todoId}'`);
   return todo;
 }
 
-export function getConversation(state: HooivorkState, taskId: string, convId: string): Conversation {
-  const conv = getTask(state, taskId).conversations.find(c => c.id === convId);
+export function getConversation(state: HooivorkState, workspaceId: string, convId: string): Conversation {
+  const conv = getWorkspace(state, workspaceId).conversations.find(c => c.id === convId);
   if (!conv)
     throw new Error(`No such conversation '${convId}'`);
   return conv;
 }
 
-/** Find a conversation in any task */
+/** Find a conversation in any workspace */
 export function findConversation(state: HooivorkState, convId: string): Conversation | undefined {
-  for (const task of state.tasks) {
-    const conv = task.conversations.find(c => c.id === convId);
+  for (const workspace of state.workspaces) {
+    const conv = workspace.conversations.find(c => c.id === convId);
     if (conv)
       return conv;
   }
   return undefined;
 }
 
-/** The task a conversation belongs to, in any task */
-export function findConversationTask(state: HooivorkState, convId: string): Task | undefined {
-  return state.tasks.find(task => task.conversations.some(c => c.id === convId));
+/** The workspace a conversation belongs to, in any workspace */
+export function findConversationWorkspace(state: HooivorkState, convId: string): Workspace | undefined {
+  return state.workspaces.find(workspace => workspace.conversations.some(c => c.id === convId));
 }
 
 /** Record that a message was exchanged in a conversation just now (see Conversation.lastMessage) */
@@ -492,15 +492,15 @@ export function describeWorkFolder(wf: WorkFolder): string {
   }
 }
 
-/** The folders of a task as absolute paths: the primary folder (throws if it can't be resolved) and the others.
+/** The folders of a workspace as absolute paths: the primary folder (throws if it can't be resolved) and the others.
     A secondary folder that can't be resolved is left out, with the error in `errors` */
-export async function resolveTaskFolders(task: Task): Promise<{ primary: string; additional: string[]; errors: string[] }> {
-  if (!task.folders.length)
-    throw new Error(`Workspace '${task.title}' has no folders`);
-  const primary = await resolveWorkFolder(task.folders[0]);
+export async function resolveWorkspaceFolders(workspace: Workspace): Promise<{ primary: string; additional: string[]; errors: string[] }> {
+  if (!workspace.folders.length)
+    throw new Error(`Workspace '${workspace.title}' has no folders`);
+  const primary = await resolveWorkFolder(workspace.folders[0]);
   const additional: string[] = [];
   const errors: string[] = [];
-  for (const folder of task.folders.slice(1)) {
+  for (const folder of workspace.folders.slice(1)) {
     try {
       const resolved = await resolveWorkFolder(folder);
       if (resolved !== primary && !additional.includes(resolved))

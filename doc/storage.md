@@ -11,7 +11,7 @@ prints (or `/?token=<the token>`) once more; the token itself stays the same.
 
 The workspaces file and folder used to be named after tasks: `tasks.yml` (and its backup `tasks.yml.pre-merge`)
 and `tasks/`. When the backend starts, it renames each of them to `workspaces.yml`, `workspaces.yml.pre-merge`
-and `workspaces/`, unless something with the new name already exists (`migrateTaskNames` in `config.ts`). This
+and `workspaces/`, unless something with the new name already exists (`renameOldTaskFiles` in `config.ts`). This
 happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one.
 
 ```
@@ -20,10 +20,10 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   settings.yml                       the settings changed in the UI (the backend writes this)
   plugins.yml                        the enabled plugins and their settings (the backend writes this)
   models.json                        the context window Claude Code last reported per model (the backend writes this)
-  workspaces.yml                     the workspaces (tasks in the code) and their folders
+  workspaces.yml                     the workspaces and their folders
   token                              the access token
   workspaces/
-    <task id>/                       everything else of one task
+    <workspace id>/                       everything else of one workspace
       conversations.yml              its conversations and terminals, see "workspaces.yml" below
       todos.yml                      its todo list, see "workspaces.yml" below
       conversations/
@@ -47,8 +47,8 @@ Only Hooivork writes here. Claude is told so (in the instructions of Hooivork's 
 it wants to hand to another conversation go through a draft's attachments (see below), not into a folder of its
 own here.
 
-The rule: `workspaces.yml` only lists the tasks, everything else of a task goes into its own folder
-`workspaces/<task id>/`. Deleting a task deletes that folder. Moving a conversation to another task (see "Moving a
+The rule: `workspaces.yml` only lists the workspaces, everything else of a workspace goes into its own folder
+`workspaces/<workspace id>/`. Deleting a workspace deletes that folder. Moving a conversation to another workspace (see "Moving a
 conversation" in [ui.md](ui.md)) moves its entry in `conversations.yml` and its log or terminal folder along, and the
 history of its blockers.
 
@@ -76,7 +76,7 @@ the draft's:
   old place), and are deleted when it is removed or its workspace is deleted. Archiving keeps them.
 - What a browser sends never changes the list of files, and a file is only removed by a name the draft lists, so no
   path from the browser is used. A draft with no text is removed, and so
-is the file when the last one is. Written by `src/server/drafts.ts` only, one write at a time per task and atomically
+is the file when the last one is. Written by `src/server/drafts.ts` only, one write at a time per workspace and atomically
 (through `drafts.json.tmp`).
 
 **Files sent along with a message** (pasted or dropped into the message box, see "Files in a message" in
@@ -87,7 +87,7 @@ conversation, like the files of a draft. Only the files of a queued message you 
 folder, if that leaves it empty).
 
 Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
-records its session id. What the task's folder does hold is a readable log of each Claude conversation, one
+records its session id. What the workspace's folder does hold is a readable log of each Claude conversation, one
 self-contained HTML file that is written again from the transcript after every turn (see
 [conversations.md](conversations.md)).
 
@@ -144,21 +144,21 @@ vscode:
 
 ## workspaces.yml
 
-`workspaces.yml` lists the workspaces (tasks in the code). Their conversations and todo lists are in their own
+`workspaces.yml` lists the workspaces. Their conversations and todo lists are in their own
 folders, so an update only rewrites the files it changes, and switching workspaces doesn't mean reading everything.
 
 ```yaml
 workspaces:
-  - id: 11d81239-3bb8-4659-a89d-fe5d7328843d   # random UUID, also the name of the task's folder
+  - id: 11d81239-3bb8-4659-a89d-fe5d7328843d   # random UUID, also the name of the workspace's folder
     title: Fix the frobnicator
-    started: 2026-11-27T10:40:37.852Z   # task created
-    updated: 2026-11-27T10:40:50.397Z   # last change made through Hooivork (task or its conversations)
+    started: 2026-11-27T10:40:37.852Z   # workspace created
+    updated: 2026-11-27T10:40:50.397Z   # last change made through Hooivork (workspace or its conversations)
     folders:                            # where it works, see "Workspaces" in ui.md. The first is the primary folder
       - { type: folder, value: ~/projects/hooivork }
       - { type: webhare:module, value: dev }   # or another type from a plugin
 ```
 
-`workspaces/<task id>/todos.yml`, the task's todo list (see ui.md):
+`workspaces/<workspace id>/todos.yml`, the workspace's todo list (see ui.md):
 
 ```yaml
 todos:
@@ -172,7 +172,7 @@ todos:
       toolUseId: toolu_01AbC...     # with this tool call (if Claude Code passed its id)
 ```
 
-`workspaces/<task id>/conversations.yml`, the task's conversations and terminals:
+`workspaces/<workspace id>/conversations.yml`, the workspace's conversations and terminals:
 
 ```yaml
 conversations:
@@ -238,26 +238,26 @@ Older versions of the file are converted when they are read:
 
 - Until December 2026 the file held everything, under `tasks` (each with its `conversations` and `todos`). A file
   with `tasks` is read that way; when the backend first writes it, it writes the conversations and todos to the
-  tasks' folders first, then copies the old file to `workspaces.yml.pre-split` (unless that file already exists) and
-  writes the new one. A task whose id isn't a UUID (it can't have a folder) keeps its conversations and todos in
+  workspaces' folders first, then copies the old file to `workspaces.yml.pre-split` (unless that file already exists) and
+  writes the new one. A workspace whose id isn't a UUID (it can't have a folder) keeps its conversations and todos in
   `workspaces.yml`.
 
-- Tasks used to pick one of a list of shared `workspaces:` (`workspace: <its id>`). Each task gets a copy of the
-  folders of its workspace; a task whose workspace is gone gets no folders (and shows that it has none until you
-  add one). The workspaces' titles and the workspaces no task used are dropped.
-- Before that, tasks had a single working folder (`workFolder`). It becomes the task's only folder.
+- Workspaces (then called tasks) used to pick one of a list of shared `workspaces:` (`workspace: <its id>`). Each
+  gets a copy of the folders of its shared workspace; one whose shared workspace is gone gets no folders (and shows
+  that it has none until you add one). The shared workspaces' titles and the ones no workspace used are dropped.
+- Before that, workspaces had a single working folder (`workFolder`). It becomes the workspace's only folder.
 - Before the backend first writes such a file, it copies it to `workspaces.yml.pre-merge` (unless that file already
   exists), so nothing is lost if you want to go back.
-- Tasks used to have the URL of a pull request (`pr`). It is dropped (without a backup) the next time the file is written.
+- Workspaces used to have the URL of a pull request (`pr`). It is dropped (without a backup) the next time the file is written.
 
 - A working folder is stored as a type and a value, and resolved to a path when a conversation or terminal starts.
   So `webhare:module` keeps working when the module moves. The types are described in [plugins.md](plugins.md).
-- `updated` changes when you edit the task (its title or folders), start or remove a conversation, or send a message. Claude's own
+- `updated` changes when you edit the workspace (its title or folders), start or remove a conversation, or send a message. Claude's own
   activity inside a turn doesn't change it.
 - The files are written by `updateState` in `src/server/state.ts` only: updates run one at a time, only the files
   whose content changed are written, and each is replaced atomically (written to `<name>.tmp`, then renamed). The
-  files in the tasks' folders are written before `workspaces.yml`, and a conversation that moves to another task is
-  written to that task first: a crash in between leaves it in both rather than in neither.
+  files in the workspaces' folders are written before `workspaces.yml`, and a conversation that moves to another workspace is
+  written to that workspace first: a crash in between leaves it in both rather than in neither.
 - The backend keeps the state in memory: it reads the files once, and every read gets its own copy of what it has.
   It only reads them again when `workspaces.yml` was changed by someone else (another inode, size or modification
   time). Changes to `conversations.yml` and `todos.yml` by anyone else aren't noticed. The backend is the only

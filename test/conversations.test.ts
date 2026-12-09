@@ -20,24 +20,24 @@ const { createAPI } = await import("../src/server/api.ts");
 const { trackUnread } = await import("../src/server/unread.ts");
 const { getConversationFilesDir } = await import("../src/server/config.ts");
 
-/** A runner with a fake Claude running `script`, the API on top of it, and a task to start conversations in */
+/** A runner with a fake Claude running `script`, the API on top of it, and a workspace to start conversations in */
 async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
   const claude = fakeClaude(script);
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs, sessionTitle, titlePollMs: 10 });
   trackUnread([runner], viewers);
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: home }] });
-  const convId = await api.startConversation({ taskId, prompt: "Go", name });
-  const status = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
-  const task = async () => (await api.listTasks()).find(t => t.id === taskId)!;
-  return { claude, runner, viewers, api, taskId, convId, status, task };
+  const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: home }] });
+  const convId = await api.startConversation({ workspaceId, prompt: "Go", name });
+  const status = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  const workspace = async () => (await api.listWorkspaces()).find(t => t.id === workspaceId)!;
+  return { claude, runner, viewers, api, workspaceId, convId, status, workspace };
 }
 
 const ended = (live: LiveState) => !live.running;
 
 test("Claude's questions wait for the user's answers", async () => {
   let answer: PermissionResult | undefined;
-  const { runner, api, taskId, convId, status } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-1", home);
     answer = await turn.ask("AskUserQuestion", colourQuestions, "toolu_q1");
     yield streamText("Thanks");
@@ -52,33 +52,33 @@ test("Claude's questions wait for the user's answers", async () => {
   assert.equal((await status()).canStop, true);
   assert.equal((await status()).canSend, true, "a message can be sent while Claude works");
 
-  await assert.rejects(api.answerRequest({ taskId, convId, requestId: "toolu_q1", allow: true, answers: { "Not asked?": "x" } }), /not one of the questions/);
+  await assert.rejects(api.answerRequest({ workspaceId, convId, requestId: "toolu_q1", allow: true, answers: { "Not asked?": "x" } }), /not one of the questions/);
   assert.equal(runner.getLive(convId).requests.length, 1, "a wrong answer leaves the question open");
 
-  await api.answerRequest({ taskId, convId, requestId: "toolu_q1", allow: true, answers: { "Which colour?": "Blue", "Which fruits?": "Apple, kiwi" } });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_q1", allow: true, answers: { "Which colour?": "Blue", "Which fruits?": "Apple, kiwi" } });
   await until(runner, convId, ended, "the end of the turn");
   assert.deepEqual(answer, { behavior: "allow", updatedInput: { ...colourQuestions, answers: { "Which colour?": "Blue", "Which fruits?": "Apple, kiwi" } } });
   assert.equal((await status()).status, "done");
   assert.equal(runner.getLive(convId).error, "");
 
-  await assert.rejects(api.answerRequest({ taskId, convId, requestId: "toolu_q1", allow: true }), /already been answered/);
+  await assert.rejects(api.answerRequest({ workspaceId, convId, requestId: "toolu_q1", allow: true }), /already been answered/);
 });
 
 test("Dismissing the questions denies the tool call", async () => {
   let answer: PermissionResult | undefined;
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     answer = await turn.ask("AskUserQuestion", colourQuestions, "toolu_q2");
     yield resultMessage();
   });
   await until(runner, convId, l => l.requests.length > 0, "the question");
-  await api.answerRequest({ taskId, convId, requestId: "toolu_q2", allow: false });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_q2", allow: false });
   await until(runner, convId, ended);
   assert.equal(answer?.behavior, "deny");
 });
 
 test("Other tools get a permission request that can be allowed or denied with a reason", async () => {
   const answers: PermissionResult[] = [];
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     answers.push(await turn.ask("Bash", { command: "npm test" }, "toolu_b1"));
     answers.push(await turn.ask("Bash", { command: "rm -rf /" }, "toolu_b2"));
     yield resultMessage();
@@ -87,10 +87,10 @@ test("Other tools get a permission request that can be allowed or denied with a 
   const first = await until(runner, convId, l => l.requests[0]?.id === "toolu_b1", "the first request");
   assert.equal(first.requests[0].kind, "permission");
   assert.match(first.requests[0].kind === "permission" ? first.requests[0].detailHtml : "", /npm test/);
-  await api.answerRequest({ taskId, convId, requestId: "toolu_b1", allow: true });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_b1", allow: true });
 
   await until(runner, convId, l => l.requests[0]?.id === "toolu_b2", "the second request");
-  await api.answerRequest({ taskId, convId, requestId: "toolu_b2", allow: false, message: "Certainly not" });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_b2", allow: false, message: "Certainly not" });
   await until(runner, convId, ended);
   assert.deepEqual(answers, [
     { behavior: "allow", updatedInput: { command: "npm test" } },
@@ -103,7 +103,7 @@ test("Always allow returns Claude Code's suggestions as updatedPermissions", asy
     { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "npm test:*" }], behavior: "allow", destination: "localSettings" }
   ];
   const answers: PermissionResult[] = [];
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     answers.push(await turn.ask("Bash", { command: "npm test" }, "toolu_a1", suggestions));
     answers.push(await turn.ask("Bash", { command: "npm test" }, "toolu_a2", suggestions));
     answers.push(await turn.ask("Bash", { command: "ls" }, "toolu_a3"));
@@ -113,16 +113,16 @@ test("Always allow returns Claude Code's suggestions as updatedPermissions", asy
   const first = await until(runner, convId, l => l.requests[0]?.id === "toolu_a1", "the first request");
   assert.deepEqual(first.requests[0].kind === "permission" && first.requests[0].alwaysAllow,
     ["Allow Bash(npm test:*) in this folder (.claude/settings.local.json)"]);
-  await api.answerRequest({ taskId, convId, requestId: "toolu_a1", allow: true, always: true });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_a1", allow: true, always: true });
 
   //Plain Allow doesn't apply them
   await until(runner, convId, l => l.requests[0]?.id === "toolu_a2", "the second request");
-  await api.answerRequest({ taskId, convId, requestId: "toolu_a2", allow: true });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_a2", allow: true });
 
   //Without suggestions there is no Always allow, and asking for it is a plain allow
   const third = await until(runner, convId, l => l.requests[0]?.id === "toolu_a3", "the third request");
   assert.deepEqual(third.requests[0].kind === "permission" && third.requests[0].alwaysAllow, []);
-  await api.answerRequest({ taskId, convId, requestId: "toolu_a3", allow: true, always: true });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_a3", allow: true, always: true });
   await until(runner, convId, ended);
   assert.deepEqual(answers, [
     { behavior: "allow", updatedInput: { command: "npm test" }, updatedPermissions: suggestions },
@@ -133,27 +133,27 @@ test("Always allow returns Claude Code's suggestions as updatedPermissions", asy
 
 test("Requests made at the same time can be answered in any order", async () => {
   let results: PermissionResult[] = [];
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     results = await Promise.all([turn.ask("Read", { file_path: "/a" }, "toolu_r1"), turn.ask("Read", { file_path: "/b" }, "toolu_r2")]);
     yield resultMessage();
   });
   await until(runner, convId, l => l.requests.length === 2, "both requests");
-  await api.answerRequest({ taskId, convId, requestId: "toolu_r2", allow: false });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_r2", allow: false });
   assert.deepEqual(runner.getLive(convId).requests.map(r => r.id), ["toolu_r1"]);
-  await api.answerRequest({ taskId, convId, requestId: "toolu_r1", allow: true });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_r1", allow: true });
   await until(runner, convId, ended);
   assert.deepEqual(results.map(r => r.behavior), ["allow", "deny"]);
 });
 
 test("Stop denies open requests with interrupt, and a stopped turn isn't an error", async () => {
   let answer: PermissionResult | undefined;
-  const { runner, api, taskId, convId, status } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-3", home);
     answer = await turn.ask("AskUserQuestion", colourQuestions);
     yield resultMessage(true); //Claude Code reports an interrupted turn as an error result
   });
   await until(runner, convId, l => l.requests.length > 0, "the question");
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, ended);
   assert.deepEqual(answer, { behavior: "deny", message: "The user stopped the turn.", interrupt: true });
   assert.equal(runner.getLive(convId).error, "");
@@ -162,13 +162,13 @@ test("Stop denies open requests with interrupt, and a stopped turn isn't an erro
 });
 
 test("Stop aborts the turn if Claude doesn't end it after the denial", async () => {
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     await turn.ask("Bash", { command: "sleep 1000" });
     await new Promise(() => {}); //hangs
     yield resultMessage();
   });
   await until(runner, convId, l => l.requests.length > 0, "the request");
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   const live = await until(runner, convId, ended, "the abort");
   assert.equal(live.error, "");
 });
@@ -187,29 +187,29 @@ test("A failing turn ends with an error and clears its requests", async () => {
 });
 
 test("The session id and folder Claude reports are stored", async () => {
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-2", home);
     yield resultMessage();
   });
   await until(runner, convId, ended);
-  assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
+  assert.equal((await api.listConversations({ workspaceId })).find(c => c.id === convId)?.cwd, home);
 });
 
 test("The folder stays where the session started when Claude moves elsewhere", async () => {
   //Claude Code keeps the transcript under the folder the session started in. After Claude cd's into a subfolder,
   //the next turn's init reports that subfolder: following it would lose the transcript
   const sub = mkdtempSync(path.join(home, "sub-"));
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-cd", turn.prompt === "Go" ? home : sub);
     yield resultMessage();
   });
   await until(runner, convId, ended, "the end of the first turn");
-  await api.sendMessage({ taskId, convId, text: "Again" });
+  await api.sendMessage({ workspaceId, convId, text: "Again" });
   await until(runner, convId, ended, "the end of the second turn");
   await eventually(async () => assert.equal(claude.turns.length, 2));
-  assert.equal((await api.listConversations({ taskId })).find(c => c.id === convId)?.cwd, home);
+  assert.equal((await api.listConversations({ workspaceId })).find(c => c.id === convId)?.cwd, home);
 
-  await api.sendMessage({ taskId, convId, text: "Once more" });
+  await api.sendMessage({ workspaceId, convId, text: "Once more" });
   await until(runner, convId, ended, "the end of the third turn");
   assert.equal(claude.turns.at(-1)!.options.cwd, home, "the next turn resumes in the session's folder");
 });
@@ -261,27 +261,27 @@ test("The workspace tools are allowed without asking", async () => {
 });
 
 test("A turn that ends while nobody looks makes the conversation unread, until someone looks", async () => {
-  const { runner, viewers, api, taskId, convId, status, task } = await setup(async function* () {
+  const { runner, viewers, api, workspaceId, convId, status, workspace } = await setup(async function* () {
     yield init("fake-session-u1", home);
     yield resultMessage();
   });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal((await status()).unread, true));
   assert.equal((await status()).status, "done", "the status itself stays");
-  assert.equal((await task()).status, "unread");
-  assert.equal((await task()).statusLabel, "Unread");
-  assert.equal((await task()).unread, 1);
+  assert.equal((await workspace()).status, "unread");
+  assert.equal((await workspace()).statusLabel, "Unread");
+  assert.equal((await workspace()).unread, 1);
 
   viewers.look(convId);
   await eventually(async () => assert.equal((await status()).unread, false));
-  assert.equal((await task()).status, "done");
+  assert.equal((await workspace()).status, "done");
 
   //Sending a message marks it read too
   viewers.seen.clear();
-  await api.sendMessage({ taskId, convId, text: "Again" });
+  await api.sendMessage({ workspaceId, convId, text: "Again" });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal((await status()).unread, true));
-  await api.sendMessage({ taskId, convId, text: "And again" });
+  await api.sendMessage({ workspaceId, convId, text: "And again" });
   assert.equal((await status()).unread, false);
 });
 
@@ -302,9 +302,9 @@ test("A turn that ends while someone looks doesn't make it unread", async () => 
   assert.equal((await status()).unread, false);
 });
 
-test("A task shows the most urgent status of its conversations", async () => {
+test("A workspace shows the most urgent status of its conversations", async () => {
   const releases: Array<() => void> = [];
-  const { runner, viewers, api, taskId, convId, task } = await setup(async function* (turn) {
+  const { runner, viewers, api, workspaceId, convId, workspace } = await setup(async function* (turn) {
     yield init(`fake-session-${turn.prompt}`, home);
     if (turn.prompt === "ask")
       await turn.ask("AskUserQuestion", colourQuestions, "toolu_task");
@@ -313,49 +313,49 @@ test("A task shows the most urgent status of its conversations", async () => {
     yield resultMessage();
   });
   await until(runner, convId, ended);
-  await eventually(async () => assert.equal((await task()).status, "unread"));
-  assert.equal((await task()).waiting, 1, "an unread conversation waits for you");
+  await eventually(async () => assert.equal((await workspace()).status, "unread"));
+  assert.equal((await workspace()).waiting, 1, "an unread conversation waits for you");
   viewers.look(convId);
-  await eventually(async () => assert.equal((await task()).status, "done"));
-  assert.equal((await task()).waiting, 0);
+  await eventually(async () => assert.equal((await workspace()).status, "done"));
+  assert.equal((await workspace()).waiting, 0);
 
-  const working = await api.startConversation({ taskId, prompt: "work" });
+  const working = await api.startConversation({ workspaceId, prompt: "work" });
   await until(runner, working, l => l.running);
-  assert.equal((await task()).status, "working");
-  assert.equal((await task()).waiting, 0, "a working conversation doesn't wait for you");
+  assert.equal((await workspace()).status, "working");
+  assert.equal((await workspace()).waiting, 0, "a working conversation doesn't wait for you");
 
-  const unread = await api.startConversation({ taskId, prompt: "done" });
+  const unread = await api.startConversation({ workspaceId, prompt: "done" });
   await until(runner, unread, ended);
-  await eventually(async () => assert.equal((await task()).status, "unread"));
+  await eventually(async () => assert.equal((await workspace()).status, "unread"));
 
-  const asking = await api.startConversation({ taskId, prompt: "ask" });
+  const asking = await api.startConversation({ workspaceId, prompt: "ask" });
   await until(runner, asking, l => l.requests.length > 0);
-  assert.equal((await task()).status, "input");
-  assert.equal((await task()).statusLabel, "Needs your input");
-  assert.equal((await task()).waiting, 2, "the unread conversation and the one asking");
+  assert.equal((await workspace()).status, "input");
+  assert.equal((await workspace()).statusLabel, "Needs your input");
+  assert.equal((await workspace()).waiting, 2, "the unread conversation and the one asking");
 
   viewers.look(asking); //looking at the question: its turn won't end unread
-  await api.answerRequest({ taskId, convId: asking, requestId: "toolu_task", allow: false });
+  await api.answerRequest({ workspaceId, convId: asking, requestId: "toolu_task", allow: false });
   await until(runner, asking, ended);
   viewers.look(unread);
-  await eventually(async () => assert.equal((await task()).status, "working"));
+  await eventually(async () => assert.equal((await workspace()).status, "working"));
   viewers.look(working);
   releases.forEach(release => release());
   await until(runner, working, ended);
-  await eventually(async () => assert.equal((await task()).status, "done"));
-  assert.equal((await task()).waiting, 0);
+  await eventually(async () => assert.equal((await workspace()).status, "done"));
+  assert.equal((await workspace()).waiting, 0);
 });
 
-test("A task without Claude conversations has no status", async () => {
+test("A workspace without Claude conversations has no status", async () => {
   const runner = new ConversationRunner({ query: fakeClaude(async function* () {}).query });
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Empty", folders: [{ type: "folder", value: home }] });
-  assert.equal((await api.listTasks()).find(t => t.id === taskId)?.status, "");
+  const workspaceId = await api.addWorkspace({ title: "Empty", folders: [{ type: "folder", value: home }] });
+  assert.equal((await api.listWorkspaces()).find(t => t.id === workspaceId)?.status, "");
 });
 
 test("Claude Code's suggestion for the next prompt is kept until the next turn starts", async () => {
   let turns = 0;
-  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
     ++turns;
     yield init("fake-session-suggest", home);
     yield resultMessage(false, "Done");
@@ -367,14 +367,14 @@ test("Claude Code's suggestion for the next prompt is kept until the next turn s
   assert.equal(live.suggestion, "Run the tests");
   assert.equal(claude.turns[0].options.promptSuggestions, true);
 
-  await api.sendMessage({ taskId, convId, text: "Run the tests" });
+  await api.sendMessage({ workspaceId, convId, text: "Run the tests" });
   assert.equal(runner.getLive(convId).suggestion, "", "a new turn clears the suggestion");
   assert.equal((await until(runner, convId, ended, "the end of the second turn")).suggestion, "");
 });
 
 test("Conversations ask for summaries of Claude's thinking only with the setting showThinking, from their next turn on", async () => {
   const { updateSettings } = await import("../src/server/settings.ts");
-  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
     yield init("fake-session-thinking", home);
     yield resultMessage(false, "Done");
   });
@@ -383,7 +383,7 @@ test("Conversations ask for summaries of Claude's thinking only with the setting
     assert.equal(claude.turns[0].options.thinking, undefined, "off by default: Claude Code's own default");
 
     await updateSettings({ showThinking: true });
-    await api.sendMessage({ taskId, convId, text: "Again" });
+    await api.sendMessage({ workspaceId, convId, text: "Again" });
     await until(runner, convId, ended, "the end of the second turn");
     assert.deepEqual(claude.turns.at(-1)!.options.thinking, { type: "adaptive", display: "summarized" });
   } finally {
@@ -414,7 +414,7 @@ test("The summary of Claude's thinking is live while it streams in, until its me
 
 test("Claude gets the other folders of the workspace, as they are at the start of each turn", async () => {
   const extra = mkdtempSync(path.join(home, "extra-"));
-  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
     yield init("fake-session-folders", home);
     yield resultMessage(false, "Done");
   });
@@ -424,19 +424,19 @@ test("Claude gets the other folders of the workspace, as they are at the start o
   assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, "1", "Claude reads their CLAUDE.md files too");
   assert.ok(claude.turns[0].options.allowedTools?.includes("mcp__hooivork__restart_hooivork"), "Hooivork's tools are allowed by a rule, so auto mode's classifier doesn't refuse them");
 
-  const setFolders = (...values: string[]) => api.updateTask({ taskId, title: "Test", folders: values.map(value => ({ type: "folder", value })) });
+  const setFolders = (...values: string[]) => api.updateWorkspace({ workspaceId, title: "Test", folders: values.map(value => ({ type: "folder", value })) });
   await setFolders(home, extra);
-  await api.sendMessage({ taskId, convId, text: "Again" });
+  await api.sendMessage({ workspaceId, convId, text: "Again" });
   await until(runner, convId, ended, "the end of the second turn");
   assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [extra]);
 
   //A new primary folder: the conversation stays where it started, and gets the new primary folder as another one
   await setFolders(extra, home);
-  await api.sendMessage({ taskId, convId, text: "Once more" });
+  await api.sendMessage({ workspaceId, convId, text: "Once more" });
   await until(runner, convId, ended, "the end of the third turn");
   assert.equal(claude.turns.at(-1)!.options.cwd, home);
   assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [extra]);
-  const next = await api.startConversation({ taskId, prompt: "New one" });
+  const next = await api.startConversation({ workspaceId, prompt: "New one" });
   await until(runner, next, ended, "the end of the new conversation's turn");
   assert.equal(claude.turns.at(-1)!.options.cwd, extra, "a new conversation starts in the new primary folder");
   assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [home]);
@@ -449,7 +449,7 @@ test("When Claude continues after a background task, its question reaches the us
   let release = () => {};
   const taskEnded = new Promise<void>(resolve => release = resolve);
   let answer: PermissionResult | undefined;
-  const { claude, runner, taskId, convId, api, status, task, viewers } = await setup(async function* (turn) {
+  const { claude, runner, workspaceId, convId, api, status, workspace, viewers } = await setup(async function* (turn) {
     yield init("fake-session-bg1", home);
     yield sessionState("running");
     yield backgroundTasks("sleep");
@@ -475,13 +475,13 @@ test("When Claude continues after a background task, its question reaches the us
   assert.equal((await status()).statusDetail, "sleep");
   //Nobody looked when the turn ended, so it is unread, which counts above a background task. Once read: background
   viewers.look(convId);
-  await eventually(async () => assert.equal((await task()).status, "background"));
+  await eventually(async () => assert.equal((await workspace()).status, "background"));
 
   release();
   const asking = await until(runner, convId, l => l.requests.length > 0, "the question");
   assert.equal(asking.running, true, "continuing is a turn of its own");
   assert.equal(asking.prompt, "", "that the user didn't start");
-  await api.answerRequest({ taskId, convId, requestId: "toolu_bg", allow: true, answers: { "Which colour?": "Blue" } });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_bg", allow: true, answers: { "Which colour?": "Blue" } });
   await until(runner, convId, ended, "the end of the second turn");
   assert.equal(answer?.behavior, "allow");
   await eventually(async () => assert.equal(claude.inputsEnded[0], true, "no background tasks anymore: Claude Code may exit"));
@@ -509,7 +509,7 @@ test("A conversation shows how many background tasks run, and Done again once th
 });
 
 test("A message sent while a background task runs goes to the same Claude Code", async () => {
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-bg2", home);
     yield sessionState("running");
     if (turn.prompt === "Go")
@@ -522,7 +522,7 @@ test("A message sent while a background task runs goes to the same Claude Code",
   await until(runner, convId, ended, "the end of the first turn");
   assert.equal(claude.inputsEnded[0], false);
 
-  await api.sendMessage({ taskId, convId, text: "Next" });
+  await api.sendMessage({ workspaceId, convId, text: "Next" });
   assert.equal(runner.getLive(convId).running, true);
   await until(runner, convId, ended, "the end of the second turn");
   await eventually(async () => assert.equal(claude.inputsEnded[0], true));
@@ -533,7 +533,7 @@ test("A message sent while a background task runs goes to the same Claude Code",
 test("A message sent while Claude works is taken into the running turn", async () => {
   let checked = () => { };
   const statusChecked = new Promise<void>(resolve => checked = resolve);
-  const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-steer1", home);
     await turn.messageArrived(); //Claude runs a tool meanwhile
     await statusChecked; //(the test looks at the status while the turn runs)
@@ -542,7 +542,7 @@ test("A message sent while Claude works is taken into the running turn", async (
     yield resultMessage(false, "Done, with the follow-up");
   });
   await until(runner, convId, l => l.running, "the turn");
-  await api.sendMessage({ taskId, convId, text: "Also do this" });
+  await api.sendMessage({ workspaceId, convId, text: "Also do this" });
   assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Also do this"]);
   assert.equal((await status()).status, "working");
   checked();
@@ -557,7 +557,7 @@ test("A message sent while Claude works is taken into the running turn", async (
 
 test("A message Claude doesn't take into the running turn runs as the next turn", async () => {
   const prompts: string[] = [];
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-steer2", home);
     if (turn.prompt === "Go")
       await turn.messageArrived(); //only writes text: there is no point to take the message in
@@ -567,7 +567,7 @@ test("A message Claude doesn't take into the running turn runs as the next turn"
   let turnsEnded = 0;
   runner.on("turnEnded", () => ++turnsEnded);
   await until(runner, convId, l => l.running, "the turn");
-  await api.sendMessage({ taskId, convId, text: "Then this" });
+  await api.sendMessage({ workspaceId, convId, text: "Then this" });
 
   const live = await until(runner, convId, ended, "the end of both turns");
   assert.deepEqual(claude.turns.map(t => t.prompt), ["Go", "Then this"]);
@@ -579,14 +579,14 @@ test("A message Claude doesn't take into the running turn runs as the next turn"
 });
 
 test("Stopping drops the messages Claude didn't take in yet", async () => {
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-steer3", home);
     await turn.ask("Bash", { command: "make" });
     yield resultMessage(true);
   });
   await until(runner, convId, l => l.requests.length > 0, "the request");
-  await api.sendMessage({ taskId, convId, text: "Never mind" });
-  await api.stopConversation({ taskId, convId });
+  await api.sendMessage({ workspaceId, convId, text: "Never mind" });
+  await api.stopConversation({ workspaceId, convId });
   const live = await until(runner, convId, ended, "the end of the turn");
   assert.deepEqual(live.queued, []);
   assert.equal(live.error, "");
@@ -598,7 +598,7 @@ test("A message Claude hasn't read yet can be cancelled, and comes back with its
   let release = () => {};
   const go = new Promise<void>(resolve => release = resolve);
   const image = { mimeType: "image/png", data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]).toString("base64") };
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-cancel1", home);
     if (turn.prompt === "Go") {
       await go; //Claude runs a tool meanwhile
@@ -607,12 +607,12 @@ test("A message Claude hasn't read yet can be cancelled, and comes back with its
     yield resultMessage(false, `Answer to ${turn.prompt}`);
   });
   await until(runner, convId, l => l.running, "the turn");
-  await api.sendMessage({ taskId, convId, text: "Oops", images: [image] });
-  await api.sendMessage({ taskId, convId, text: "Keep this" });
+  await api.sendMessage({ workspaceId, convId, text: "Oops", images: [image] });
+  await api.sendMessage({ workspaceId, convId, text: "Keep this" });
   const [oops] = runner.getLive(convId).queued;
-  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), { text: "Oops", images: [image], files: [] });
+  assert.deepEqual(await api.cancelQueuedMessage({ workspaceId, convId, messageId: oops.id }), { text: "Oops", images: [image], files: [] });
   assert.deepEqual(runner.getLive(convId).queued.map(q => q.text), ["Keep this"]);
-  await assert.rejects(api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), /already read/);
+  await assert.rejects(api.cancelQueuedMessage({ workspaceId, convId, messageId: oops.id }), /already read/);
 
   release();
   await until(runner, convId, ended, "the end of the turn");
@@ -623,7 +623,7 @@ test("A message Claude hasn't read yet can be cancelled, and comes back with its
 test("A message Claude has read can't be cancelled", async () => {
   let release = () => {};
   const go = new Promise<void>(resolve => release = resolve);
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-cancel2", home);
     await turn.messageArrived();
     yield* turn.takeQueued();
@@ -631,10 +631,10 @@ test("A message Claude has read can't be cancelled", async () => {
     yield resultMessage(false, "Done");
   });
   await until(runner, convId, l => l.running, "the turn");
-  await api.sendMessage({ taskId, convId, text: "Read me" });
+  await api.sendMessage({ workspaceId, convId, text: "Read me" });
   const [message] = runner.getLive(convId).queued;
   await until(runner, convId, l => !l.queued.length, "Claude reading it");
-  await assert.rejects(api.cancelQueuedMessage({ taskId, convId, messageId: message.id }), /already read/);
+  await assert.rejects(api.cancelQueuedMessage({ workspaceId, convId, messageId: message.id }), /already read/);
   release();
   await until(runner, convId, ended, "the end of the turn");
 });
@@ -642,7 +642,7 @@ test("A message Claude has read can't be cancelled", async () => {
 test("Cancelling the only message a result left unanswered ends the turn", async () => {
   let release = () => {};
   const go = new Promise<void>(resolve => release = resolve);
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-cancel3", home);
     if (turn.prompt === "Go") {
       await turn.messageArrived(); //only writes text: the message waits for the next turn
@@ -653,12 +653,12 @@ test("Cancelling the only message a result left unanswered ends the turn", async
     }
   });
   await until(runner, convId, l => l.running, "the turn");
-  await api.sendMessage({ taskId, convId, text: "Never mind" });
+  await api.sendMessage({ workspaceId, convId, text: "Never mind" });
   const [message] = runner.getLive(convId).queued;
   await eventually(async () => assert.equal(claude.turns.length, 1)); //the result came in, leaving the message
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(runner.getLive(convId).running, true, "waits for the message");
-  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: message.id }), { text: "Never mind", images: [], files: [] });
+  assert.deepEqual(await api.cancelQueuedMessage({ workspaceId, convId, messageId: message.id }), { text: "Never mind", images: [], files: [] });
   const live = await until(runner, convId, ended, "the end of the turn");
   assert.deepEqual(live.queued, []);
   assert.equal(live.error, "");
@@ -684,14 +684,14 @@ test("Claude Code is closed when the last background task ended and it doesn't c
 });
 
 test("Removing a conversation stops a Claude Code that only runs for its background tasks", async () => {
-  const { claude, runner, api, taskId, convId } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
     yield init("fake-session-bg4", home);
     yield backgroundTasks("server");
     yield resultMessage(false, "Started");
   });
   await until(runner, convId, ended, "the end of the turn");
   assert.equal(claude.inputsEnded[0], false);
-  await api.removeConversation({ taskId, convId });
+  await api.removeConversation({ workspaceId, convId });
   assert.equal(claude.turns[0].options.abortController!.signal.aborted, true);
   assert.equal(runner.getLive(convId).running, false);
 });
@@ -701,40 +701,40 @@ test("Removing a conversation stops a Claude Code that only runs for its backgro
 test("A conversation moves to another workspace with its log, and its next turn gets that workspace's folders", async () => {
   const { getConversationLogPath } = await import("../src/server/config.ts");
   const extra = mkdtempSync(path.join(home, "move-"));
-  const { claude, runner, api, taskId, convId, status } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId, status } = await setup(async function* () {
     yield init("fake-session-move", home);
     yield resultMessage(false, "Done");
   });
   await until(runner, convId, ended, "the end of the first turn");
   await eventually(async () => assert.equal((await status()).canMove, true, "once Claude Code has exited"));
-  const log = getConversationLogPath(taskId, convId);
+  const log = getConversationLogPath(workspaceId, convId);
   mkdirSync(path.dirname(log), { recursive: true });
   writeFileSync(log, "the log");
 
-  const target = await api.addTask({ title: "Other", folders: [{ type: "folder", value: extra }] });
-  await api.moveConversation({ taskId, convId, targetTaskId: target });
-  assert.equal((await api.listConversations({ taskId })).some(c => c.id === convId), false);
-  const moved = (await api.listConversations({ taskId: target })).find(c => c.id === convId);
+  const target = await api.addWorkspace({ title: "Other", folders: [{ type: "folder", value: extra }] });
+  await api.moveConversation({ workspaceId, convId, targetWorkspaceId: target });
+  assert.equal((await api.listConversations({ workspaceId })).some(c => c.id === convId), false);
+  const moved = (await api.listConversations({ workspaceId: target })).find(c => c.id === convId);
   assert.equal(moved?.cwd, home, "it keeps its working folder");
   assert.equal(existsSync(log), false);
   assert.equal(readFileSync(getConversationLogPath(target, convId), "utf8"), "the log");
 
-  await api.sendMessage({ taskId: target, convId, text: "Again" });
+  await api.sendMessage({ workspaceId: target, convId, text: "Again" });
   await until(runner, convId, ended, "the end of the turn after the move");
   assert.equal(claude.turns.at(-1)!.options.cwd, home);
   assert.equal(claude.turns.at(-1)!.options.resume, "fake-session-move");
   assert.deepEqual(claude.turns.at(-1)!.options.additionalDirectories, [extra], "the new workspace's folders");
 
-  await api.moveConversation({ taskId: target, convId, targetTaskId: target }); //its own workspace: nothing changes
-  await assert.rejects(api.moveConversation({ taskId: target, convId, targetTaskId: "00000000-0000-0000-0000-000000000000" }), /No such workspace/);
-  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /No such conversation/);
+  await api.moveConversation({ workspaceId: target, convId, targetWorkspaceId: target }); //its own workspace: nothing changes
+  await assert.rejects(api.moveConversation({ workspaceId: target, convId, targetWorkspaceId: "00000000-0000-0000-0000-000000000000" }), /No such workspace/);
+  await assert.rejects(api.moveConversation({ workspaceId, convId, targetWorkspaceId: target }), /No such conversation/);
 });
 
 test("A conversation can't move while Claude works on it or Claude Code runs for its background tasks", async () => {
   let release = () => {}, finish = () => {};
   const taskEnded = new Promise<void>(resolve => release = resolve);
   const turnDone = new Promise<void>(resolve => finish = resolve);
-  const { runner, api, taskId, convId, status } = await setup(async function* () {
+  const { runner, api, workspaceId, convId, status } = await setup(async function* () {
     yield init("fake-session-move-bg", home);
     yield streamText("Working");
     await turnDone;
@@ -743,17 +743,17 @@ test("A conversation can't move while Claude works on it or Claude Code runs for
     await taskEnded;
     yield backgroundTasks();
   }, new FakeViewers, 30);
-  const target = await api.addTask({ title: "Other", folders: [{ type: "folder", value: home }] });
+  const target = await api.addWorkspace({ title: "Other", folders: [{ type: "folder", value: home }] });
   assert.equal((await status()).canMove, false);
-  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /stop it first/);
+  await assert.rejects(api.moveConversation({ workspaceId, convId, targetWorkspaceId: target }), /stop it first/);
   finish();
   await until(runner, convId, ended, "the end of the turn");
   assert.equal((await status()).canMove, false, "Claude Code still runs for the background task");
-  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /stop it first/);
+  await assert.rejects(api.moveConversation({ workspaceId, convId, targetWorkspaceId: target }), /stop it first/);
   release();
   await eventually(async () => assert.equal((await status()).canMove, true));
-  await api.moveConversation({ taskId, convId, targetTaskId: target });
-  assert.ok((await api.listConversations({ taskId: target })).some(c => c.id === convId));
+  await api.moveConversation({ workspaceId, convId, targetWorkspaceId: target });
+  assert.ok((await api.listConversations({ workspaceId: target })).some(c => c.id === convId));
 });
 
 /** The settings of a Claude conversation as the API lists them */
@@ -765,51 +765,51 @@ async function settingsOf(status: () => Promise<Awaited<ReturnType<ReturnType<ty
 
 test("Changing the permission mode and model while Claude works switches the running Claude Code", async () => {
   let during = { permissionMode: "", model: "" };
-  const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-settings1", home);
     await turn.ask("Bash", { command: "ls" }, "toolu_s1");
     during = { ...turn.query };
     yield resultMessage();
   });
   await until(runner, convId, l => l.requests.length > 0, "the permission request");
-  await api.updateConversation({ taskId, convId, name: "  Renamed  ", permissionMode: "acceptEdits", model: "sonnet" });
+  await api.updateConversation({ workspaceId, convId, name: "  Renamed  ", permissionMode: "acceptEdits", model: "sonnet" });
   assert.deepEqual(claude.controls.calls, [{ setPermissionMode: "acceptEdits" }, { setModel: "sonnet" }]);
   assert.deepEqual(await settingsOf(status), { name: "Renamed", permissionMode: "acceptEdits", model: "sonnet" });
   assert.equal(runner.getLive(convId).requests.length, 1, "a waiting request stays open");
 
-  await api.answerRequest({ taskId, convId, requestId: "toolu_s1", allow: true });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_s1", allow: true });
   await until(runner, convId, ended);
   assert.deepEqual(during, { permissionMode: "acceptEdits", model: "sonnet" });
 });
 
 test("Without a running Claude Code, changed settings apply to the next turn", async () => {
-  const { claude, runner, api, taskId, convId, status } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId, status } = await setup(async function* () {
     yield init("fake-session-settings2", home);
     yield resultMessage();
   });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal(claude.inputsEnded[0], true));
 
-  await api.updateConversation({ taskId, convId, permissionMode: "bypassPermissions", model: "haiku" });
+  await api.updateConversation({ workspaceId, convId, permissionMode: "bypassPermissions", model: "haiku" });
   assert.deepEqual(claude.controls.calls, []);
   assert.deepEqual(await settingsOf(status), { name: "Test #1", permissionMode: "bypassPermissions", model: "haiku" });
-  await api.sendMessage({ taskId, convId, text: "Next" });
+  await api.sendMessage({ workspaceId, convId, text: "Next" });
   await until(runner, convId, ended);
   assert.equal(claude.turns[1].options.permissionMode, "bypassPermissions");
   assert.equal(claude.turns[1].options.allowDangerouslySkipPermissions, true);
   assert.equal(claude.turns[1].options.model, "haiku");
 
   //Back to the defaults
-  await api.updateConversation({ taskId, convId, permissionMode: "", model: "" });
+  await api.updateConversation({ workspaceId, convId, permissionMode: "", model: "" });
   assert.deepEqual(await settingsOf(status), { name: "Test #1", permissionMode: "", model: "" });
-  await api.sendMessage({ taskId, convId, text: "Again" });
+  await api.sendMessage({ workspaceId, convId, text: "Again" });
   await until(runner, convId, ended);
   assert.equal(claude.turns[2].options.permissionMode, undefined);
   assert.equal(claude.turns[2].options.model, undefined);
 });
 
 test("The mode Claude Code says is in effect is stored, and a refused mode changes nothing", async () => {
-  const { claude, runner, api, taskId, convId, status } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-settings3", home);
     await turn.ask("Bash", { command: "ls" }, "toolu_s3");
     yield resultMessage();
@@ -817,34 +817,34 @@ test("The mode Claude Code says is in effect is stored, and a refused mode chang
   await until(runner, convId, l => l.requests.length > 0, "the permission request");
 
   claude.controls.answerMode = () => "default";
-  await api.updateConversation({ taskId, convId, permissionMode: "auto" });
+  await api.updateConversation({ workspaceId, convId, permissionMode: "auto" });
   assert.equal((await settingsOf(status)).permissionMode, "");
 
   claude.controls.answerMode = () => { throw new Error("Mode not available"); };
-  await assert.rejects(api.updateConversation({ taskId, convId, name: "Not stored", permissionMode: "plan" }), /Mode not available/);
+  await assert.rejects(api.updateConversation({ workspaceId, convId, name: "Not stored", permissionMode: "plan" }), /Mode not available/);
   assert.deepEqual(await settingsOf(status), { name: "Test #1", permissionMode: "", model: "" });
 
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, ended);
 });
 
 test("A running Claude Code can only switch to bypassPermissions if it started in that mode", async () => {
   let release = () => {};
   const proceed = new Promise<void>(resolve => release = resolve);
-  const { claude, runner, api, taskId, convId, status } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId, status } = await setup(async function* () {
     yield init("fake-session-settings4", home);
     await proceed;
     yield resultMessage();
   });
   await until(runner, convId, l => l.transcriptVersion > 1, "Claude Code to start");
-  await assert.rejects(api.updateConversation({ taskId, convId, permissionMode: "bypassPermissions" }), /bypassPermissions/);
+  await assert.rejects(api.updateConversation({ workspaceId, convId, permissionMode: "bypassPermissions" }), /bypassPermissions/);
   assert.deepEqual(claude.controls.calls, []);
   assert.equal((await settingsOf(status)).permissionMode, "");
 
-  const bypassId = await api.startConversation({ taskId, prompt: "Go", permissionMode: "bypassPermissions" });
+  const bypassId = await api.startConversation({ workspaceId, prompt: "Go", permissionMode: "bypassPermissions" });
   await until(runner, bypassId, l => l.transcriptVersion > 1, "Claude Code to start");
-  await api.updateConversation({ taskId, convId: bypassId, permissionMode: "acceptEdits" });
-  await api.updateConversation({ taskId, convId: bypassId, permissionMode: "bypassPermissions" });
+  await api.updateConversation({ workspaceId, convId: bypassId, permissionMode: "acceptEdits" });
+  await api.updateConversation({ workspaceId, convId: bypassId, permissionMode: "bypassPermissions" });
   assert.deepEqual(claude.controls.calls, [{ setPermissionMode: "acceptEdits" }, { setPermissionMode: "bypassPermissions" }]);
 
   release();
@@ -854,16 +854,16 @@ test("A running Claude Code can only switch to bypassPermissions if it started i
 
 test("Changed settings reach a Claude Code that is kept for its background tasks", async () => {
   const models: string[] = [];
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-settings5", home);
     models.push(turn.query.model);
     yield backgroundTasks(...(turn.prompt === "Go" ? ["server"] : []));
     yield resultMessage();
   });
   await until(runner, convId, ended);
-  await api.updateConversation({ taskId, convId, model: "opus" });
+  await api.updateConversation({ workspaceId, convId, model: "opus" });
   assert.deepEqual(claude.controls.calls, [{ setModel: "opus" }]);
-  await api.sendMessage({ taskId, convId, text: "Next" });
+  await api.sendMessage({ workspaceId, convId, text: "Next" });
   await until(runner, convId, ended);
   assert.deepEqual(models, ["", "opus"]);
   assert.equal(claude.inputsEnded.length, 1, "the same Claude Code");
@@ -880,13 +880,13 @@ test("A permission mode Claude Code switches to by itself is stored", async () =
 });
 
 test("Conversation settings are validated", async () => {
-  const { runner, api, taskId, convId } = await setup(async function* () {
+  const { runner, api, workspaceId, convId } = await setup(async function* () {
     yield resultMessage();
   });
   await until(runner, convId, ended);
-  await assert.rejects(api.updateConversation({ taskId, convId, permissionMode: "yolo" }), /Unknown permission mode/);
-  await assert.rejects(api.updateConversation({ taskId, convId, model: "opus; rm -rf /" }), /Invalid model/);
-  await assert.rejects(api.startConversation({ taskId, prompt: "Go", permissionMode: "yolo" }), /Unknown permission mode/);
+  await assert.rejects(api.updateConversation({ workspaceId, convId, permissionMode: "yolo" }), /Unknown permission mode/);
+  await assert.rejects(api.updateConversation({ workspaceId, convId, model: "opus; rm -rf /" }), /Invalid model/);
+  await assert.rejects(api.startConversation({ workspaceId, prompt: "Go", permissionMode: "yolo" }), /Unknown permission mode/);
 });
 
 /** Claude's titles per session id, as the fake getSessionInfo() returns them */
@@ -903,7 +903,7 @@ const oneTurn: Script = async function* () {
 
 test("A conversation's name follows Claude's title, once there is one", async () => {
   const { titles, sessionTitle } = fakeTitles();
-  const { runner, api, taskId, convId, status } = await setup(oneTurn, new FakeViewers, undefined, sessionTitle);
+  const { runner, api, workspaceId, convId, status } = await setup(oneTurn, new FakeViewers, undefined, sessionTitle);
   await until(runner, convId, ended);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await settingsOf(status)).name, "Test #1", "no title yet: the temporary name stays");
@@ -912,19 +912,19 @@ test("A conversation's name follows Claude's title, once there is one", async ()
   assert.equal(row.nameFromClaude, true);
 
   titles.set("fake-session-title", "Fix   the\nlogin page");
-  await api.sendMessage({ taskId, convId, text: "Next" });
+  await api.sendMessage({ workspaceId, convId, text: "Next" });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal((await settingsOf(status)).name, "Fix the login page"));
 
   titles.set("fake-session-title", "x".repeat(100));
-  await api.sendMessage({ taskId, convId, text: "Again" });
+  await api.sendMessage({ workspaceId, convId, text: "Again" });
   await until(runner, convId, ended);
   await eventually(async () => assert.equal((await settingsOf(status)).name, `${"x".repeat(79)}…`));
 });
 
 test("A conversation gets Claude's title while its first turn still runs", async () => {
   const { titles, sessionTitle } = fakeTitles();
-  const { runner, api, taskId, convId, status } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId, status } = await setup(async function* (turn) {
     yield init("fake-session-title", home);
     await turn.ask("AskUserQuestion", colourQuestions, "toolu_t1");
     yield resultMessage();
@@ -936,24 +936,24 @@ test("A conversation gets Claude's title while its first turn still runs", async
   titles.set("fake-session-title", "Favourite colours");
   await eventually(async () => assert.equal((await settingsOf(status)).name, "Favourite colours"));
   assert.equal(runner.getLive(convId).running, true, "before the turn ended");
-  await api.answerRequest({ taskId, convId, requestId: "toolu_t1", allow: false });
+  await api.answerRequest({ workspaceId, convId, requestId: "toolu_t1", allow: false });
   await until(runner, convId, ended);
 });
 
 test("A name you give a conversation doesn't follow Claude's title, until you clear it", async () => {
   const { titles, sessionTitle } = fakeTitles();
   titles.set("fake-session-title", "Claude's title");
-  const { runner, api, taskId, convId, status } = await setup(oneTurn, new FakeViewers, undefined, sessionTitle, "My name");
+  const { runner, api, workspaceId, convId, status } = await setup(oneTurn, new FakeViewers, undefined, sessionTitle, "My name");
   await until(runner, convId, ended);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await settingsOf(status)).name, "My name");
 
-  await api.updateConversation({ taskId, convId, name: "" });
+  await api.updateConversation({ workspaceId, convId, name: "" });
   assert.equal((await settingsOf(status)).name, "Claude's title", "follows right away");
 
-  await api.updateConversation({ taskId, convId, name: "Mine again" });
+  await api.updateConversation({ workspaceId, convId, name: "Mine again" });
   titles.set("fake-session-title", "Newer title");
-  await api.sendMessage({ taskId, convId, text: "Next" });
+  await api.sendMessage({ workspaceId, convId, text: "Next" });
   await until(runner, convId, ended);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await settingsOf(status)).name, "Mine again");
@@ -972,7 +972,7 @@ function restart(script: Script = async function* (turn) {
 }
 
 test("Turns cut off by a restart show what they were doing, until the next turn", async () => {
-  const { runner, api, taskId, convId: working } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId: working } = await setup(async function* (turn) {
     yield init(`fake-session-cut-${turn.prompt}`, home);
     if (turn.prompt === "ask")
       await turn.ask("AskUserQuestion", colourQuestions, "toolu_cut");
@@ -982,14 +982,14 @@ test("Turns cut off by a restart show what they were doing, until the next turn"
       yield resultMessage();
     await new Promise(() => { }); //still busy when the backend restarts
   });
-  const asking = await api.startConversation({ taskId, prompt: "ask" });
-  const failing = await api.startConversation({ taskId, prompt: "fail" });
-  const fine = await api.startConversation({ taskId, prompt: "ok" });
+  const asking = await api.startConversation({ workspaceId, prompt: "ask" });
+  const failing = await api.startConversation({ workspaceId, prompt: "fail" });
+  const fine = await api.startConversation({ workspaceId, prompt: "ok" });
   await until(runner, working, l => l.running);
   await until(runner, asking, l => l.requests.length > 0);
   await until(runner, failing, l => Boolean(l.error));
   await until(runner, fine, ended);
-  const statusOf = async (backend: { api: typeof api }, convId: string) => (await backend.api.listConversations({ taskId })).find(c => c.id === convId)!;
+  const statusOf = async (backend: { api: typeof api }, convId: string) => (await backend.api.listConversations({ workspaceId })).find(c => c.id === convId)!;
   //The statuses are stored as they change, not only at a restart
   await eventually(async () => {
     const restarted = restart();
@@ -1006,12 +1006,12 @@ test("Turns cut off by a restart show what they were doing, until the next turn"
     assert.equal((await statusOf(restarted, convId)).canDismiss, true);
   }
   assert.equal((await statusOf(restarted, fine)).status, "done");
-  const task = (await restarted.api.listTasks()).find(t => t.id === taskId)!;
-  assert.equal(task.status, "resume");
-  assert.equal(task.statusLabel, "Resume");
+  const workspace = (await restarted.api.listWorkspaces()).find(t => t.id === workspaceId)!;
+  assert.equal(workspace.status, "resume");
+  assert.equal(workspace.statusLabel, "Resume");
 
   //Resuming it (sending a message) runs a turn as usual
-  await restarted.api.sendMessage({ taskId, convId: working, text: "go on" });
+  await restarted.api.sendMessage({ workspaceId, convId: working, text: "go on" });
   await until(restarted.runner, working, ended);
   await eventually(async () => assert.equal((await statusOf(restart(), working)).status, "done"));
 });
@@ -1030,43 +1030,43 @@ test("Dismissing a question, a turn to resume or open requests makes the convers
     stopGraceMs: 50
   });
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Dismiss", folders: [{ type: "folder", value: home }] });
-  const statusOf = async (convId: string, backend = api) => (await backend.listConversations({ taskId })).find(c => c.id === convId)!;
-  const taskStatus = async (backend = api) => (await backend.listTasks()).find(t => t.id === taskId)!.status;
+  const workspaceId = await api.addWorkspace({ title: "Dismiss", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string, backend = api) => (await backend.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  const workspaceStatus = async (backend = api) => (await backend.listWorkspaces()).find(t => t.id === workspaceId)!.status;
 
-  const done = await api.startConversation({ taskId, prompt: "done" });
+  const done = await api.startConversation({ workspaceId, prompt: "done" });
   await until(runner, done, ended);
   assert.equal((await statusOf(done)).canDismiss, false);
-  await assert.rejects(api.dismissConversation({ taskId, convId: done }), /doesn't wait for you/);
+  await assert.rejects(api.dismissConversation({ workspaceId, convId: done }), /doesn't wait for you/);
 
-  const question = await api.startConversation({ taskId, prompt: "question" });
+  const question = await api.startConversation({ workspaceId, prompt: "question" });
   await eventually(async () => assert.equal((await statusOf(question)).status, "question"));
   assert.equal((await statusOf(question)).canDismiss, true);
-  await api.dismissConversation({ taskId, convId: question });
+  await api.dismissConversation({ workspaceId, convId: question });
   assert.equal((await statusOf(question)).status, "dismissed");
   assert.equal((await statusOf(question)).statusLabel, "Dismissed");
 
-  const asking = await api.startConversation({ taskId, prompt: "ask" });
+  const asking = await api.startConversation({ workspaceId, prompt: "ask" });
   await until(runner, asking, l => l.requests.length > 0);
   assert.equal((await statusOf(asking)).canDismiss, true);
-  await api.dismissConversation({ taskId, convId: asking });
+  await api.dismissConversation({ workspaceId, convId: asking });
   await until(runner, asking, ended, "the stopped turn");
   assert.equal((await statusOf(asking)).status, "dismissed");
 
-  const hanging = await api.startConversation({ taskId, prompt: "hang" });
+  const hanging = await api.startConversation({ workspaceId, prompt: "hang" });
   await until(runner, hanging, l => l.running);
   assert.equal((await statusOf(hanging)).canDismiss, false, "a working conversation can't be dismissed");
-  await assert.rejects(api.dismissConversation({ taskId, convId: hanging }), /doesn't wait for you/);
+  await assert.rejects(api.dismissConversation({ workspaceId, convId: hanging }), /doesn't wait for you/);
   await eventually(async () => assert.equal((await statusOf(hanging, restart().api)).status, "resume"));
   const restarted = restart();
-  assert.equal(await taskStatus(restarted.api), "resume");
-  await restarted.api.dismissConversation({ taskId, convId: hanging });
+  assert.equal(await workspaceStatus(restarted.api), "resume");
+  await restarted.api.dismissConversation({ workspaceId, convId: hanging });
   assert.equal((await statusOf(hanging, restarted.api)).status, "dismissed");
-  //Dismissed counts as done for the task (nothing is unread here: this runner doesn't track it)
-  assert.equal(await taskStatus(restarted.api), "done");
+  //Dismissed counts as done for the workspace (nothing is unread here: this runner doesn't track it)
+  assert.equal(await workspaceStatus(restarted.api), "done");
 
   //The next turn clears it
-  await restarted.api.sendMessage({ taskId, convId: question, text: "again" });
+  await restarted.api.sendMessage({ workspaceId, convId: question, text: "again" });
   await until(restarted.runner, question, ended);
   await eventually(async () => assert.equal((await statusOf(question, restarted.api)).status, "done"));
 });
@@ -1075,7 +1075,7 @@ test("Images sent along with a message reach Claude as image blocks before the t
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]).toString("base64");
   const gif = Buffer.from("GIF89a....").toString("base64");
   const imageBlock = (media_type: string, data: string) => ({ type: "image", source: { type: "base64", media_type, data } });
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-images", home);
     if (turn.prompt === "Go")
       await turn.messageArrived(); //Claude runs a tool meanwhile
@@ -1084,20 +1084,20 @@ test("Images sent along with a message reach Claude as image blocks before the t
   });
   await until(runner, convId, l => l.running, "the turn");
   //Sent while the turn runs: queued with its images, which the live state only counts
-  await api.sendMessage({ taskId, convId, text: "Like this", images: [{ mimeType: "image/png", data: png }] });
+  await api.sendMessage({ workspaceId, convId, text: "Like this", images: [{ mimeType: "image/png", data: png }] });
   assert.deepEqual(runner.getLive(convId).queued.map(({ text, images }) => ({ text, images })), [{ text: "Like this", images: 1 }]);
   await until(runner, convId, ended, "the end of the first turn");
   assert.equal(claude.turns[0].content, "Go", "without images the content stays text");
   assert.deepEqual(claude.turns[0].takenInContent, [[imageBlock("image/png", png), { type: "text", text: "Like this" }]]);
 
   //Only images, no text
-  await api.sendMessage({ taskId, convId, text: " ", images: [{ mimeType: "image/png", data: gif }] });
+  await api.sendMessage({ workspaceId, convId, text: " ", images: [{ mimeType: "image/png", data: gif }] });
   await until(runner, convId, ended, "the end of the second turn");
   assert.deepEqual(claude.turns[1].content, [imageBlock("image/gif", gif)], "the type comes from the bytes");
 
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", images: [{ mimeType: "image/png", data: Buffer.from("<svg/>").toString("base64") }] }), /Not a PNG/);
-  await assert.rejects(api.startConversation({ taskId, prompt: " " }), /needs a prompt/);
-  const imageOnly = await api.startConversation({ taskId, prompt: "", images: [{ mimeType: "image/png", data: png }] });
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "x", images: [{ mimeType: "image/png", data: Buffer.from("<svg/>").toString("base64") }] }), /Not a PNG/);
+  await assert.rejects(api.startConversation({ workspaceId, prompt: " " }), /needs a prompt/);
+  const imageOnly = await api.startConversation({ workspaceId, prompt: "", images: [{ mimeType: "image/png", data: png }] });
   await until(runner, imageOnly, ended, "the image-only conversation");
   assert.deepEqual(claude.turns.at(-1)!.content, [imageBlock("image/png", png)]);
 });
@@ -1106,7 +1106,7 @@ test("Files sent along with a message are stored with the conversation, and Clau
   const data = (text: string) => Buffer.from(text).toString("base64");
   const handedOver = (...paths: string[]) => `Files handed over with this message (copies that Hooivork keeps with this conversation):\n${paths.map(file => `- ${file}`).join("\n")}`;
   let read: PermissionResult | undefined;
-  const { claude, runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-files", home);
     if (turn.prompt === "Go")
       await turn.messageArrived(); //Claude runs a tool meanwhile
@@ -1116,11 +1116,11 @@ test("Files sent along with a message are stored with the conversation, and Clau
       read = await turn.ask("Read", { file_path: sent[1] });
     yield resultMessage(false, "Seen");
   });
-  const dir = getConversationFilesDir(taskId, convId);
+  const dir = getConversationFilesDir(workspaceId, convId);
   await until(runner, convId, l => l.running, "the turn");
 
   //Sent while the turn runs: queued as typed, with the number of files. Only the last part of a name is used
-  await api.sendMessage({ taskId, convId, text: "Read these", files: [{ name: "notes.txt", data: data("one") }, { name: "../../evil/Notes.txt", data: data("two") }, { name: "", data: "" }] });
+  await api.sendMessage({ workspaceId, convId, text: "Read these", files: [{ name: "notes.txt", data: data("one") }, { name: "../../evil/Notes.txt", data: data("two") }, { name: "", data: "" }] });
   assert.deepEqual(runner.getLive(convId).queued.map(({ text, images, files }) => ({ text, images, files })), [{ text: "Read these", images: 0, files: 3 }]);
   await until(runner, convId, ended, "the end of the first turn");
   assert.ok(!claude.turns[0].options.additionalDirectories?.includes(dir), "no folder with files yet");
@@ -1130,18 +1130,18 @@ test("Files sent along with a message are stored with the conversation, and Clau
   assert.equal(read?.behavior, "allow", "Claude may read them without asking, also when it started before the folder was there");
 
   //Only files, no text. The folder with the files is now one of the additional directories
-  await api.sendMessage({ taskId, convId, text: " ", files: [{ name: "notes.txt", data: data("three") }] });
+  await api.sendMessage({ workspaceId, convId, text: " ", files: [{ name: "notes.txt", data: data("three") }] });
   await until(runner, convId, ended, "the end of the second turn");
   assert.equal(claude.turns[1].content, handedOver(path.join(dir, "notes (3).txt")), "a file never replaces another");
 
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", files: [{ name: "a", data: "not base64!" }] }), /Invalid file data/);
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", files: [{ name: "big.bin", data: Buffer.alloc(10 * 1024 * 1024 + 1).toString("base64") }] }), /big\.bin is larger than 10 MB/);
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "x", files: Array.from({ length: 21 }, () => ({ name: "a", data: "" })) }), /At most 20 files/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "x", files: [{ name: "a", data: "not base64!" }] }), /Invalid file data/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "x", files: [{ name: "big.bin", data: Buffer.alloc(10 * 1024 * 1024 + 1).toString("base64") }] }), /big\.bin is larger than 10 MB/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "x", files: Array.from({ length: 21 }, () => ({ name: "a", data: "" })) }), /At most 20 files/);
 
   //A new conversation with only a file
-  const fileOnly = await api.startConversation({ taskId, prompt: "", files: [{ name: "spec.pdf", data: data("%PDF") }] });
+  const fileOnly = await api.startConversation({ workspaceId, prompt: "", files: [{ name: "spec.pdf", data: data("%PDF") }] });
   await until(runner, fileOnly, ended, "the file-only conversation");
-  const spec = path.join(getConversationFilesDir(taskId, fileOnly), "spec.pdf");
+  const spec = path.join(getConversationFilesDir(workspaceId, fileOnly), "spec.pdf");
   assert.equal(claude.turns.at(-1)!.content, handedOver(spec));
   assert.ok(claude.turns.at(-1)!.options.additionalDirectories?.includes(path.dirname(spec)));
   assert.equal(readFileSync(spec, "utf8"), "%PDF");
@@ -1150,7 +1150,7 @@ test("Files sent along with a message are stored with the conversation, and Clau
 test("A cancelled message comes back with its files, and their stored copies are deleted", async () => {
   let release = () => {};
   const go = new Promise<void>(resolve => release = resolve);
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-cancelfiles", home);
     if (turn.prompt === "Go") {
       await go;
@@ -1158,19 +1158,19 @@ test("A cancelled message comes back with its files, and their stored copies are
     }
     yield resultMessage(false, "Done");
   });
-  const dir = getConversationFilesDir(taskId, convId);
+  const dir = getConversationFilesDir(workspaceId, convId);
   await until(runner, convId, l => l.running, "the turn");
   const file = { name: "notes.txt", data: Buffer.from("one").toString("base64") };
-  await api.sendMessage({ taskId, convId, text: "Oops", files: [file] });
+  await api.sendMessage({ workspaceId, convId, text: "Oops", files: [file] });
   assert.ok(existsSync(path.join(dir, "notes.txt")));
   const [oops] = runner.getLive(convId).queued;
-  assert.deepEqual(await api.cancelQueuedMessage({ taskId, convId, messageId: oops.id }), { text: "Oops", images: [], files: [file] });
+  assert.deepEqual(await api.cancelQueuedMessage({ workspaceId, convId, messageId: oops.id }), { text: "Oops", images: [], files: [file] });
   assert.ok(!existsSync(dir), "the folder goes with its last file");
   release();
   await until(runner, convId, ended, "the end of the turn");
 });
 
-test("Only a Done or Dismissed conversation can be archived; then it is read-only and doesn't count for the task", async () => {
+test("Only a Done or Dismissed conversation can be archived; then it is read-only and doesn't count for the workspace", async () => {
   const viewers = new FakeViewers;
   const runner = new ConversationRunner({
     query: fakeClaude(async function* (turn) {
@@ -1184,27 +1184,27 @@ test("Only a Done or Dismissed conversation can be archived; then it is read-onl
   });
   trackUnread([runner], viewers);
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Archive", folders: [{ type: "folder", value: home }] });
-  const statusOf = async (convId: string) => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
-  const taskStatus = async () => (await api.listTasks()).find(t => t.id === taskId)!.status;
+  const workspaceId = await api.addWorkspace({ title: "Archive", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  const workspaceStatus = async () => (await api.listWorkspaces()).find(t => t.id === workspaceId)!.status;
 
-  const question = await api.startConversation({ taskId, prompt: "question" });
+  const question = await api.startConversation({ workspaceId, prompt: "question" });
   await eventually(async () => assert.equal((await statusOf(question)).status, "question"));
   assert.equal((await statusOf(question)).canArchive, false);
-  await assert.rejects(api.archiveConversation({ taskId, convId: question }), /Only a conversation that is Done or Dismissed/);
-  await api.dismissConversation({ taskId, convId: question });
+  await assert.rejects(api.archiveConversation({ workspaceId, convId: question }), /Only a conversation that is Done or Dismissed/);
+  await api.dismissConversation({ workspaceId, convId: question });
   assert.equal((await statusOf(question)).canArchive, true, "a dismissed one can be archived");
 
-  const hanging = await api.startConversation({ taskId, prompt: "hang" });
+  const hanging = await api.startConversation({ workspaceId, prompt: "hang" });
   await until(runner, hanging, l => l.running);
   assert.equal((await statusOf(hanging)).canArchive, false);
-  await assert.rejects(api.archiveConversation({ taskId, convId: hanging }), /Done or Dismissed/);
+  await assert.rejects(api.archiveConversation({ workspaceId, convId: hanging }), /Done or Dismissed/);
 
-  const done = await api.startConversation({ taskId, prompt: "done" });
+  const done = await api.startConversation({ workspaceId, prompt: "done" });
   await until(runner, done, ended);
   await eventually(async () => assert.equal((await statusOf(done)).unread, true));
   assert.equal((await statusOf(done)).canArchive, true);
-  await api.archiveConversation({ taskId, convId: done });
+  await api.archiveConversation({ workspaceId, convId: done });
   const archived = await statusOf(done);
   assert.equal(archived.status, "archived");
   assert.equal(archived.statusLabel, "Archived");
@@ -1215,26 +1215,26 @@ test("Only a Done or Dismissed conversation can be archived; then it is read-onl
   assert.equal(archived.canDismiss, false);
 
   //Read-only
-  await assert.rejects(api.sendMessage({ taskId, convId: done, text: "more" }), /archived: unarchive it first/);
-  await assert.rejects(api.updateConversation({ taskId, convId: done, name: "New name" }), /archived/);
-  await assert.rejects(api.openConversationInTerminal({ taskId, convId: done }), /archived/);
-  await assert.rejects(api.stopConversation({ taskId, convId: done }), /archived/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId: done, text: "more" }), /archived: unarchive it first/);
+  await assert.rejects(api.updateConversation({ workspaceId, convId: done, name: "New name" }), /archived/);
+  await assert.rejects(api.openConversationInTerminal({ workspaceId, convId: done }), /archived/);
+  await assert.rejects(api.stopConversation({ workspaceId, convId: done }), /archived/);
 
-  //Archived ones don't count for the task's status
-  await api.stopConversation({ taskId, convId: hanging });
+  //Archived ones don't count for the workspace's status
+  await api.stopConversation({ workspaceId, convId: hanging });
   await until(runner, hanging, ended);
-  await api.archiveConversation({ taskId, convId: hanging });
+  await api.archiveConversation({ workspaceId, convId: hanging });
   viewers.look(question);
-  await api.archiveConversation({ taskId, convId: question });
-  assert.equal(await taskStatus(), "", "only archived conversations: no status");
+  await api.archiveConversation({ workspaceId, convId: question });
+  assert.equal(await workspaceStatus(), "", "only archived conversations: no status");
 
-  await api.unarchiveConversation({ taskId, convId: done });
+  await api.unarchiveConversation({ workspaceId, convId: done });
   assert.equal((await statusOf(done)).status, "done");
   assert.equal((await statusOf(done)).archived, "");
-  await api.unarchiveConversation({ taskId, convId: question });
+  await api.unarchiveConversation({ workspaceId, convId: question });
   assert.equal((await statusOf(question)).status, "dismissed", "it is Dismissed again");
-  assert.equal(await taskStatus(), "done");
-  await api.sendMessage({ taskId, convId: done, text: "more" });
+  assert.equal(await workspaceStatus(), "done");
+  await api.sendMessage({ workspaceId, convId: done, text: "more" });
   await until(runner, done, ended);
 });
 
@@ -1271,12 +1271,12 @@ test("Claude's archive_this_conversation archives the conversation after the tur
     stopGraceMs: 50
   });
   const notified: string[] = [];
-  runner.on("attention", (_taskId: string, convId: string) => notified.push(convId));
+  runner.on("attention", (_workspaceId: string, convId: string) => notified.push(convId));
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Self-archive", folders: [{ type: "folder", value: home }] });
-  const statusOf = async (convId: string) => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
+  const workspaceId = await api.addWorkspace({ title: "Self-archive", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
   const start = async (prompt: string) => {
-    const convId = await api.startConversation({ taskId, prompt });
+    const convId = await api.startConversation({ workspaceId, prompt });
     convIds.set(prompt, convId);
     return convId;
   };
@@ -1302,12 +1302,12 @@ test("Claude's archive_this_conversation archives the conversation after the tur
   await until(runner, background, ended);
   assert.match(refusals.get("background")!, /background tasks are still running \(server\)/);
   assert.equal((await statusOf(background)).status, "background");
-  await api.stopConversation({ taskId, convId: background });
+  await api.stopConversation({ workspaceId, convId: background });
 
   const open = await start("open request");
   await eventually(async () => assert.ok(refusals.has("open request")));
   assert.match(refusals.get("open request")!, /question or permission request is still waiting/);
-  await api.stopConversation({ taskId, convId: open });
+  await api.stopConversation({ workspaceId, convId: open });
   await until(runner, open, ended);
   assert.notEqual((await statusOf(open)).status, "archived");
 
@@ -1335,7 +1335,7 @@ test("The context window Claude Code reports is stored for the context meter", a
 });
 
 test("Claude can ask the user to restart the backend, who sees what a restart would interrupt", async () => {
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-restart", home);
     await turn.ask("AskUserQuestion", colourQuestions, "toolu_restart_q");
     yield resultMessage();
@@ -1346,10 +1346,10 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
 
   //A running turn (also one that waits for an answer) would be interrupted
   const live = await until(runner, convId, l => l.requests.length > 0, "the question");
-  assert.deepEqual(await api.getRestartImpact(), { conversations: [{ taskId, convId, name: "Restart me", workspace: "Test" }], terminals: 0 });
+  assert.deepEqual(await api.getRestartImpact(), { conversations: [{ workspaceId, convId, name: "Restart me", workspaceTitle: "Test" }], terminals: 0 });
 
   //Not started by the launcher: the tool refuses, and there is no request
-  const refused = await restartTool(taskId, convId).handler({ reason: "New tool" }, undefined);
+  const refused = await restartTool(workspaceId, convId).handler({ reason: "New tool" }, undefined);
   assert.equal(refused.isError, true);
   assert.match(text(refused), /can't restart itself/);
   assert.equal(await api.getRestartRequest(), null);
@@ -1372,10 +1372,10 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
     restart.restartEvents.on("request", request => pushed.push(request));
     //The tool call waits for the answer
     let answered = false;
-    const cancelled = restartTool(taskId, convId).handler({ reason: "  The new tool needs a restart  " }, undefined).finally(() => answered = true);
+    const cancelled = restartTool(workspaceId, convId).handler({ reason: "  The new tool needs a restart  " }, undefined).finally(() => answered = true);
     await eventually(async () => assert.ok(await api.getRestartRequest()));
     const request = (await api.getRestartRequest())!;
-    assert.deepEqual({ ...request, id: "", requested: "" }, { id: "", requested: "", reason: "The new tool needs a restart", taskId, convId, conversation: "Restart me", workspace: "Test" });
+    assert.deepEqual({ ...request, id: "", requested: "" }, { id: "", requested: "", reason: "The new tool needs a restart", workspaceId, convId, conversation: "Restart me", workspaceTitle: "Test" });
     await api.dismissRestartRequest({ id: "some other request" });
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.ok(await api.getRestartRequest(), "only the request itself can be cancelled");
@@ -1388,10 +1388,10 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
     assert.deepEqual(pushed, [request, null]);
 
     //A newer request replaces an older one, which is told so
-    const older = restartTool(taskId, convId).handler({ reason: "First" }, undefined);
+    const older = restartTool(workspaceId, convId).handler({ reason: "First" }, undefined);
     await eventually(async () => assert.equal((await api.getRestartRequest())?.reason, "First"));
     const aborted = new AbortController();
-    const newer = restartTool(taskId, convId).handler({ reason: "Second" }, { signal: aborted.signal });
+    const newer = restartTool(workspaceId, convId).handler({ reason: "Second" }, { signal: aborted.signal });
     assert.match(text(await older), /Another conversation asked for a restart/);
     await eventually(async () => assert.equal((await api.getRestartRequest())?.reason, "Second"));
     //A tool call that is stopped stops waiting, but the dialog stays for the user to answer
@@ -1414,7 +1414,7 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
   }
 
   //Once the turn ended, nothing would be interrupted
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, ended);
   assert.deepEqual(await api.getRestartImpact(), { conversations: [], terminals: 0 });
 });

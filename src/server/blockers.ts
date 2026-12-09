@@ -9,7 +9,7 @@
    maximum number of checks the blocker stops.
 
    The blockers are stored with their conversation in workspaces.yml (state.ts), the history of their checks (every
-   message of each check, as JSON lines) in the task's folder: conversations/<conversation id>.blockers/<blocker id>/.
+   message of each check, as JSON lines) in the workspace's folder: conversations/<conversation id>.blockers/<blocker id>/.
    See "Blockers" in doc/conversations.md */
 
 import type { CanUseTool, HookCallback, McpServerStatus, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -28,7 +28,7 @@ import type { QueryFunction } from "./conversations.ts";
 import { readOnlyToolNames } from "./mcptools.ts";
 import { checkReadOnlyCommand, readOnlyCommandsSummary } from "./readonlycommands.ts";
 import { readSettings } from "./settings.ts";
-import { findConversation, findConversationTask, readState, resolveWorkFolder, updateState, type Blocker, type BlockerTokens, type CheckOutcome, type Conversation, type HooivorkState, type Task } from "./state.ts";
+import { findConversation, findConversationWorkspace, readState, resolveWorkFolder, updateState, type Blocker, type BlockerTokens, type CheckOutcome, type Conversation, type HooivorkState, type Workspace } from "./state.ts";
 
 /** Emits "changed" when blockers were added, changed or removed: the runner schedules its checks again */
 export const blockerEvents = new EventEmitter;
@@ -154,14 +154,14 @@ export interface NewBlocker {
   maxIntervalMinutes?: number;
 }
 
-/** Find a blocker in the state, with its task and conversation */
-export function findBlocker(state: HooivorkState, taskId: string, convId: string, blockerId: string): { task: Task; conv: Conversation; blocker: Blocker } {
-  const task = state.tasks.find(t => t.id === taskId);
-  const conv = task?.conversations.find(c => c.id === convId);
+/** Find a blocker in the state, with its workspace and conversation */
+export function findBlocker(state: HooivorkState, workspaceId: string, convId: string, blockerId: string): { workspace: Workspace; conv: Conversation; blocker: Blocker } {
+  const workspace = state.workspaces.find(t => t.id === workspaceId);
+  const conv = workspace?.conversations.find(c => c.id === convId);
   const blocker = conv?.blockers?.find(b => b.id === blockerId);
-  if (!task || !conv || !blocker)
+  if (!workspace || !conv || !blocker)
     throw new Error("This blocker no longer exists");
-  return { task, conv, blocker };
+  return { workspace, conv, blocker };
 }
 
 /** Check what Claude gave for a new blocker and make it. `proposed`: Claude proposed it by itself */
@@ -215,10 +215,10 @@ export async function makeBlocker(input: NewBlocker, proposed: boolean, now = Da
 }
 
 /** Add a blocker to a conversation (Claude's register_blocker tool) */
-export async function addBlocker(taskId: string, convId: string, input: NewBlocker, proposed: boolean): Promise<Blocker> {
+export async function addBlocker(workspaceId: string, convId: string, input: NewBlocker, proposed: boolean): Promise<Blocker> {
   const blocker = await makeBlocker(input, proposed);
   await updateState(state => {
-    const conv = state.tasks.find(t => t.id === taskId)?.conversations.find(c => c.id === convId);
+    const conv = state.workspaces.find(t => t.id === workspaceId)?.conversations.find(c => c.id === convId);
     if (!conv)
       throw new Error("This conversation no longer exists");
     if (conv.archived)
@@ -230,9 +230,9 @@ export async function addBlocker(taskId: string, convId: string, input: NewBlock
 }
 
 /** Change a blocker. `update` throws to refuse */
-async function changeBlocker(taskId: string, convId: string, blockerId: string, update: (blocker: Blocker, conv: Conversation) => void) {
+async function changeBlocker(workspaceId: string, convId: string, blockerId: string, update: (blocker: Blocker, conv: Conversation) => void) {
   await updateState(state => {
-    const { blocker, conv } = findBlocker(state, taskId, convId, blockerId);
+    const { blocker, conv } = findBlocker(state, workspaceId, convId, blockerId);
     update(blocker, conv);
   });
   blockerEvents.emit("changed");
@@ -240,8 +240,8 @@ async function changeBlocker(taskId: string, convId: string, blockerId: string, 
 
 /** Accept a blocker Claude proposed: it is checked from now on. Its first check stays where Claude put it, unless that
     time has passed */
-export async function acceptBlocker(taskId: string, convId: string, blockerId: string) {
-  await changeBlocker(taskId, convId, blockerId, blocker => {
+export async function acceptBlocker(workspaceId: string, convId: string, blockerId: string) {
+  await changeBlocker(workspaceId, convId, blockerId, blocker => {
     if (blocker.state !== "proposed")
       throw new Error("This blocker isn't a proposal");
     blocker.state = "active";
@@ -252,8 +252,8 @@ export async function acceptBlocker(taskId: string, convId: string, blockerId: s
 }
 
 /** Check a stopped blocker again: as many checks as at the start, from its first interval */
-export async function resumeBlocker(taskId: string, convId: string, blockerId: string) {
-  await changeBlocker(taskId, convId, blockerId, blocker => {
+export async function resumeBlocker(workspaceId: string, convId: string, blockerId: string) {
+  await changeBlocker(workspaceId, convId, blockerId, blocker => {
     if (blocker.state !== "stopped")
       throw new Error("Only a stopped blocker can be resumed");
     blocker.state = "active";
@@ -266,9 +266,9 @@ export async function resumeBlocker(taskId: string, convId: string, blockerId: s
 }
 
 /** Change what you may change of a blocker: its summary, the instructions of its check and its intervals */
-export async function updateBlocker(taskId: string, convId: string, blockerId: string, changes: { summary?: string; checkPrompt?: string; intervalMinutes?: number; maxIntervalMinutes?: number }) {
+export async function updateBlocker(workspaceId: string, convId: string, blockerId: string, changes: { summary?: string; checkPrompt?: string; intervalMinutes?: number; maxIntervalMinutes?: number }) {
   const { blockerMaxInterval } = await readSettings();
-  await changeBlocker(taskId, convId, blockerId, blocker => {
+  await changeBlocker(workspaceId, convId, blockerId, blocker => {
     if (changes.summary !== undefined) {
       const summary = oneLine(changes.summary, maxSummaryLength);
       if (!summary)
@@ -301,13 +301,13 @@ export async function updateBlocker(taskId: string, convId: string, blockerId: s
 }
 
 /** Remove a blocker (rejecting a proposal is removing it), with the history of its checks */
-export async function removeBlocker(taskId: string, convId: string, blockerId: string) {
-  await changeBlocker(taskId, convId, blockerId, (blocker, conv) => {
+export async function removeBlocker(workspaceId: string, convId: string, blockerId: string) {
+  await changeBlocker(workspaceId, convId, blockerId, (blocker, conv) => {
     conv.blockers = conv.blockers!.filter(b => b !== blocker);
     if (!conv.blockers.length)
       delete conv.blockers;
   });
-  await rm(getBlockerDir(taskId, convId, blockerId), { recursive: true, force: true });
+  await rm(getBlockerDir(workspaceId, convId, blockerId), { recursive: true, force: true });
 }
 
 /** You handled what the blockers of a conversation want from you: the resolved and stopped ones are over, and with
@@ -318,11 +318,11 @@ export async function handleBlockers(convId: string, rejectProposals: boolean): 
   const needed = (c: Conversation | undefined) => openBlockers(c ?? {} as Conversation).some(b => b.state === "resolved" || b.state === "stopped" || (rejectProposals && b.state === "proposed"));
   if (!needed(conv))
     return false; //don't write the state file for nothing
-  const removed: Array<{ taskId: string; blockerId: string }> = [];
+  const removed: Array<{ workspaceId: string; blockerId: string }> = [];
   await updateState(state => {
     const found = findConversation(state, convId);
-    const task = findConversationTask(state, convId);
-    if (!found || !task || !found.blockers)
+    const workspace = findConversationWorkspace(state, convId);
+    if (!found || !workspace || !found.blockers)
       return;
     const now = new Date().toISOString();
     for (const blocker of found.blockers)
@@ -330,14 +330,14 @@ export async function handleBlockers(convId: string, rejectProposals: boolean): 
         blocker.handled = now;
     if (rejectProposals) {
       for (const blocker of found.blockers.filter(b => b.state === "proposed"))
-        removed.push({ taskId: task.id, blockerId: blocker.id });
+        removed.push({ workspaceId: workspace.id, blockerId: blocker.id });
       found.blockers = found.blockers.filter(b => b.state !== "proposed");
       if (!found.blockers.length)
         delete found.blockers;
     }
   });
-  for (const { taskId, blockerId } of removed)
-    await rm(getBlockerDir(taskId, convId, blockerId), { recursive: true, force: true });
+  for (const { workspaceId, blockerId } of removed)
+    await rm(getBlockerDir(workspaceId, convId, blockerId), { recursive: true, force: true });
   blockerEvents.emit("changed");
   return true;
 }
@@ -393,8 +393,8 @@ async function readLines(file: string): Promise<Array<Record<string, unknown>>> 
 }
 
 /** The checks in a blocker's history, newest first */
-export async function listChecks(taskId: string, convId: string, blockerId: string): Promise<CheckRecord[]> {
-  const dir = getBlockerDir(taskId, convId, blockerId);
+export async function listChecks(workspaceId: string, convId: string, blockerId: string): Promise<CheckRecord[]> {
+  const dir = getBlockerDir(workspaceId, convId, blockerId);
   let files: string[];
   try {
     files = (await readdir(dir)).filter(name => name.endsWith(".jsonl") && checkIdPattern.test(name.slice(0, -6)));
@@ -423,10 +423,10 @@ export async function listChecks(taskId: string, convId: string, blockerId: stri
 }
 
 /** One check as chat items: the instructions, what the check did, and its outcome */
-export async function readCheck(taskId: string, convId: string, blockerId: string, checkId: string, folders: readonly string[]): Promise<ChatItem[]> {
+export async function readCheck(workspaceId: string, convId: string, blockerId: string, checkId: string, folders: readonly string[]): Promise<ChatItem[]> {
   if (!checkIdPattern.test(checkId))
     throw new Error(`Invalid check id '${checkId}'`);
-  const lines = await readLines(path.join(getBlockerDir(taskId, convId, blockerId), `${checkId}.jsonl`));
+  const lines = await readLines(path.join(getBlockerDir(workspaceId, convId, blockerId), `${checkId}.jsonl`));
   const header = lines.find(line => line.type === "hooivork.check") as CheckHeader | undefined;
   const footer = lines.find(line => line.type === "hooivork.outcome") as CheckFooter | undefined;
   const messages = lines.filter(line => line.type === "assistant" || line.type === "user") as unknown as TranscriptMessage[];
@@ -466,7 +466,7 @@ export interface BlockerRunnerOptions {
 
 /** What a check does for a conversation, to see in its folder */
 interface CheckTarget {
-  taskId: string;
+  workspaceId: string;
   convId: string;
   blocker: Blocker;
   cwd: string;
@@ -475,8 +475,8 @@ interface CheckTarget {
 
 /** Runs the checks of the blockers on their schedule, and when you ask (checkNow).
 
-    Emits "status" when a check starts or ends (the lists show "Checking…"), "unblocked" (taskId, convId) when a
-    blocker was resolved or stopped (the conversation becomes unread, see unread.ts), and "attention" (taskId,
+    Emits "status" when a check starts or ends (the lists show "Checking…"), "unblocked" (workspaceId, convId) when a
+    blocker was resolved or stopped (the conversation becomes unread, see unread.ts), and "attention" (workspaceId,
     convId, Attention) then, for a notification */
 export class BlockerRunner extends EventEmitter {
   private query: QueryFunction;
@@ -526,14 +526,14 @@ export class BlockerRunner extends EventEmitter {
         const state = await readState();
         const now = Date.now();
         let next = Infinity;
-        for (const task of state.tasks)
-          for (const conv of task.conversations)
+        for (const workspace of state.workspaces)
+          for (const conv of workspace.conversations)
             for (const blocker of conv.blockers ?? []) {
               if (blocker.state !== "active" || this.running.has(blocker.id) || conv.archived)
                 continue;
               const due = Date.parse(blocker.nextCheck);
               if (due <= now)
-                void this.check(task.id, conv.id, blocker.id, false);
+                void this.check(workspace.id, conv.id, blocker.id, false);
               else
                 next = Math.min(next, due);
             }
@@ -552,26 +552,26 @@ export class BlockerRunner extends EventEmitter {
   }
 
   /** Check a blocker now, outside its schedule. It runs in the background; the lists show it's being checked */
-  async checkNow(taskId: string, convId: string, blockerId: string) {
-    const { blocker } = findBlocker(await readState(), taskId, convId, blockerId);
+  async checkNow(workspaceId: string, convId: string, blockerId: string) {
+    const { blocker } = findBlocker(await readState(), workspaceId, convId, blockerId);
     if (blocker.state !== "active")
       throw new Error("Only a blocker that is being checked can be checked now");
     if (blocker.kind === "time")
       throw new Error("This blocker waits for a time: there is nothing to check");
     if (this.running.has(blockerId))
       throw new Error("This blocker is being checked already");
-    void this.check(taskId, convId, blockerId, true);
+    void this.check(workspaceId, convId, blockerId, true);
   }
 
   /** Run one check and store what it found. `manual`: you asked for it, it doesn't change the schedule */
-  async check(taskId: string, convId: string, blockerId: string, manual: boolean) {
+  async check(workspaceId: string, convId: string, blockerId: string, manual: boolean) {
     if (this.running.has(blockerId) || this.closed)
       return;
     const abort = new AbortController;
     this.running.set(blockerId, abort);
     this.emit("status");
     try {
-      const target = await this.getTarget(taskId, convId, blockerId);
+      const target = await this.getTarget(workspaceId, convId, blockerId);
       if (!target || target.blocker.state !== "active")
         return;
       const settings = await readSettings();
@@ -579,10 +579,10 @@ export class BlockerRunner extends EventEmitter {
         ? { outcome: "resolved" as const, finding: `It is ${new Date().toLocaleString()}.`, tokens: noTokens(), costUsd: 0, durationMs: 0 }
         : await this.runCheck(target, settings.blockerModel, settings.blockerTools, manual, abort);
       if (target.blocker.kind === "check")
-        await pruneChecks(getBlockerDir(taskId, convId, blockerId), settings.blockerMaxChecks).catch(() => { });
+        await pruneChecks(getBlockerDir(workspaceId, convId, blockerId), settings.blockerMaxChecks).catch(() => { });
       if (abort.signal.aborted && this.closed)
         return; //the backend stops: the check runs again after the restart
-      await this.record(taskId, convId, blockerId, result, manual, settings.blockerMaxChecks, settings.blockerMaxInterval);
+      await this.record(workspaceId, convId, blockerId, result, manual, settings.blockerMaxChecks, settings.blockerMaxInterval);
     } catch (e) {
       console.error(`Cannot check blocker ${blockerId}: ${(e as Error).message}`);
     } finally {
@@ -593,17 +593,17 @@ export class BlockerRunner extends EventEmitter {
   }
 
   /** The blocker with the folders its check runs in: the conversation's, and the other folders of its workspace */
-  private async getTarget(taskId: string, convId: string, blockerId: string): Promise<CheckTarget | null> {
+  private async getTarget(workspaceId: string, convId: string, blockerId: string): Promise<CheckTarget | null> {
     let found;
     try {
-      found = findBlocker(await readState(), taskId, convId, blockerId);
+      found = findBlocker(await readState(), workspaceId, convId, blockerId);
     } catch {
       return null; //removed meanwhile
     }
-    const { task, conv, blocker } = found;
+    const { workspace, conv, blocker } = found;
     const additionalDirectories: string[] = [];
     let cwd = conv.cwd || conv.startFolder;
-    for (const folder of task.folders) {
+    for (const folder of workspace.folders) {
       try {
         const resolved = await resolveWorkFolder(folder);
         if (!cwd)
@@ -614,12 +614,12 @@ export class BlockerRunner extends EventEmitter {
         //left out, as for the conversation itself
       }
     }
-    return { taskId, convId, blocker, cwd, additionalDirectories };
+    return { workspaceId, convId, blocker, cwd, additionalDirectories };
   }
 
   /** Run the check's query(), writing every message to the check's file */
   private async runCheck(target: CheckTarget, model: string, optedIn: readonly string[], manual: boolean, abort: AbortController): Promise<CheckFooter> {
-    const dir = getBlockerDir(target.taskId, target.convId, target.blocker.id);
+    const dir = getBlockerDir(target.workspaceId, target.convId, target.blocker.id);
     await mkdir(dir, { recursive: true });
     const startedAt = new Date();
     const file = path.join(dir, `${checkIdOf(startedAt)}.jsonl`);
@@ -693,11 +693,11 @@ export class BlockerRunner extends EventEmitter {
   }
 
   /** Store the outcome of a check, and schedule the next one */
-  private async record(taskId: string, convId: string, blockerId: string, result: Omit<CheckFooter, "type">, manual: boolean, maxChecks: number, maxIntervalSetting: number) {
+  private async record(workspaceId: string, convId: string, blockerId: string, result: Omit<CheckFooter, "type">, manual: boolean, maxChecks: number, maxIntervalSetting: number) {
     const ended = await updateState(state => {
       let blocker: Blocker;
       try {
-        blocker = findBlocker(state, taskId, convId, blockerId).blocker;
+        blocker = findBlocker(state, workspaceId, convId, blockerId).blocker;
       } catch {
         return null; //removed meanwhile
       }
@@ -735,15 +735,15 @@ export class BlockerRunner extends EventEmitter {
     if (!ended)
       return;
     blockerEvents.emit("changed");
-    this.emit("unblocked", taskId, convId);
+    this.emit("unblocked", workspaceId, convId);
     const text = ended.state === "resolved"
       ? `Unblocked: ${ended.summary}${ended.lastFinding ? ` (${ended.lastFinding})` : ""}`
       : `Blocker stopped after ${ended.checksSinceStart} checks: ${ended.summary}`;
-    this.emit("attention", taskId, convId, { kind: ended.state === "resolved" ? "unblocked" : "error", text: toSnippet(text) } satisfies Attention);
+    this.emit("attention", workspaceId, convId, { kind: ended.state === "resolved" ? "unblocked" : "error", text: toSnippet(text) } satisfies Attention);
   }
 }
 
 /** Remove the history of a conversation's blockers (when the conversation is removed) */
-export async function removeBlockerHistory(taskId: string, convId: string) {
-  await rm(getBlockersDir(taskId, convId), { recursive: true, force: true });
+export async function removeBlockerHistory(workspaceId: string, convId: string) {
+  await rm(getBlockersDir(workspaceId, convId), { recursive: true, force: true });
 }

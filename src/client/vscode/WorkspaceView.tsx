@@ -18,17 +18,17 @@ import { setConversationLinkOpener } from "../links.ts";
 import { chooseWorkspace, onSelectConversation, openInBrowser, setup } from "./host.ts";
 
 export function WorkspaceView() {
-  if (!setup.taskId)
+  if (!setup.workspaceId)
     return (
       <div className="app vscode-problem">
         <p>{setup.problem || "This window isn't a Hooivork workspace."}</p>
         <button className="primary" onClick={chooseWorkspace}>Choose a workspace…</button>
       </div>
     );
-  return <Workspace taskId={setup.taskId} />;
+  return <WorkspaceContent workspaceId={setup.workspaceId} />;
 }
 
-function Workspace({ taskId }: { taskId: string }) {
+function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   const [convId, setConvId] = useState("");
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
@@ -36,10 +36,10 @@ function Workspace({ taskId }: { taskId: string }) {
   const { error, clearError, run } = useErrorBar();
   const [dialog, setDialog] = useState<"" | "conversationSettings">("");
   /** The drafts for new conversations: added by New conversation or by typing with no conversation selected */
-  const newDraftRows = useNewDraftRows().filter(row => row.taskId === taskId);
+  const newDraftRows = useNewDraftRows().filter(row => row.workspaceId === workspaceId);
   const [focusRequest, setFocusRequest] = useState(0);
 
-  const { conversations, taskDetails } = useConversations({ taskId, refreshKey: refresh, run });
+  const { conversations, workspaceDetails } = useConversations({ workspaceId, refreshKey: refresh, run });
   /** Archived ones only when you asked for them, or when one is selected (opened through a link) */
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
@@ -61,37 +61,37 @@ function Workspace({ taskId }: { taskId: string }) {
   useEffect(() => {
     setConversationLinkOpener(setup.origin ?? "", link => void latest.current.run(async () => {
       const found = await api.resolveConversationLink(link);
-      if (found.taskId === taskId)
+      if (found.workspaceId === workspaceId)
         latest.current.selectConversation(found.convId);
-      else if (found.taskId)
+      else if (found.workspaceId)
         openInBrowser(found);
       if (found.problem)
         throw new Error(found.problem);
     }));
     return () => setConversationLinkOpener("", null);
-  }, [taskId]);
+  }, [workspaceId]);
 
   function selectConversation(id: string) {
     if (id === convId)
       return;
     if (draftId)
-      forgetEmptyDraft(taskId, draftId); //an empty draft goes away when you leave it
+      forgetEmptyDraft(workspaceId, draftId); //an empty draft goes away when you leave it
     setConvId(id);
   }
 
   function newConversation() {
     if (draftId)
-      forgetEmptyDraft(taskId, draftId);
-    const newDraftId = addNewDraft(taskId);
+      forgetEmptyDraft(workspaceId, draftId);
+    const newDraftId = addNewDraft(workspaceId);
     setConvId(newDraftId);
     setFocusRequest(n => n + 1);
     return newDraftId;
   }
 
   const discardNewRow = async (row: ConversationItem) => {
-    if (hasDraft(taskId, row.id) && !await askConfirm(`Discard ${row.name}, the message you started for a new conversation?`, "Discard"))
+    if (hasDraft(workspaceId, row.id) && !await askConfirm(`Discard ${row.name}, the message you started for a new conversation?`, "Discard"))
       return;
-    clearDraft({ taskId, convId: row.id });
+    clearDraft({ workspaceId, convId: row.id });
     if (convId === row.id)
       setConvId("");
   };
@@ -99,39 +99,39 @@ function Workspace({ taskId }: { taskId: string }) {
   const removeConversation = (c: ConversationItem) => run(async () => {
     const consequence = c.type === "terminal" ? "Its shell is stopped and its log is deleted." : "Its log is deleted. Claude's own transcript of it is kept.";
     if (await askConfirm(`Remove '${c.name}' from this workspace?\n\n${consequence}`, "Remove")) {
-      await api.removeConversation({ taskId, convId: c.id });
+      await api.removeConversation({ workspaceId, convId: c.id });
       setConvId("");
     }
   });
 
   const archiveConversation = (c: ConversationItem) => run(async () => {
-    await api.archiveConversation({ taskId, convId: c.id });
+    await api.archiveConversation({ workspaceId, convId: c.id });
     if (!showArchived && c.id === convId)
       setConvId("");
   });
 
-  const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ taskId, convId: c.id }));
+  const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ workspaceId, convId: c.id }));
 
   const startedAt = useMemo(() => new Date().toISOString(), []);
-  const listRows = taskDetails
-    ? [...newDraftRows.map(row => makeNewRow({ id: taskId, title: taskDetails.title }, row, startedAt)), ...shownConversations]
+  const listRows = workspaceDetails
+    ? [...newDraftRows.map(row => makeNewRow({ id: workspaceId, title: workspaceDetails.title }, row, startedAt)), ...shownConversations]
     : shownConversations;
 
   const list = (
     <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={selectConversation} showWorkspace={false} compact={narrow}
-      hint={taskDetails ? taskDetails.workFolderError || taskDetails.workFolderPath : ""}
+      hint={workspaceDetails ? workspaceDetails.workFolderError || workspaceDetails.workFolderPath : ""}
       archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={show => setShowArchived(show ? "1" : "")}
       onOpenNewRow={c => {
         setConvId(c.id);
         setFocusRequest(n => n + 1);
       }}
       onDiscardNewRow={discardNewRow} onSettings={() => setDialog("conversationSettings")}
-      onNew={taskDetails ? () => newConversation() : undefined}
+      onNew={workspaceDetails ? () => newConversation() : undefined}
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)} run={run} />
   );
-  const todos = <TodoPane key="todos" taskId={taskId} refresh={refresh} run={run} />;
+  const todos = <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />;
   const pane = (
-    <ConversationPane key="conversation" taskId={taskId} hasWorkspace={Boolean(taskDetails)} conversation={conversation} draftId={draftId}
+    <ConversationPane key="conversation" workspaceId={workspaceId} hasWorkspace={Boolean(workspaceDetails)} conversation={conversation} draftId={draftId}
       focusRequest={focusRequest} onNewConversation={newConversation}
       onStarted={setConvId}
       onForked={newConvId => {
@@ -144,8 +144,8 @@ function Workspace({ taskId }: { taskId: string }) {
   return (
     <div className="app">
       <header className="toolbar">
-        <strong className="toolbar__title" title={taskDetails?.workFolderPath}>{taskDetails?.title ?? "Hooivork"}</strong>
-        <button disabled={!taskDetails} onClick={() => newConversation()}>New conversation</button>
+        <strong className="toolbar__title" title={workspaceDetails?.workFolderPath}>{workspaceDetails?.title ?? "Hooivork"}</strong>
+        <button disabled={!workspaceDetails} onClick={() => newConversation()}>New conversation</button>
         <span className="toolbar__spacer" />
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={chooseWorkspace} title="Show another Hooivork workspace in this window">Workspace…</button>
@@ -160,7 +160,7 @@ function Workspace({ taskId }: { taskId: string }) {
         ]}</Layout>}
 
       <McpDialog />
-      {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} taskId={taskId} conversation={conversation} onClose={() => setDialog("")} />}
+      {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} workspaceId={workspaceId} conversation={conversation} onClose={() => setDialog("")} />}
     </div>
   );
 }

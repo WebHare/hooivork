@@ -117,7 +117,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
 | `imagetool.ts` | `show_image`: loading the image |
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
-| `todos.ts` | A task's todo list, for the API and Claude's todo tools |
+| `todos.ts` | A workspace's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
 | `tooldiff.ts` | The diff of an edit tool call (Edit, MultiEdit, Write), from its stored patch or its input, for the chat and the log |
 | `editpatches.ts` | Reads the patches of edit tool calls from a transcript file, which the SDK leaves out |
@@ -125,7 +125,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `turnusage.ts` | The tokens and estimated cost of each turn of a conversation and of all turns up to it, subagents included |
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |
 | `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
-| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its task's folder, and reads it back to download (see "The log in the task's folder" in conversations.md) |
+| `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its workspace's folder, and reads it back to download (see "The log in the workspace's folder" in conversations.md) |
 | `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
@@ -188,9 +188,9 @@ entrypoints (see [commands.md](commands.md)).
 | `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
 | `stablecallback.ts` | Callbacks that keep their identity from render to render, for the props of the lists (see below) |
-| `components/TaskDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
+| `components/WorkspaceDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
 | `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
-| `chatlog.ts` | Download log: saving a conversation's HTML log, replaceable by the VS Code host (see "The log in the task's folder" in conversations.md) |
+| `chatlog.ts` | Download log: saving a conversation's HTML log, replaceable by the VS Code host (see "The log in the workspace's folder" in conversations.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
 The lists (`Grid`, and `ConversationList`, `TodoPane`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
@@ -200,7 +200,7 @@ made switching slow. So whoever renders a list passes it stable props: callbacks
 (`stablecallback.ts`), and rows and columns kept with `useMemo`. A new function or array on every render quietly
 undoes this.
 
-The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected task, the conversation last selected in each task, the column
+The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected workspace, the conversation last selected in each workspace, the column
 widths and order of each list and the width of the terminal's command log are remembered in the browser's
 `localStorage`. The selection is also in the URL's hash, which wins over what is remembered (see "Links to
 conversations" in [ui.md](ui.md)).
@@ -231,7 +231,7 @@ webview can't reach the backend itself, so the extension relays its API calls an
 
 **The API** is request/response: `POST /api/<name>` with the parameter as JSON body, answered with
 `{ "result": ... }` or, with status 400, `{ "error": "..." }`. Every function in the object that `createAPI`
-returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listTasks()` in the UI is
+returns (`src/server/api.ts`) is a call. The client imports that object's type, so `api.listWorkspaces()` in the UI is
 typed without any generated code. A request body may be up to about 77 MB (`maxBodySize` in `http.ts`), so a message can carry its
 images (see "Images in a message" in [conversations.md](conversations.md)). Types that the browser and the backend
 both use are in `src/shared/`: the WebSocket protocol, the limits for images (`images.ts`) and for other files in a message (`files.ts`), the usage report
@@ -242,8 +242,8 @@ file name of a conversation's log to download (`chatlog.ts`).
 after you signed in from the `/mcp` dialog: `http.ts` hands the address to the sign-in waiting for it
 (`mcpsignin.ts`) and answers with a short page saying how it went.
 
-**Downloads.** The one request besides the API that returns data is `GET /conversation-log/<task id>/<conversation
-id>`: a conversation's HTML log as a file (`Content-Disposition: attachment`), see "The log in the task's folder" in
+**Downloads.** The one request besides the API that returns data is `GET /conversation-log/<workspace id>/<conversation
+id>`: a conversation's HTML log as a file (`Content-Disposition: attachment`), see "The log in the workspace's folder" in
 [conversations.md](conversations.md). It passes the same access control as the API (`http.ts` checks it before any
 route). It isn't an API call because its answer is a file, not JSON. It doesn't go through the transport: the
 browser fetches it itself, and the VS Code view asks the extension to fetch and save it.
@@ -252,7 +252,7 @@ browser fetches it itself, and the VS Code view asks the extension to fetch and 
 
 | Message | Direction | Meaning |
 |---|---|---|
-| `changed` | to browser | Tasks, conversations or their statuses changed: fetch the lists again |
+| `changed` | to browser | Workspaces, conversations or their statuses changed: fetch the lists again |
 | `settings` | to browser | The global settings changed (also in another browser), with the new settings |
 | `usage` | to browser | Claude's plan usage limits were fetched again, with the new report (see usage.md) |
 | `updates` | to browser | The update status of Hooivork's own checkout changed, with the new status (see "The update indicator" in ui.md) |

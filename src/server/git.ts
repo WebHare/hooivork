@@ -53,8 +53,8 @@ async function git(dir: string, ...args: string[]): Promise<string> {
 }
 
 /** The folder of the workspace with this id, which must be a git checkout. Throws otherwise */
-async function checkoutFolder(taskId: string, folder: string): Promise<string> {
-  const found = (await listFolders(taskId)).find(row => row.id === folder);
+async function checkoutFolder(workspaceId: string, folder: string): Promise<string> {
+  const found = (await listFolders(workspaceId)).find(row => row.id === folder);
   if (!found)
     throw new Error("That folder isn't one of the workspace's folders");
   if (!found.checkout)
@@ -68,8 +68,8 @@ function checkSource(source: ChangeSource) {
 }
 
 /** The commits and what is changed in a folder, which must be a checkout of the workspace */
-export async function getCommitList(taskId: string, folder: string): Promise<CommitList> {
-  const dir = await checkoutFolder(taskId, folder);
+export async function getCommitList(workspaceId: string, folder: string): Promise<CommitList> {
+  const dir = await checkoutFolder(workspaceId, folder);
   const changed = await changedFilesIn(dir);
   return {
     unstaged: changed.some(f => f.status[1] !== " "),
@@ -95,9 +95,9 @@ async function commitsOf(dir: string): Promise<CommitInfo[]> {
 }
 
 /** The changed files of one source of a folder, which must be a checkout of the workspace */
-export async function getChangedFiles(taskId: string, folder: string, source: ChangeSource): Promise<ChangedFile[]> {
+export async function getChangedFiles(workspaceId: string, folder: string, source: ChangeSource): Promise<ChangedFile[]> {
   checkSource(source);
-  return await filesOf(await checkoutFolder(taskId, folder), source);
+  return await filesOf(await checkoutFolder(workspaceId, folder), source);
 }
 
 /** Every change of the working tree and the index, as git status reports it */
@@ -151,9 +151,9 @@ async function fileVersion(dir: string, file: ChangedFile): Promise<string> {
 
 /** The diff of one changed file of one source of a folder. `knownVersion` is the version the caller got with its last
     diff: when the file hasn't changed since, `diff` is null and the caller keeps what it shows. A commit never changes */
-export async function getChangedFileDiff(taskId: string, folder: string, file: string, source: ChangeSource, knownVersion = ""): Promise<{ version: string; diff: string | null }> {
+export async function getChangedFileDiff(workspaceId: string, folder: string, file: string, source: ChangeSource, knownVersion = ""): Promise<{ version: string; diff: string | null }> {
   checkSource(source);
-  const dir = await checkoutFolder(taskId, folder);
+  const dir = await checkoutFolder(workspaceId, folder);
   const changed = (await filesOf(dir, source)).find(f => f.path === file);
   if (!changed)
     throw new Error(`${file} has no changes`);

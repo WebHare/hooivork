@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 import { WebSocketServer } from "ws";
 import { Auth } from "../src/server/auth.ts";
 import { callBackend, connectBackend, findBackend, getHomeDir } from "../vscode-extension/src/backend.ts";
-import { matchTasks, taskIdFromWorkspaceFile } from "../vscode-extension/src/workspace.ts";
+import { matchWorkspaces, workspaceIdFromWorkspaceFile } from "../vscode-extension/src/workspace.ts";
 
 const token = "x".repeat(40);
 let home: string;
@@ -80,10 +80,10 @@ test("findBackend needs the token, and takes the port from config.yml", async ()
 
 test("callBackend passes the access control", async () => {
   const backend = await findBackend(home);
-  assert.deepEqual(await callBackend(backend, "listTasks", '{"a":1}'), { status: 200, body: { result: { method: "/api/listTasks", params: { a: 1 } } } });
-  assert.equal((await callBackend({ ...backend, cookie: "hooivork_token_1=wrong" }, "listTasks", "null")).status, 401);
+  assert.deepEqual(await callBackend(backend, "listWorkspaces", '{"a":1}'), { status: 200, body: { result: { method: "/api/listWorkspaces", params: { a: 1 } } } });
+  assert.equal((await callBackend({ ...backend, cookie: "hooivork_token_1=wrong" }, "listWorkspaces", "null")).status, 401);
   assert.equal((await callBackend(backend, "../token", "null")).status, 400);
-  assert.equal((await callBackend({ ...backend, origin: "http://127.0.0.1:1" }, "listTasks", "null")).status, 0);
+  assert.equal((await callBackend({ ...backend, origin: "http://127.0.0.1:1" }, "listWorkspaces", "null")).status, 0);
 });
 
 test("callBackend gives up on a backend that doesn't answer", async () => {
@@ -128,23 +128,23 @@ test("connectBackend passes the access control", async () => {
   assert.equal(closes, 1);
 });
 
-test("taskIdFromWorkspaceFile recognises the files of the VS Code plugin", () => {
+test("workspaceIdFromWorkspaceFile recognises the files of the VS Code plugin", () => {
   const id = "0b9c1f3e-1d2a-4c5b-8e7f-123456789abc";
-  assert.equal(taskIdFromWorkspaceFile(`/h/workspaces/${id}/vscode/fix-it.code-workspace`, "/h"), id);
-  assert.equal(taskIdFromWorkspaceFile(`/h/workspaces/${id}/other/fix-it.code-workspace`, "/h"), null);
-  assert.equal(taskIdFromWorkspaceFile(`/h/workspaces/not-an-id/vscode/fix-it.code-workspace`, "/h"), null);
-  assert.equal(taskIdFromWorkspaceFile(`/elsewhere/${id}/vscode/fix-it.code-workspace`, "/h"), null);
+  assert.equal(workspaceIdFromWorkspaceFile(`/h/workspaces/${id}/vscode/fix-it.code-workspace`, "/h"), id);
+  assert.equal(workspaceIdFromWorkspaceFile(`/h/workspaces/${id}/other/fix-it.code-workspace`, "/h"), null);
+  assert.equal(workspaceIdFromWorkspaceFile(`/h/workspaces/not-an-id/vscode/fix-it.code-workspace`, "/h"), null);
+  assert.equal(workspaceIdFromWorkspaceFile(`/elsewhere/${id}/vscode/fix-it.code-workspace`, "/h"), null);
 });
 
-test("matchTasks: the same folders first, else the primary folder", () => {
+test("matchWorkspaces: the same folders first, else the primary folder", () => {
   const a = { id: "a", title: "A", folders: ["/p/one", "/p/two"] };
   const b = { id: "b", title: "B", folders: ["/p/one"] };
   const c = { id: "c", title: "C", folders: ["", "/p/three"] };
-  assert.deepEqual(matchTasks([a, b, c], ["/p/one/"]).map(t => t.id), ["b"]);
-  assert.deepEqual(matchTasks([a, b, c], ["/p/two", "/p/one"]).map(t => t.id), ["a"]);
-  assert.deepEqual(matchTasks([a, b, c], ["/p/one", "/p/other"]).map(t => t.id), ["a", "b"]);
-  assert.deepEqual(matchTasks([a, b, c], ["/p/three"]).map(t => t.id), ["c"]);
-  assert.deepEqual(matchTasks([a, b, c], []).map(t => t.id), []);
+  assert.deepEqual(matchWorkspaces([a, b, c], ["/p/one/"]).map(t => t.id), ["b"]);
+  assert.deepEqual(matchWorkspaces([a, b, c], ["/p/two", "/p/one"]).map(t => t.id), ["a"]);
+  assert.deepEqual(matchWorkspaces([a, b, c], ["/p/one", "/p/other"]).map(t => t.id), ["a", "b"]);
+  assert.deepEqual(matchWorkspaces([a, b, c], ["/p/three"]).map(t => t.id), ["c"]);
+  assert.deepEqual(matchWorkspaces([a, b, c], []).map(t => t.id), []);
 });
 
 test("the extension has Hooivork's version (npm version keeps them the same, see scripts/syncversion.ts)", () => {

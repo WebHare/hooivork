@@ -26,7 +26,7 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles } from "./promptfiles.ts";
-import { homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getTaskDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
+import { homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -34,7 +34,7 @@ import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import type { Listener } from "../shared/settings.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
 import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
-import { describeWorkFolder, findConversation, findConversationTask, getConversation, getTask, getTodo, newConversationId, newTaskId, readState, resolveTaskFolders, resolveWorkFolder, touchTask, updateState, type Blocker, type Conversation, type Task, type TurnState, type WorkFolder } from "./state.ts";
+import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type Workspace, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
@@ -219,20 +219,20 @@ function getTerminalStatus(term: TerminalStatus): { status: StatusKey; label: st
 }
 
 /** The status of a conversation or terminal, and for a terminal what its runner reports */
-async function getConversationStatus(taskId: string, conv: Conversation, { conversations, terminals }: Services) {
+async function getConversationStatus(workspaceId: string, conv: Conversation, { conversations, terminals }: Services) {
   if (isTerminal(conv)) {
-    const term = await terminals.getStatus({ taskId, convId: conv.id });
+    const term = await terminals.getStatus({ workspaceId, convId: conv.id });
     return { ...getTerminalStatus(term), detail: "", term };
   }
   return { ...getClaudeStatus(conv, conversations), term: null };
 }
 
-/** A task's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
+/** A workspace's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
     as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
-/* "draft": the task has drafts for new conversations. Below what waits for you and what Claude is working on:
+/* "draft": the workspace has drafts for new conversations. Below what waits for you and what Claude is working on:
    it's yours to finish, but doesn't count as waiting */
-const taskStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "unread", "working", "draft", "background", "blocked", "error", "done", "shell", "new", "ended"];
-const taskStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
+const workspaceStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "unread", "working", "draft", "background", "blocked", "error", "done", "shell", "new", "ended"];
+const workspaceStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
 
 /** The statuses with which a conversation waits for you: a turn to resume, a permission request or a question */
 const waitingStatuses: StatusKey[] = ["resume", "input", "question", "unblocked"];
@@ -245,7 +245,7 @@ function isWaiting(status: StatusKey, unread: boolean) {
 function rankStatus(status: StatusKey, unread: boolean) {
   if (status === "dismissed")
     status = "done";
-  return taskStatusOrder.indexOf(unread && !["resume", "input", "question", "unblocked", "working"].includes(status) ? "unread" : status);
+  return workspaceStatusOrder.indexOf(unread && !["resume", "input", "question", "unblocked", "working"].includes(status) ? "unread" : status);
 }
 
 function checkWorkFolder(workFolder: WorkFolder): WorkFolder {
@@ -260,10 +260,10 @@ function isSameFolder(a: WorkFolder, b: WorkFolder) {
   return a.type === b.type && a.value === b.value;
 }
 
-/** What a plugin gets to work with for a task (see WorkspaceContext in plugins.ts). Its dataDir isn't created */
-async function getWorkspaceContext(task: Task, plugin: string): Promise<WorkspaceContext> {
+/** What a plugin gets to work with for a workspace (see WorkspaceContext in plugins.ts). Its dataDir isn't created */
+async function getWorkspaceContext(workspace: Workspace, plugin: string): Promise<WorkspaceContext> {
   const folders: string[] = [];
-  for (const folder of task.folders) {
+  for (const folder of workspace.folders) {
     try {
       const resolved = await resolveWorkFolder(folder);
       if (!folders.includes(resolved))
@@ -272,26 +272,26 @@ async function getWorkspaceContext(task: Task, plugin: string): Promise<Workspac
       //left out: the workspace's dialog shows the error
     }
   }
-  return { taskId: task.id, title: task.title, folders, dataDir: path.join(getTaskDir(task.id), plugin) };
+  return { workspaceId: workspace.id, title: workspace.title, folders, dataDir: path.join(getWorkspaceDir(workspace.id), plugin) };
 }
 
-/** Tell the plugins that follow workspaces that a task's properties changed. Their errors don't undo the change */
-async function notifyWorkspaceChanged(taskId: string) {
+/** Tell the plugins that follow workspaces that a workspace's properties changed. Their errors don't undo the change */
+async function notifyWorkspaceChanged(workspaceId: string) {
   const following = getLoadedPlugins().filter(plugin => plugin.workspaceChanged);
   if (!following.length)
     return;
-  const task = getTask(await readState(), taskId);
+  const workspace = getWorkspace(await readState(), workspaceId);
   for (const plugin of following) {
     try {
-      await plugin.workspaceChanged!(await getWorkspaceContext(task, plugin.name));
+      await plugin.workspaceChanged!(await getWorkspaceContext(workspace, plugin.name));
     } catch (e) {
-      console.error(`Plugin '${plugin.name}' failed to follow the change of workspace '${task.title}': ${(e as Error).message}`);
+      console.error(`Plugin '${plugin.name}' failed to follow the change of workspace '${workspace.title}': ${(e as Error).message}`);
     }
   }
 }
 
-/** Check the folders for a task: at least one, each valid, none twice */
-function checkTaskFolders(folders: WorkFolder[]): WorkFolder[] {
+/** Check the folders for a workspace: at least one, each valid, none twice */
+function checkWorkspaceFolders(folders: WorkFolder[]): WorkFolder[] {
   if (!Array.isArray(folders) || !folders.length)
     throw new Error("A workspace needs at least one folder");
   const checked: WorkFolder[] = [];
@@ -318,18 +318,18 @@ async function describeFolders(folders: WorkFolder[]) {
   }));
 }
 
-/** The folders Claude Code runs in for a conversation's MCP servers (/mcp): its folder and the task's other folders.
-    Without `convId`: those a new conversation of the task starts in */
-async function getMcpFolders(taskId: string, convId?: string): Promise<{ cwd: string; additional: string[] }> {
+/** The folders Claude Code runs in for a conversation's MCP servers (/mcp): its folder and the workspace's other folders.
+    Without `convId`: those a new conversation of the workspace starts in */
+async function getMcpFolders(workspaceId: string, convId?: string): Promise<{ cwd: string; additional: string[] }> {
   const state = await readState();
   if (!convId) {
-    const { primary, additional } = await resolveTaskFolders(getTask(state, taskId));
+    const { primary, additional } = await resolveWorkspaceFolders(getWorkspace(state, workspaceId));
     return { cwd: primary, additional };
   }
-  const conv = getConversation(state, taskId, convId);
+  const conv = getConversation(state, workspaceId, convId);
   if (isTerminal(conv))
     throw new Error("A terminal has no MCP servers");
-  return { cwd: conv.cwd, additional: await getAdditionalFolders(taskId, convId, conv.cwd) };
+  return { cwd: conv.cwd, additional: await getAdditionalFolders(workspaceId, convId, conv.cwd) };
 }
 
 /** The address the provider of an MCP server sends the browser back to after signing in: Hooivork's callback path,
@@ -346,12 +346,12 @@ function getSignInRedirectUri(origin: string): string | undefined {
   return new URL(signInCallbackPath, url.origin).href;
 }
 
-/** The folders of the task that a conversation running in `cwd` gets as additional directories: all of them (the
+/** The folders of the workspace that a conversation running in `cwd` gets as additional directories: all of them (the
     primary one too, if the conversation started elsewhere) except `cwd`. Folders that can't be resolved are left out */
-async function getAdditionalFolders(taskId: string, convId: string, cwd: string): Promise<string[]> {
-  const task = getTask(await readState(), taskId);
-  const folders: string[] = withHandedOverFiles(taskId, convId, []);
-  for (const folder of task.folders) {
+async function getAdditionalFolders(workspaceId: string, convId: string, cwd: string): Promise<string[]> {
+  const workspace = getWorkspace(await readState(), workspaceId);
+  const folders: string[] = withHandedOverFiles(workspaceId, convId, []);
+  for (const folder of workspace.folders) {
     try {
       const resolved = await resolveWorkFolder(folder);
       if (resolved !== cwd && !folders.includes(resolved))
@@ -371,15 +371,15 @@ function getPendingStep(resume: SummaryResume | undefined, sessions: ReadonlyArr
 }
 
 /** The work folders of a conversation, the only folders the file viewer may read from */
-async function getChatFolders(taskId: string, convId: string) {
+async function getChatFolders(workspaceId: string, convId: string) {
   const state = await readState();
-  return await getConversationFolders(getTask(state, taskId), getConversation(state, taskId, convId));
+  return await getConversationFolders(getWorkspace(state, workspaceId), getConversation(state, workspaceId, convId));
 }
 
 /** The folders, and the folder with the files handed over with the conversation if it has one (see takeDraftFiles in
     drafts.ts): Claude may read those without asking, like the workspace's folders */
-function withHandedOverFiles(taskId: string, convId: string, folders: string[]) {
-  const files = getConversationFilesDir(taskId, convId);
+function withHandedOverFiles(workspaceId: string, convId: string, folders: string[]) {
+  const files = getConversationFilesDir(workspaceId, convId);
   return existsSync(files) ? [...folders, files] : folders;
 }
 
@@ -401,50 +401,50 @@ async function startLock(): Promise<{ [Symbol.dispose]: () => void }> {
 export function createAPI(services: Services) {
   const { conversations, terminals } = services;
   return {
-    async listTasks() {
+    async listWorkspaces() {
       const state = await readState();
-      return await Promise.all(state.tasks.map(async task => {
+      return await Promise.all(state.workspaces.map(async workspace => {
         //Archived conversations and terminals are done with: they don't count
-        const active = task.conversations.filter(conv => !conv.archived);
-        const drafts = await getDraftSummary(task.id);
-        const statuses = await Promise.all(active.map(async conv => withDraft(await getConversationStatus(task.id, conv, services), drafts.withText.has(conv.id))));
+        const active = workspace.conversations.filter(conv => !conv.archived);
+        const drafts = await getDraftSummary(workspace.id);
+        const statuses = await Promise.all(active.map(async conv => withDraft(await getConversationStatus(workspace.id, conv, services), drafts.withText.has(conv.id))));
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
         const waiting = active.filter((conv, idx) => isWaiting(statuses[idx].status, Boolean(conv.unread))).length;
         const ranks = active.map((conv, idx) => rankStatus(statuses[idx].status, Boolean(conv.unread)));
         if (drafts.newDrafts)
-          ranks.push(taskStatusOrder.indexOf("draft"));
+          ranks.push(workspaceStatusOrder.indexOf("draft"));
         const best = Math.min(...ranks);
-        const status: StatusKey | "" = taskStatusOrder[best] ?? "";
-        /** For a blocked or unblocked task: the summaries of the blockers, of the conversations with that status */
+        const status: StatusKey | "" = workspaceStatusOrder[best] ?? "";
+        /** For a blocked or unblocked workspace: the summaries of the blockers, of the conversations with that status */
         const statusDetail = status === "blocked" || status === "unblocked"
           ? statuses.filter(s => s.status === status).map(s => s.detail).filter(Boolean).join("; ")
           : "";
         return {
-          id: task.id,
-          title: task.title,
-          /** The task's primary folder, and how many others it has */
-          folder: task.folders[0] ? describeWorkFolder(task.folders[0]) : "",
-          otherFolders: Math.max(task.folders.length - 1, 0),
-          started: task.started,
-          updated: task.updated,
-          conversations: task.conversations.length,
-          /** The number of items on the task's todo list, and how many of them are done */
-          todos: task.todos?.length ?? 0,
-          todosDone: task.todos?.filter(todo => todo.done).length ?? 0,
+          id: workspace.id,
+          title: workspace.title,
+          /** The workspace's primary folder, and how many others it has */
+          folder: workspace.folders[0] ? describeWorkFolder(workspace.folders[0]) : "",
+          otherFolders: Math.max(workspace.folders.length - 1, 0),
+          started: workspace.started,
+          updated: workspace.updated,
+          conversations: workspace.conversations.length,
+          /** The number of items on the workspace's todo list, and how many of them are done */
+          todos: workspace.todos?.length ?? 0,
+          todosDone: workspace.todos?.filter(todo => todo.done).length ?? 0,
           working,
           unread,
           /** The number of conversations and terminals that wait for you (see isWaiting) */
           waiting,
           /** The most urgent status of its conversations and terminals, "" if it has none */
           status,
-          statusLabel: status ? taskStatusLabels[status] ?? statusLabels[status] : "",
+          statusLabel: status ? workspaceStatusLabels[status] ?? statusLabels[status] : "",
           statusDetail
         };
       }));
     },
 
-    /** The ways to choose a working folder, for the task dialog */
+    /** The ways to choose a working folder, for the workspace dialog */
     async getWorkFolderTypes() {
       return await Promise.all(getWorkFolderTypes().map(async type => {
         let options: Array<{ value: string; title: string }> = [];
@@ -487,13 +487,13 @@ export function createAPI(services: Services) {
         running a command */
     async getRestartImpact(): Promise<RestartImpact> {
       const impact: RestartImpact = { conversations: [], terminals: 0 };
-      for (const task of (await readState()).tasks)
-        for (const conv of task.conversations) {
+      for (const workspace of (await readState()).workspaces)
+        for (const conv of workspace.conversations) {
           if (!isTerminal(conv)) {
             //A running turn (also one that waits for an answer), or a background task that outlived its turn
             if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations).status === "background")
-              impact.conversations.push({ taskId: task.id, convId: conv.id, name: conv.name, workspace: task.title });
-          } else if (!conv.archived && (await getConversationStatus(task.id, conv, services)).status === "working")
+              impact.conversations.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
+          } else if (!conv.archived && (await getConversationStatus(workspace.id, conv, services)).status === "working")
             impact.terminals++;
         }
       return impact;
@@ -527,16 +527,16 @@ export function createAPI(services: Services) {
     },
 
     /** Open macOS Terminal in the primary folder of a workspace. Fails if it has none, or it can't be resolved */
-    async openTaskInTerminal({ taskId }: { taskId: string }) {
-      const task = getTask(await readState(), taskId);
-      if (!task.folders.length)
-        throw new Error(`Workspace '${task.title}' has no folders`);
-      await openFolderInTerminal(await resolveWorkFolder(task.folders[0]));
+    async openWorkspaceInTerminal({ workspaceId }: { workspaceId: string }) {
+      const workspace = getWorkspace(await readState(), workspaceId);
+      if (!workspace.folders.length)
+        throw new Error(`Workspace '${workspace.title}' has no folders`);
+      await openFolderInTerminal(await resolveWorkFolder(workspace.folders[0]));
     },
 
     /** Open macOS Terminal in one of the folders of the folder list (see listFolders): only those, not any path */
-    async openFolderInTerminal({ taskId, folder }: { taskId: string; folder: string }) {
-      const row = (await listFolders(taskId)).find(f => f.id === folder);
+    async openFolderInTerminal({ workspaceId, folder }: { workspaceId: string; folder: string }) {
+      const row = (await listFolders(workspaceId)).find(f => f.id === folder);
       if (!row)
         throw new Error("Unknown folder");
       if (row.error)
@@ -544,38 +544,38 @@ export function createAPI(services: Services) {
       await openFolderInTerminal(row.id);
     },
 
-    /** Run a workspace action of a plugin (see getWorkspaceActions) for a task */
-    async runWorkspaceAction({ taskId, actionId }: { taskId: string; actionId: string }) {
+    /** Run a workspace action of a plugin (see getWorkspaceActions) for a workspace */
+    async runWorkspaceAction({ workspaceId, actionId }: { workspaceId: string; actionId: string }) {
       const { plugin, action } = getWorkspaceAction(actionId);
-      const context = await getWorkspaceContext(getTask(await readState(), taskId), plugin);
+      const context = await getWorkspaceContext(getWorkspace(await readState(), workspaceId), plugin);
       await mkdir(context.dataDir, { recursive: true });
       await action.run(context);
     },
 
     /** The folders of a workspace, for the folder list: its folders and the work locations of a conversation (see
         folders.ts) */
-    async listFolders({ taskId, convId }: { taskId: string; convId?: string }) {
-      return await listFolders(taskId, convId);
+    async listFolders({ workspaceId, convId }: { workspaceId: string; convId?: string }) {
+      return await listFolders(workspaceId, convId);
     },
 
     /** The commits of a folder since it left origin/main (see git.ts) and whether it has unstaged and staged changes */
-    async getCommitList({ taskId, folder }: { taskId: string; folder: string }) {
-      return await getCommitList(taskId, folder);
+    async getCommitList({ workspaceId, folder }: { workspaceId: string; folder: string }) {
+      return await getCommitList(workspaceId, folder);
     },
 
     /** The changed files of one source of a folder: "unstaged", "staged" or the id of a commit (see git.ts) */
-    async getChangedFiles({ taskId, folder, source }: { taskId: string; folder: string; source: string }) {
-      return await getChangedFiles(taskId, folder, source);
+    async getChangedFiles({ workspaceId, folder, source }: { workspaceId: string; folder: string; source: string }) {
+      return await getChangedFiles(workspaceId, folder, source);
     },
 
     /** The diff of one of those changed files. With the `version` of the last diff the caller got, the diff is null
         when the file hasn't changed since (see git.ts) */
-    async getChangedFileDiff({ taskId, folder, file, source, version }: { taskId: string; folder: string; file: string; source: string; version?: string }) {
-      return await getChangedFileDiff(taskId, folder, file, source, version ?? "");
+    async getChangedFileDiff({ workspaceId, folder, file, source, version }: { workspaceId: string; folder: string; file: string; source: string; version?: string }) {
+      return await getChangedFileDiff(workspaceId, folder, file, source, version ?? "");
     },
 
-    async getTask({ taskId }: { taskId: string }) {
-      const task = getTask(await readState(), taskId);
+    async getWorkspace({ workspaceId }: { workspaceId: string }) {
+      const workspace = getWorkspace(await readState(), workspaceId);
       /** Where its conversations and shells start: the primary folder */
       let workFolderPath = "";
       let workFolderError = "";
@@ -583,7 +583,7 @@ export function createAPI(services: Services) {
       let additionalFolders: string[] = [];
       let additionalFolderErrors: string[] = [];
       try {
-        const folders = await resolveTaskFolders(task);
+        const folders = await resolveWorkspaceFolders(workspace);
         workFolderPath = folders.primary;
         additionalFolders = folders.additional;
         additionalFolderErrors = folders.errors;
@@ -591,9 +591,9 @@ export function createAPI(services: Services) {
         workFolderError = (e as Error).message;
       }
       return {
-        id: task.id, title: task.title, started: task.started, updated: task.updated,
+        id: workspace.id, title: workspace.title, started: workspace.started, updated: workspace.updated,
         /** All its folders, the primary one first */
-        folders: await describeFolders(task.folders),
+        folders: await describeFolders(workspace.folders),
         workFolderPath, workFolderError, additionalFolders, additionalFolderErrors
       };
     },
@@ -602,23 +602,23 @@ export function createAPI(services: Services) {
         select, and `problem` when that isn't exactly what the link says. A conversation that moved to another
         workspace is found there. A draft for a new conversation that will become it (see shared/links.ts) is found
         too: convId is then the draft's id. A conversation that doesn't exist leaves only its workspace (convId ""),
-        an unknown workspace leaves nothing (taskId ""). `archived`: the conversation is archived (it opens read-only) */
-    async resolveConversationLink({ taskId, convId }: { taskId: string; convId?: string }) {
+        an unknown workspace leaves nothing (workspaceId ""). `archived`: the conversation is archived (it opens read-only) */
+    async resolveConversationLink({ workspaceId, convId }: { workspaceId: string; convId?: string }) {
       const state = await readState();
-      const task = state.tasks.find(t => t.id === taskId);
+      const workspace = state.workspaces.find(t => t.id === workspaceId);
       if (convId) {
-        const owner = task?.conversations.some(c => c.id === convId) ? task : findConversationTask(state, convId);
+        const owner = workspace?.conversations.some(c => c.id === convId) ? workspace : findConversationWorkspace(state, convId);
         const conv = owner?.conversations.find(c => c.id === convId);
         if (owner && conv)
-          return { taskId: owner.id, convId, archived: Boolean(conv.archived), problem: "" };
+          return { workspaceId: owner.id, convId, archived: Boolean(conv.archived), problem: "" };
         const draftId = draftIdOfConversation(convId);
-        if (task && isValidNewDraftId(draftId) && Object.hasOwn(await getDrafts(task.id), draftId))
-          return { taskId, convId: draftId, archived: false, problem: "" };
-        if (task)
-          return { taskId, convId: "", archived: false, problem: `The conversation of this link (${convId}) no longer exists in workspace '${task.title}', nor a draft for it` };
-      } else if (task)
-        return { taskId, convId: "", archived: false, problem: "" };
-      return { taskId: "", convId: "", archived: false, problem: `The workspace of this link (${taskId}) no longer exists` };
+        if (workspace && isValidNewDraftId(draftId) && Object.hasOwn(await getDrafts(workspace.id), draftId))
+          return { workspaceId, convId: draftId, archived: false, problem: "" };
+        if (workspace)
+          return { workspaceId, convId: "", archived: false, problem: `The conversation of this link (${convId}) no longer exists in workspace '${workspace.title}', nor a draft for it` };
+      } else if (workspace)
+        return { workspaceId, convId: "", archived: false, problem: "" };
+      return { workspaceId: "", convId: "", archived: false, problem: `The workspace of this link (${workspaceId}) no longer exists` };
     },
 
     /** What folders resolve to, or why they can't be resolved. For folders that aren't stored yet (the workspace dialog) */
@@ -627,58 +627,58 @@ export function createAPI(services: Services) {
     },
 
     /** Add a workspace. `folders`: at least one, the first is the primary folder. Returns its id */
-    async addTask(data: { title: string; folders: WorkFolder[] }) {
+    async addWorkspace(data: { title: string; folders: WorkFolder[] }) {
       if (!data.title?.trim())
         throw new Error("A workspace needs a title");
-      const folders = checkTaskFolders(data.folders);
+      const folders = checkWorkspaceFolders(data.folders);
       return await updateState(state => {
         const now = new Date().toISOString();
-        const task: Task = {
-          id: newTaskId(),
+        const workspace: Workspace = {
+          id: newWorkspaceId(),
           title: data.title.trim(),
           started: now,
           updated: now,
           folders,
           conversations: []
         };
-        state.tasks.push(task);
-        return task.id;
+        state.workspaces.push(workspace);
+        return workspace.id;
       });
     },
 
     /** Change a workspace's properties. A change of folders applies to the next turn of its conversations; those that
         run keep the folder they started in */
-    async updateTask(data: { taskId: string; title: string; folders: WorkFolder[] }) {
+    async updateWorkspace(data: { workspaceId: string; title: string; folders: WorkFolder[] }) {
       if (!data.title?.trim())
         throw new Error("A workspace needs a title");
-      const folders = checkTaskFolders(data.folders);
+      const folders = checkWorkspaceFolders(data.folders);
       await updateState(state => {
-        const task = getTask(state, data.taskId);
-        task.title = data.title.trim();
-        task.folders = folders;
-        touchTask(task);
+        const workspace = getWorkspace(state, data.workspaceId);
+        workspace.title = data.title.trim();
+        workspace.folders = folders;
+        touchWorkspace(workspace);
       });
-      await notifyWorkspaceChanged(data.taskId);
+      await notifyWorkspaceChanged(data.workspaceId);
     },
 
-    /* The task's todo list. Changing it doesn't count as updating the task: its "Last update" stays */
+    /* The workspace's todo list. Changing it doesn't count as updating the workspace: its "Last update" stays */
 
-    /** All items of the task's todo list, done or not, in the order they were added */
-    async listTodos({ taskId }: { taskId: string }) {
-      return await listTodos(taskId);
+    /** All items of the workspace's todo list, done or not, in the order they were added */
+    async listTodos({ workspaceId }: { workspaceId: string }) {
+      return await listTodos(workspaceId);
     },
 
-    /** Add an item to the end of the task's todo list. Returns its id */
-    async addTodo({ taskId, title }: { taskId: string; title: string }) {
-      return await addTodo(taskId, title, "you");
+    /** Add an item to the end of the workspace's todo list. Returns its id */
+    async addTodo({ workspaceId, title }: { workspaceId: string; title: string }) {
+      return await addTodo(workspaceId, title, "you");
     },
 
     /** Change a todo item's title, or mark it done or not done. What's left out stays as it is */
-    async updateTodo({ taskId, todoId, title, done }: { taskId: string; todoId: string; title?: string; done?: boolean }) {
+    async updateTodo({ workspaceId, todoId, title, done }: { workspaceId: string; todoId: string; title?: string; done?: boolean }) {
       if (title !== undefined && !title.trim())
         throw new Error("A todo item needs a title");
       await updateState(state => {
-        const todo = getTodo(getTask(state, taskId), todoId);
+        const todo = getTodo(getWorkspace(state, workspaceId), todoId);
         if (title !== undefined)
           todo.title = title.trim();
         if (done && !todo.done) {
@@ -691,49 +691,49 @@ export function createAPI(services: Services) {
       });
     },
 
-    async deleteTodo({ taskId, todoId }: { taskId: string; todoId: string }) {
+    async deleteTodo({ workspaceId, todoId }: { workspaceId: string; todoId: string }) {
       await updateState(state => {
-        const task = getTask(state, taskId);
-        getTodo(task, todoId);
-        task.todos = task.todos!.filter(t => t.id !== todoId);
+        const workspace = getWorkspace(state, workspaceId);
+        getTodo(workspace, todoId);
+        workspace.todos = workspace.todos!.filter(t => t.id !== todoId);
       });
     },
 
     /* The work locations: the git checkouts Claude listed for a conversation (see worklocations.ts). Changing them
-       doesn't count as updating the task either */
+       doesn't count as updating the workspace either */
 
     /** List a git checkout that the user picked for a conversation, as Claude does (see worklocations.ts). The folder
         must be absolute */
-    async addWorkLocation({ taskId, convId, folder }: { taskId: string; convId: string; folder: string }) {
+    async addWorkLocation({ workspaceId, convId, folder }: { workspaceId: string; convId: string; folder: string }) {
       if (typeof folder !== "string" || !path.isAbsolute(folder))
         throw new Error("A work location needs an absolute folder");
-      await addWorkLocation(taskId, convId, folder);
+      await addWorkLocation(workspaceId, convId, folder);
     },
 
     /** Forget a work location of a conversation. Its folder is kept */
-    async removeWorkLocation({ taskId, convId, location }: { taskId: string; convId: string; location: string }) {
-      await removeWorkLocation(taskId, convId, location);
+    async removeWorkLocation({ workspaceId, convId, location }: { workspaceId: string; convId: string; location: string }) {
+      await removeWorkLocation(workspaceId, convId, location);
     },
 
-    /** Delete a task. Running Claude turns are interrupted, shells are stopped and the task's folder (the logs of
+    /** Delete a workspace. Running Claude turns are interrupted, shells are stopped and the workspace's folder (the logs of
         its terminals and conversations) is deleted. Claude's transcripts stay in ~/.claude */
-    async deleteTask({ taskId }: { taskId: string }) {
-      const task = getTask(await readState(), taskId);
-      for (const conv of task.conversations)
+    async deleteWorkspace({ workspaceId }: { workspaceId: string }) {
+      const workspace = getWorkspace(await readState(), workspaceId);
+      for (const conv of workspace.conversations)
         conversations.interrupt(conv.id);
-      terminals.killTask(taskId);
+      terminals.killWorkspace(workspaceId);
       await updateState(state => {
-        state.tasks = state.tasks.filter(t => t.id !== taskId);
+        state.workspaces = state.workspaces.filter(t => t.id !== workspaceId);
       });
-      await rm(getTaskDir(taskId), { recursive: true, force: true });
+      await rm(getWorkspaceDir(workspaceId), { recursive: true, force: true });
     },
 
-    async listConversations({ taskId }: { taskId: string }) {
-      const task = getTask(await readState(), taskId);
-      const drafts = await getDraftSummary(taskId);
-      return await Promise.all(task.conversations.map(async conv => {
+    async listConversations({ workspaceId }: { workspaceId: string }) {
+      const workspace = getWorkspace(await readState(), workspaceId);
+      const drafts = await getDraftSummary(workspaceId);
+      return await Promise.all(workspace.conversations.map(async conv => {
         if (isTerminal(conv)) {
-          const { status, label, term } = await getConversationStatus(taskId, conv, services);
+          const { status, label, term } = await getConversationStatus(workspaceId, conv, services);
           return {
             id: conv.id,
             name: conv.name,
@@ -747,7 +747,7 @@ export function createAPI(services: Services) {
             lastMessage: conv.lastMessage ?? conv.started,
             canStop: Boolean(term?.live),
             /** It can move to another workspace: only while its shell doesn't run, see moveConversation */
-            canMove: !terminals.isRunning({ taskId, convId: conv.id }),
+            canMove: !terminals.isRunning({ workspaceId, convId: conv.id }),
             canDismiss: false,
             canSend: false,
             question: "",
@@ -805,10 +805,10 @@ export function createAPI(services: Services) {
 
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
-    async getChat({ taskId, convId }: { taskId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null; turns: TurnUsage[] }> {
+    async getChat({ workspaceId, convId }: { workspaceId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null; turns: TurnUsage[] }> {
       const state = await readState();
-      const conv = getConversation(state, taskId, convId);
-      const folders = await getConversationFolders(getTask(state, taskId), conv);
+      const conv = getConversation(state, workspaceId, convId);
+      const folders = await getConversationFolders(getWorkspace(state, workspaceId), conv);
       const live = conversations.getLive(convId); //before reading the transcript: rather fetch once too often
       //All sessions the conversation was in: the ones summarized by /resume-after-summary stay in the chat, to scroll back to
       const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({
@@ -837,27 +837,27 @@ export function createAPI(services: Services) {
 
     /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is
         long. Only files in the conversation's work folders */
-    async getFileView({ taskId, convId, path: file, line }: { taskId: string; convId: string; path: string; line?: number }): Promise<FileView> {
-      return await readFileView(await getChatFolders(taskId, convId), file, typeof line === "number" ? line : undefined);
+    async getFileView({ workspaceId, convId, path: file, line }: { workspaceId: string; convId: string; path: string; line?: number }): Promise<FileView> {
+      return await readFileView(await getChatFolders(workspaceId, convId), file, typeof line === "number" ? line : undefined);
     },
 
     /** The changes to a file a chat message links to: uncommitted, or else the last commit that changed it */
-    async getFileDiff({ taskId, convId, path: file }: { taskId: string; convId: string; path: string }): Promise<FileDiff> {
-      return await getFileDiff(await getChatFolders(taskId, convId), file);
+    async getFileDiff({ workspaceId, convId, path: file }: { workspaceId: string; convId: string; path: string }): Promise<FileDiff> {
+      return await getFileDiff(await getChatFolders(workspaceId, convId), file);
     },
 
     /** A GitHub or GitLab link to a file a chat message links to, at the current commit. null if its repository has no
         remote */
-    async getFileWebLink({ taskId, convId, path: file, line, endLine }: { taskId: string; convId: string; path: string; line?: number; endLine?: number }) {
+    async getFileWebLink({ workspaceId, convId, path: file, line, endLine }: { workspaceId: string; convId: string; path: string; line?: number; endLine?: number }) {
       const num = (value: unknown) => typeof value === "number" && value > 0 ? value : undefined;
-      return await getFileWebLink(await getChatFolders(taskId, convId), file, num(line), num(endLine));
+      return await getFileWebLink(await getChatFolders(workspaceId, convId), file, num(line), num(endLine));
     },
 
     /** Start a Claude conversation. `images` and `files` go along with the prompt; the prompt may be empty if there
         are any. The files are stored with the conversation, and their paths are added to the prompt.
         `draftId`: the draft for a new conversation it is started from. That draft is removed, and its files go to the
         conversation: their paths are added to the prompt, the images among them are sent along too */
-    async startConversation(data: { taskId: string; prompt: string; images?: PromptImage[]; files?: PromptFile[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
+    async startConversation(data: { workspaceId: string; prompt: string; images?: PromptImage[]; files?: PromptFile[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
       using lock = await startLock();
       void lock;
       const images = checkPromptImages(data.images);
@@ -873,14 +873,14 @@ export function createAPI(services: Services) {
       checkModel(data.model);
       const startState = await readState();
       //A draft for a new conversation has its conversation id already (see shared/links.ts), so links to it lead here.
-      //Unless another conversation has it: eg. every task's draft from older versions had the same id
+      //Unless another conversation has it: eg. every workspace's draft from older versions had the same id
       const draftConvId = data.draftId ? conversationIdOfDraft(data.draftId) : "";
       const convId = draftConvId && !findConversation(startState, draftConvId) ? draftConvId : newConversationId();
-      const { primary: startFolder, additional: folders } = await resolveTaskFolders(getTask(startState, data.taskId));
+      const { primary: startFolder, additional: folders } = await resolveWorkspaceFolders(getWorkspace(startState, data.workspaceId));
       //The files of the draft (attached by Claude) and the ones sent along now: one paragraph with all their paths
-      const draftFiles = data.draftId ? await takeDraftFiles(data.taskId, data.draftId, convId) : [];
+      const draftFiles = data.draftId ? await takeDraftFiles(data.workspaceId, data.draftId, convId) : [];
       const draftImages = draftFiles.length ? (await describeHandedOverFiles(draftFiles, images.length)).images : [];
-      const stored = await savePromptFiles(data.taskId, convId, sentFiles);
+      const stored = await savePromptFiles(data.workspaceId, convId, sentFiles);
       if (draftFiles.length || stored.length) {
         const described = describeSentFiles([...draftFiles, ...stored].map(file => file.path), draftImages.length > 0);
         prompt = prompt.trim() ? `${prompt}\n\n${described}` : described;
@@ -888,14 +888,14 @@ export function createAPI(services: Services) {
       }
       if (!prompt.trim() && !images.length)
         throw new Error("A conversation needs a prompt");
-      const additional = withHandedOverFiles(data.taskId, convId, folders);
+      const additional = withHandedOverFiles(data.workspaceId, convId, folders);
       await updateState(state => {
-        const task = getTask(state, data.taskId);
-        task.conversations.push({
+        const workspace = getWorkspace(state, data.workspaceId);
+        workspace.conversations.push({
           id: convId,
           sessionId: "",
           //Until Claude has a title for it, without a name of yours
-          name: data.name?.trim() || `${task.title} #${task.conversations.length + 1}`,
+          name: data.name?.trim() || `${workspace.title} #${workspace.conversations.length + 1}`,
           ...(data.name?.trim() ? { nameSetByUser: true } : {}),
           prompt,
           started: new Date().toISOString(),
@@ -904,17 +904,17 @@ export function createAPI(services: Services) {
           ...(data.permissionMode ? { permissionMode: data.permissionMode } : {}),
           ...(data.model ? { model: data.model } : {})
         });
-        touchTask(task);
+        touchWorkspace(workspace);
       });
-      conversations.startTurn({ taskId: data.taskId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      conversations.startTurn({ workspaceId: data.workspaceId, convId, sessionId: "", cwd: startFolder, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
       return convId;
     },
 
-    /** Fork a Claude conversation at one of your messages: a new conversation in the same task with the history
+    /** Fork a Claude conversation at one of your messages: a new conversation in the same workspace with the history
         before that message (a copy of the transcript, see the SDK's forkSession), and the message in its message
         box, to change and send again. The original stays as it is. Returns the new conversation's id */
-    async forkConversation({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    async forkConversation({ workspaceId, convId, messageId }: { workspaceId: string; convId: string; messageId: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       if (isTerminal(conv) || !conv.sessionId)
         throw new Error("Only a Claude conversation that has started can be forked");
       const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId);
@@ -924,8 +924,8 @@ export function createAPI(services: Services) {
 
       const newConvId = newConversationId();
       await updateState(state => {
-        const task = getTask(state, taskId);
-        task.conversations.push({
+        const workspace = getWorkspace(state, workspaceId);
+        workspace.conversations.push({
           id: newConvId,
           sessionId,
           name,
@@ -937,56 +937,56 @@ export function createAPI(services: Services) {
           ...(conv.permissionMode ? { permissionMode: conv.permissionMode } : {}),
           ...(conv.model ? { model: conv.model } : {})
         });
-        touchTask(task);
+        touchWorkspace(workspace);
       });
-      await setConversationDraft(taskId, newConvId, text);
+      await setConversationDraft(workspaceId, newConvId, text);
       return newConvId;
     },
 
-    /** Start a terminal conversation: a bash shell in the task's primary folder */
-    async startTerminal({ taskId }: { taskId: string }) {
+    /** Start a terminal conversation: a bash shell in the workspace's primary folder */
+    async startTerminal({ workspaceId }: { workspaceId: string }) {
       const convId = newConversationId();
       const startState = await readState();
-      const startFolder = (await resolveTaskFolders(getTask(startState, taskId))).primary;
+      const startFolder = (await resolveWorkspaceFolders(getWorkspace(startState, workspaceId))).primary;
       await updateState(state => {
-        const task = getTask(state, taskId);
-        const shells = task.conversations.filter(isTerminal).length;
-        task.conversations.push({
+        const workspace = getWorkspace(state, workspaceId);
+        const shells = workspace.conversations.filter(isTerminal).length;
+        workspace.conversations.push({
           id: convId,
           type: "terminal",
           sessionId: "",
-          name: `${task.title} shell${shells ? ` #${shells + 1}` : ""}`,
+          name: `${workspace.title} shell${shells ? ` #${shells + 1}` : ""}`,
           prompt: "",
           started: new Date().toISOString(),
           startFolder,
           cwd: startFolder
         });
-        touchTask(task);
+        touchWorkspace(workspace);
       });
-      await terminals.open({ taskId, convId }, { cwd: startFolder });
+      await terminals.open({ workspaceId, convId }, { cwd: startFolder });
       return convId;
     },
 
     /** Claude Code's commands and skills for the menu of the message box: in the folders of the conversation, or
         without one in those a new conversation of the workspace starts in. Hooivork's own commands aren't in it (the
         UI has them), nor the ones src/hooivork.yaml hides */
-    async getSlashCommands({ taskId, convId }: { taskId: string; convId?: string }): Promise<SlashCommandInfo[]> {
+    async getSlashCommands({ workspaceId, convId }: { workspaceId: string; convId?: string }): Promise<SlashCommandInfo[]> {
       if (!services.slashCommands)
         return [];
       const state = await readState();
       if (convId) {
-        const conv = getConversation(state, taskId, convId);
+        const conv = getConversation(state, workspaceId, convId);
         if (isTerminal(conv))
           return [];
-        return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(taskId, convId, conv.cwd));
+        return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(workspaceId, convId, conv.cwd));
       }
-      const { primary, additional } = await resolveTaskFolders(getTask(state, taskId));
+      const { primary, additional } = await resolveWorkspaceFolders(getWorkspace(state, workspaceId));
       return await services.slashCommands.get(primary, additional);
     },
 
     /** Send a message to a Claude conversation, with images and other files. The files are stored with the
         conversation, and Claude gets their paths below the text */
-    async sendMessage({ taskId, convId, text, images: sentImages, files: sentFiles }: { taskId: string; convId: string; text: string; images?: PromptImage[]; files?: PromptFile[] }) {
+    async sendMessage({ workspaceId, convId, text, images: sentImages, files: sentFiles }: { workspaceId: string; convId: string; text: string; images?: PromptImage[]; files?: PromptFile[] }) {
       const images = checkPromptImages(sentImages);
       const checkedFiles = checkPromptFiles(sentFiles);
       if (!text.trim() && !images.length && !checkedFiles.length)
@@ -996,25 +996,25 @@ export function createAPI(services: Services) {
       const found = await findCommand(text);
       const command = found?.command?.({ args: found.args, images, files: checkedFiles, conversations }) ?? null;
       const conv = await updateState(state => {
-        const found = getConversation(state, taskId, convId);
+        const found = getConversation(state, workspaceId, convId);
         if (isTerminal(found))
           throw new Error("Cannot send a message to a terminal");
         checkNotArchived(found);
         command?.check?.(found);
         delete found.unread;
         found.lastMessage = new Date().toISOString();
-        touchTask(getTask(state, taskId));
+        touchWorkspace(getWorkspace(state, workspaceId));
         return found;
       });
       //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
-      //task's other folders as they are now
+      //workspace's other folders as they are now
       //Before the additional folders are determined: the folder with the files is one of them once it exists
-      const files = await savePromptFiles(taskId, convId, checkedFiles);
-      const additional = await getAdditionalFolders(taskId, convId, conv.cwd);
+      const files = await savePromptFiles(workspaceId, convId, checkedFiles);
+      const additional = await getAdditionalFolders(workspaceId, convId, conv.cwd);
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      const turn = { taskId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
+      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
       try {
         if (command)
           await command.run(turn);
@@ -1029,8 +1029,8 @@ export function createAPI(services: Services) {
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
         for it (a turn, or kept for background tasks) switches right away, otherwise the next turn starts with them.
         An empty name lets a Claude conversation follow Claude's title again. What's left out stays as it is */
-    async updateConversation({ taskId, convId, name, permissionMode, model }: { taskId: string; convId: string; name?: string; permissionMode?: string; model?: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    async updateConversation({ workspaceId, convId, name, permissionMode, model }: { workspaceId: string; convId: string; name?: string; permissionMode?: string; model?: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       checkNotArchived(conv);
       if (name !== undefined && !name.trim() && isTerminal(conv))
         throw new Error("A terminal needs a name");
@@ -1044,7 +1044,7 @@ export function createAPI(services: Services) {
         ...(model !== undefined ? { model } : {})
       }) ?? permissionMode;
       await updateState(state => {
-        const found = getConversation(state, taskId, convId);
+        const found = getConversation(state, workspaceId, convId);
         if (name?.trim()) {
           found.name = name.trim();
           found.nameSetByUser = true;
@@ -1069,34 +1069,34 @@ export function createAPI(services: Services) {
     },
 
     /** Answer a question Claude asked, or allow or deny a tool call that needs permission (see toolrequests.ts) */
-    async answerRequest({ taskId, convId, requestId, ...answer }: { taskId: string; convId: string; requestId: string } & RequestAnswer) {
-      checkNotArchived(getConversation(await readState(), taskId, convId)); //also checks that it exists in this task
+    async answerRequest({ workspaceId, convId, requestId, ...answer }: { workspaceId: string; convId: string; requestId: string } & RequestAnswer) {
+      checkNotArchived(getConversation(await readState(), workspaceId, convId)); //also checks that it exists in this workspace
       conversations.answerRequest(convId, String(requestId), { allow: answer.allow === true, answers: answer.answers, message: answer.message, always: answer.always === true });
     },
 
     /** Cancel a message sent while Claude works, that Claude hasn't read yet (one of `queued` in the live state).
         Returns its text, images and files, to put them back in the message box: the copies of the files that were
         stored with the conversation are deleted. Fails once Claude has read it */
-    async cancelQueuedMessage({ taskId, convId, messageId }: { taskId: string; convId: string; messageId: string }) {
-      checkNotArchived(getConversation(await readState(), taskId, convId)); //also checks that it exists in this task
+    async cancelQueuedMessage({ workspaceId, convId, messageId }: { workspaceId: string; convId: string; messageId: string }) {
+      checkNotArchived(getConversation(await readState(), workspaceId, convId)); //also checks that it exists in this workspace
       const { text, images, files } = await conversations.cancelQueued(convId, String(messageId));
       return { text, images, files: await takeBackSentFiles(files) };
     },
 
     /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */
-    async stopConversation({ taskId, convId }: { taskId: string; convId: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    async stopConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       checkNotArchived(conv);
       if (isTerminal(conv))
-        terminals.kill({ taskId, convId });
+        terminals.kill({ workspaceId, convId });
       else
         conversations.interrupt(convId);
     },
 
     /** Dismiss what a Claude conversation wants from you: a question, a turn cut off by a restart to resume, or open
         questions and permission requests (that stops the turn). Its status becomes Dismissed */
-    async dismissConversation({ taskId, convId }: { taskId: string; convId: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    async dismissConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       checkNotArchived(conv);
       if (isTerminal(conv) || !dismissable.includes(getClaudeStatus(conv, conversations).status))
         throw new Error("This conversation doesn't wait for you");
@@ -1108,83 +1108,83 @@ export function createAPI(services: Services) {
     /** Archive a Claude conversation that is Done or Dismissed, or a terminal whose shell has ended. It is then
         read-only (nothing can be sent to it, its settings can't change, a terminal can't be resumed) and the UI hides
         it unless archived ones are shown. It no longer counts for the workspace's status, and isn't unread */
-    async archiveConversation({ taskId, convId }: { taskId: string; convId: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    async archiveConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       if (conv.archived)
         return;
-      if (!archivable.includes((await getConversationStatus(taskId, conv, services)).status))
+      if (!archivable.includes((await getConversationStatus(workspaceId, conv, services)).status))
         throw new Error(isTerminal(conv) ? "Only a terminal whose shell has ended can be archived" : "Only a conversation that is Done or Dismissed can be archived");
       await updateState(state => {
-        const found = getConversation(state, taskId, convId);
+        const found = getConversation(state, workspaceId, convId);
         found.archived = new Date().toISOString();
         delete found.unread;
       });
     },
 
     /** Make an archived conversation or terminal normal again: it is Done, Dismissed or Shell ended as before */
-    async unarchiveConversation({ taskId, convId }: { taskId: string; convId: string }) {
+    async unarchiveConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
       await updateState(state => {
-        delete getConversation(state, taskId, convId).archived;
+        delete getConversation(state, workspaceId, convId).archived;
       });
     },
 
     /** Continue a Claude conversation in macOS Terminal with `claude --resume` */
-    async openConversationInTerminal({ taskId, convId }: { taskId: string; convId: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    async openConversationInTerminal({ workspaceId, convId }: { workspaceId: string; convId: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       checkNotArchived(conv); //it would continue the conversation
-      const command = getResumeCommand(conv, await getAdditionalFolders(taskId, convId, conv.cwd));
+      const command = getResumeCommand(conv, await getAdditionalFolders(workspaceId, convId, conv.cwd));
       if (!command)
         throw new Error("This conversation hasn't started yet");
       await openInTerminal(command);
     },
 
-    /** Remove a conversation from the task. A Claude conversation's transcript stays in ~/.claude, its log in the
-        task's folder is deleted. A terminal's shell is stopped and its log is deleted */
-    async removeConversation({ taskId, convId }: { taskId: string; convId: string }) {
-      const conv = getConversation(await readState(), taskId, convId);
+    /** Remove a conversation from the workspace. A Claude conversation's transcript stays in ~/.claude, its log in the
+        workspace's folder is deleted. A terminal's shell is stopped and its log is deleted */
+    async removeConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
+      const conv = getConversation(await readState(), workspaceId, convId);
       if (isTerminal(conv))
-        await terminals.remove({ taskId, convId });
+        await terminals.remove({ workspaceId, convId });
       else
         conversations.interrupt(convId);
       await updateState(state => {
-        const task = getTask(state, taskId);
-        task.conversations = task.conversations.filter(c => c.id !== convId);
-        touchTask(task);
+        const workspace = getWorkspace(state, workspaceId);
+        workspace.conversations = workspace.conversations.filter(c => c.id !== convId);
+        touchWorkspace(workspace);
       });
       if (!isTerminal(conv)) {
-        await removeChatLog(taskId, convId);
-        await rm(getConversationFilesDir(taskId, convId), { recursive: true, force: true });
-        await removeBlockerHistory(taskId, convId);
+        await removeChatLog(workspaceId, convId);
+        await rm(getConversationFilesDir(workspaceId, convId), { recursive: true, force: true });
+        await removeBlockerHistory(workspaceId, convId);
       }
-      await removeDraft(taskId, convId);
+      await removeDraft(workspaceId, convId);
     },
 
-    /** Move a conversation or terminal to another task, with its log. Not while Claude Code runs for it or its shell
-        runs: they work for the task they started in. It keeps its working folder (Claude keeps its transcripts per
-        folder), and gets the new task's other folders from its next turn on */
-    async moveConversation({ taskId, convId, targetTaskId }: { taskId: string; convId: string; targetTaskId: string }) {
+    /** Move a conversation or terminal to another workspace, with its log. Not while Claude Code runs for it or its shell
+        runs: they work for the workspace they started in. It keeps its working folder (Claude keeps its transcripts per
+        folder), and gets the new workspace's other folders from its next turn on */
+    async moveConversation({ workspaceId, convId, targetWorkspaceId }: { workspaceId: string; convId: string; targetWorkspaceId: string }) {
       const state = await readState();
-      const conv = getConversation(state, taskId, convId);
-      getTask(state, targetTaskId);
-      if (targetTaskId === taskId)
+      const conv = getConversation(state, workspaceId, convId);
+      getWorkspace(state, targetWorkspaceId);
+      if (targetWorkspaceId === workspaceId)
         return;
-      if (isTerminal(conv) ? terminals.isRunning({ taskId, convId }) : conversations.isActive(convId))
+      if (isTerminal(conv) ? terminals.isRunning({ workspaceId, convId }) : conversations.isActive(convId))
         throw new Error(isTerminal(conv) ? "The shell of this terminal is running: stop it first" : "Claude is working on this conversation: stop it first");
       //The paths also check the ids
       const [from, to] = isTerminal(conv)
-        ? [getTerminalDir(taskId, convId), getTerminalDir(targetTaskId, convId)]
-        : [getConversationLogPath(taskId, convId), getConversationLogPath(targetTaskId, convId)];
+        ? [getTerminalDir(workspaceId, convId), getTerminalDir(targetWorkspaceId, convId)]
+        : [getConversationLogPath(workspaceId, convId), getConversationLogPath(targetWorkspaceId, convId)];
 
       await updateState(newState => {
-        const source = getTask(newState, taskId);
-        const target = getTask(newState, targetTaskId);
-        const moving = getConversation(newState, taskId, convId);
+        const source = getWorkspace(newState, workspaceId);
+        const target = getWorkspace(newState, targetWorkspaceId);
+        const moving = getConversation(newState, workspaceId, convId);
         source.conversations = source.conversations.filter(c => c !== moving);
         target.conversations.push(moving);
-        touchTask(source);
-        touchTask(target);
+        touchWorkspace(source);
+        touchWorkspace(target);
       });
-      conversations.moveToTask(convId, targetTaskId);
+      conversations.moveToWorkspace(convId, targetWorkspaceId);
 
       await mkdir(path.dirname(to), { recursive: true });
       try {
@@ -1196,40 +1196,40 @@ export function createAPI(services: Services) {
       }
       if (!isTerminal(conv)) { //and the files handed over with it, and the history of its blockers
         for (const dir of [getConversationFilesDir, getBlockersDir]) {
-          const [dirFrom, dirTo] = [dir(taskId, convId), dir(targetTaskId, convId)];
+          const [dirFrom, dirTo] = [dir(workspaceId, convId), dir(targetWorkspaceId, convId)];
           if (existsSync(dirFrom)) {
             await rm(dirTo, { recursive: true, force: true });
             await rename(dirFrom, dirTo);
           }
         }
       }
-      await moveDraft(taskId, convId, targetTaskId);
-      if (!isTerminal(conv)) //its header names the task
-        await writeChatLog(targetTaskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
+      await moveDraft(workspaceId, convId, targetWorkspaceId);
+      if (!isTerminal(conv)) //its header names the workspace
+        await writeChatLog(targetWorkspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
     },
 
     /* Blockers (see blockers.ts). The conversation's blockers come with listConversations */
 
     /** Accept a blocker Claude proposed: it is checked from now on */
-    async acceptBlocker({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
-      checkNotArchived(getConversation(await readState(), taskId, convId));
-      await acceptBlocker(taskId, convId, String(blockerId));
+    async acceptBlocker({ workspaceId, convId, blockerId }: { workspaceId: string; convId: string; blockerId: string }) {
+      checkNotArchived(getConversation(await readState(), workspaceId, convId));
+      await acceptBlocker(workspaceId, convId, String(blockerId));
     },
 
     /** Remove a blocker with the history of its checks. Rejecting a proposal removes it too */
-    async removeBlocker({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
-      await removeBlocker(taskId, convId, String(blockerId));
+    async removeBlocker({ workspaceId, convId, blockerId }: { workspaceId: string; convId: string; blockerId: string }) {
+      await removeBlocker(workspaceId, convId, String(blockerId));
     },
 
     /** Check a stopped blocker again, as often as at the start */
-    async resumeBlocker({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
-      checkNotArchived(getConversation(await readState(), taskId, convId));
-      await resumeBlocker(taskId, convId, String(blockerId));
+    async resumeBlocker({ workspaceId, convId, blockerId }: { workspaceId: string; convId: string; blockerId: string }) {
+      checkNotArchived(getConversation(await readState(), workspaceId, convId));
+      await resumeBlocker(workspaceId, convId, String(blockerId));
     },
 
     /** Change a blocker's summary, the instructions of its check or its intervals (minutes). What's left out stays */
-    async updateBlocker({ taskId, convId, blockerId, summary, checkPrompt, intervalMinutes, maxIntervalMinutes }: { taskId: string; convId: string; blockerId: string; summary?: string; checkPrompt?: string; intervalMinutes?: number; maxIntervalMinutes?: number }) {
-      await updateBlocker(taskId, convId, String(blockerId), {
+    async updateBlocker({ workspaceId, convId, blockerId, summary, checkPrompt, intervalMinutes, maxIntervalMinutes }: { workspaceId: string; convId: string; blockerId: string; summary?: string; checkPrompt?: string; intervalMinutes?: number; maxIntervalMinutes?: number }) {
+      await updateBlocker(workspaceId, convId, String(blockerId), {
         ...typeof summary === "string" ? { summary } : {},
         ...typeof checkPrompt === "string" ? { checkPrompt } : {},
         ...intervalMinutes !== undefined ? { intervalMinutes: Number(intervalMinutes) } : {},
@@ -1238,42 +1238,42 @@ export function createAPI(services: Services) {
     },
 
     /** Check a blocker now, outside its schedule. It runs in the background */
-    async checkBlockerNow({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
+    async checkBlockerNow({ workspaceId, convId, blockerId }: { workspaceId: string; convId: string; blockerId: string }) {
       if (!services.blockers)
         throw new Error("Blockers aren't checked here");
-      await services.blockers.checkNow(taskId, convId, String(blockerId));
+      await services.blockers.checkNow(workspaceId, convId, String(blockerId));
     },
 
     /** The checks in a blocker's history, newest first, with their outcome, tokens and cost */
-    async listBlockerChecks({ taskId, convId, blockerId }: { taskId: string; convId: string; blockerId: string }) {
-      findBlocker(await readState(), taskId, convId, String(blockerId));
-      return await listChecks(taskId, convId, String(blockerId));
+    async listBlockerChecks({ workspaceId, convId, blockerId }: { workspaceId: string; convId: string; blockerId: string }) {
+      findBlocker(await readState(), workspaceId, convId, String(blockerId));
+      return await listChecks(workspaceId, convId, String(blockerId));
     },
 
     /** One check of a blocker as chat items: its instructions, what it did, and its outcome */
-    async getBlockerCheck({ taskId, convId, blockerId, checkId }: { taskId: string; convId: string; blockerId: string; checkId: string }): Promise<ChatItem[]> {
-      findBlocker(await readState(), taskId, convId, String(blockerId));
-      return await readCheck(taskId, convId, String(blockerId), String(checkId), await getChatFolders(taskId, convId));
+    async getBlockerCheck({ workspaceId, convId, blockerId, checkId }: { workspaceId: string; convId: string; blockerId: string; checkId: string }): Promise<ChatItem[]> {
+      findBlocker(await readState(), workspaceId, convId, String(blockerId));
+      return await readCheck(workspaceId, convId, String(blockerId), String(checkId), await getChatFolders(workspaceId, convId));
     },
 
-    /** The unsent texts in the task's message box, by conversation id, and the drafts for new conversations by their draft id ("new-<hex>"). See drafts.ts */
-    async getDrafts({ taskId }: { taskId: string }): Promise<Drafts> {
-      return await getDrafts(taskId);
+    /** The unsent texts in the workspace's message box, by conversation id, and the drafts for new conversations by their draft id ("new-<hex>"). See drafts.ts */
+    async getDrafts({ workspaceId }: { workspaceId: string }): Promise<Drafts> {
+      return await getDrafts(workspaceId);
     },
 
     /** Save (or with an empty text or null: remove) the draft for a conversation, or with a draft id ("new-<hex>") a draft for a new conversation */
-    async saveDraft({ taskId, convId, draft }: { taskId: string; convId: string; draft: Draft | null }) {
-      await saveDraft(taskId, convId, draft);
+    async saveDraft({ workspaceId, convId, draft }: { workspaceId: string; convId: string; draft: Draft | null }) {
+      await saveDraft(workspaceId, convId, draft);
     },
 
     /** Throw away a draft for a new conversation, with the files attached to it */
-    async discardDraft({ taskId, draftId }: { taskId: string; draftId: string }) {
-      await discardDraft(taskId, draftId);
+    async discardDraft({ workspaceId, draftId }: { workspaceId: string; draftId: string }) {
+      await discardDraft(workspaceId, draftId);
     },
 
     /** Remove a file attached to a draft for a new conversation */
-    async removeDraftFile({ taskId, draftId, name }: { taskId: string; draftId: string; name: string }) {
-      await removeDraftFile(taskId, draftId, name);
+    async removeDraftFile({ workspaceId, draftId, name }: { workspaceId: string; draftId: string; name: string }) {
+      await removeDraftFile(workspaceId, draftId, name);
     },
 
     /** Claude's plan usage limits as last fetched (see usage.ts), null if not (yet) known. Every browser gets them
@@ -1321,8 +1321,8 @@ export function createAPI(services: Services) {
         conversation they are asked from it, otherwise from one started for this in the conversation's folders.
         Without `convId`: those a new conversation of the workspace gets. `live`: asked from the running one. May take
         some seconds while servers connect. `refresh` asks again, also within the minute */
-    async getMcpServers({ taskId, convId, refresh = false }: { taskId: string; convId?: string; refresh?: boolean }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
-      const { cwd, additional } = await getMcpFolders(taskId, convId);
+    async getMcpServers({ workspaceId, convId, refresh = false }: { workspaceId: string; convId?: string; refresh?: boolean }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
+      const { cwd, additional } = await getMcpFolders(workspaceId, convId);
       const status = convId ? conversations.getMcpServerStatus(convId) : null;
       if (status && services.mcpTools)
         return { servers: await services.mcpTools.getFromRunning(status), live: true, folder: cwd };
@@ -1332,10 +1332,10 @@ export function createAPI(services: Services) {
     /** Start signing in to an MCP server of a conversation (or of a new one, without `convId`), from the /mcp
         dialog. `origin`: the address the browser reaches Hooivork at, so the provider can send it back there.
         Answers with the page to sign in on, and how the answer gets back (see mcpsignin.ts) */
-    async startMcpSignIn({ taskId, convId, server, origin }: { taskId: string; convId?: string; server: string; origin?: string }): Promise<SignInStarted> {
+    async startMcpSignIn({ workspaceId, convId, server, origin }: { workspaceId: string; convId?: string; server: string; origin?: string }): Promise<SignInStarted> {
       if (!services.mcpSignIns)
         throw new Error("Signing in to MCP servers isn't available");
-      const { cwd, additional } = await getMcpFolders(taskId, convId);
+      const { cwd, additional } = await getMcpFolders(workspaceId, convId);
       const redirectUri = origin ? getSignInRedirectUri(origin) : undefined;
       return await services.mcpSignIns.start({
         cwd, additionalDirectories: additional, server, redirectUri,

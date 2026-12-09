@@ -93,7 +93,7 @@ a test never reaches the real Claude by accident. `test/turnoutcome.test.ts` pas
 conversations count as seen and how that makes them unread.
 
 `test/terminals.test.ts` runs real bash shells through node-pty, as the app does, to test the terminal statuses:
-commands running and ending, the bell, unread, and the task status. The shells load your own bash startup files.
+commands running and ending, the bell, unread, and the workspace status. The shells load your own bash startup files.
 `test/shellstate.test.ts` tests the output parsing by itself.
 
 ### Live tests
@@ -127,9 +127,9 @@ and removes its transcript afterwards.
 
 ## Ideas
 
-- Also count conversation activity as a task update.
-- Archive or close tasks instead of only deleting them.
-- Start conversations in a git worktree per task.
+- Also count conversation activity as a workspace update.
+- Archive or close workspaces instead of only deleting them.
+- Start conversations in a git worktree per workspace.
 - Update the conversation's log during long turns too.
 - Terminals: snapshots (`@xterm/headless` + serialize addon) so attaching doesn't replay megabytes of log; a size
   limit for logs; renaming terminals; timestamps and durations in the command log (bash 3.2 has no cheap way to get

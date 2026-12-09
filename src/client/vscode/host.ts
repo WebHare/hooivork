@@ -31,10 +31,10 @@ window.addEventListener("message", (event: MessageEvent<ExtensionMessage>) => {
 });
 
 //A webview can't download files: the extension fetches the log and asks where to save it
-setChatLogSaver((taskId, convId) => new Promise((resolve, reject) => {
+setChatLogSaver((workspaceId, convId) => new Promise((resolve, reject) => {
   const id = nextConfirmId++;
   pendingSaves.set(id, error => error ? reject(new Error(error)) : resolve());
-  vscode.postMessage({ type: "saveChatLog", id, taskId, convId });
+  vscode.postMessage({ type: "saveChatLog", id, workspaceId, convId });
 }));
 
 //The webview's sandbox has no modals (confirm() returns false without asking): the extension asks instead
@@ -52,7 +52,7 @@ export const setup = JSON.parse(document.getElementById("root")!.dataset.hooivor
 
 /** Open a workspace or conversation in the browser (see "Links to conversations" in doc/vscode-extension.md) */
 export function openInBrowser(link: ConversationLink) {
-  vscode.postMessage({ type: "openInBrowser", taskId: link.taskId, convId: link.convId });
+  vscode.postMessage({ type: "openInBrowser", workspaceId: link.workspaceId, convId: link.convId });
 }
 
 /** Let the user choose another workspace (the extension reloads the webview with it) */

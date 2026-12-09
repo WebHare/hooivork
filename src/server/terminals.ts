@@ -1,6 +1,6 @@
 /* Runs the bash shells of terminal conversations.
 
-   A terminal session is a log on disk, not a process: ~/.hooivork/workspaces/<task id>/terminals/<conversation id>/ holds
+   A terminal session is a log on disk, not a process: ~/.hooivork/workspaces/<workspace id>/terminals/<conversation id>/ holds
    - output.log  everything the shell wrote, append-only, including the shell integration escape codes
    - history     the session's bash history
    - meta.json   { running, cwd }
@@ -18,13 +18,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as pty from "node-pty";
-import { getTaskDir, getTerminalDir, isValidConversationId, isValidTaskId, paths } from "./config.ts";
+import { getWorkspaceDir, getTerminalDir, isValidConversationId, isValidWorkspaceId, paths } from "./config.ts";
 import { toSnippet, type Attention } from "./attention.ts";
 import { ShellTracker, type ShellEvents, type ShellState } from "./shellstate.ts";
 
-/** A terminal is found by its task (whose folder holds its log) and its conversation id */
+/** A terminal is found by its workspace (whose folder holds its log) and its conversation id */
 export interface TerminalRef {
-  taskId: string;
+  workspaceId: string;
   convId: string;
 }
 
@@ -82,11 +82,11 @@ interface LiveSession {
 
 /** Key of a terminal in our maps */
 function getKey(ref: TerminalRef) {
-  return `${ref.taskId}/${ref.convId}`;
+  return `${ref.workspaceId}/${ref.convId}`;
 }
 
 function getSessionDir(ref: TerminalRef) {
-  return getTerminalDir(ref.taskId, ref.convId); //also validates the ids, which arrive from the browser
+  return getTerminalDir(ref.workspaceId, ref.convId); //also validates the ids, which arrive from the browser
 }
 
 async function readMeta(dir: string): Promise<SessionMeta> {
@@ -238,8 +238,8 @@ export function alignToCharStart(buf: Buffer, end: number) {
 }
 
 /** Emits "status" when a shell starts or ends, a command starts or ends or a program wants attention,
-    "turnEnded" (taskId, convId) when a command ends or the shell exits by itself (the counterpart of a Claude turn
-    ending, for unread.ts), and "attention" (taskId, convId, Attention) for those and when a program wants attention,
+    "turnEnded" (workspaceId, convId) when a command ends or the shell exits by itself (the counterpart of a Claude turn
+    ending, for unread.ts), and "attention" (workspaceId, convId, Attention) for those and when a program wants attention,
     for notifications */
 export class TerminalRunner extends EventEmitter {
   private sessions = new Map<string, LiveSession>();
@@ -250,11 +250,11 @@ export class TerminalRunner extends EventEmitter {
 
   /** Mark sessions whose shell was running when Hooivork stopped (eg. it crashed) as ended */
   async recoverSessions() {
-    await mkdir(paths.tasksDir, { recursive: true });
-    for (const taskId of await readdir(paths.tasksDir)) {
-      if (!isValidTaskId(taskId))
+    await mkdir(paths.workspacesDir, { recursive: true });
+    for (const workspaceId of await readdir(paths.workspacesDir)) {
+      if (!isValidWorkspaceId(workspaceId))
         continue;
-      const terminalsDir = path.join(getTaskDir(taskId), "terminals");
+      const terminalsDir = path.join(getWorkspaceDir(workspaceId), "terminals");
       for (const convId of await readdir(terminalsDir).catch(() => [])) {
         if (!isValidConversationId(convId))
           continue;
@@ -309,8 +309,8 @@ export class TerminalRunner extends EventEmitter {
     this.notify(session.key);
     this.emit("status");
     if (!session.stopReason) { //it exited by itself, not because it was stopped or removed
-      this.emit("turnEnded", session.ref.taskId, session.ref.convId);
-      this.emit("attention", session.ref.taskId, session.ref.convId, { kind: "ended", text: exitCode ? `The shell exited with code ${exitCode}` : "The shell exited" } satisfies Attention);
+      this.emit("turnEnded", session.ref.workspaceId, session.ref.convId);
+      this.emit("attention", session.ref.workspaceId, session.ref.convId, { kind: "ended", text: exitCode ? `The shell exited with code ${exitCode}` : "The shell exited" } satisfies Attention);
     }
   }
 
@@ -324,7 +324,7 @@ export class TerminalRunner extends EventEmitter {
     else if (events.ended)
       attention = exitCode ? { kind: "error", text: `Failed (exit ${exitCode}): ${what}` } : { kind: "done", text: `Finished: ${what}` };
     if (attention)
-      this.emit("attention", session.ref.taskId, session.ref.convId, attention);
+      this.emit("attention", session.ref.workspaceId, session.ref.convId, attention);
   }
 
   /** Start a shell for the session, unless one is running. `cwd` defaults to the last working directory */
@@ -360,7 +360,7 @@ export class TerminalRunner extends EventEmitter {
       env: getShellEnv(dir, ref.convId)
     });
 
-    const session: LiveSession = { key, ref: { taskId: ref.taskId, convId: ref.convId }, dir, pty: shell, logFd: openSync(path.join(dir, "output.log"), "a"), meta: { running: true, cwd }, carry: "", stopReason: "", altScreen: false, tracker: new ShellTracker };
+    const session: LiveSession = { key, ref: { workspaceId: ref.workspaceId, convId: ref.convId }, dir, pty: shell, logFd: openSync(path.join(dir, "output.log"), "a"), meta: { running: true, cwd }, carry: "", stopReason: "", altScreen: false, tracker: new ShellTracker };
     this.sessions.set(key, session);
     writeSync(session.logFd, startMarker(resumed, new Date));
     await writeMeta(dir, session.meta);
@@ -381,7 +381,7 @@ export class TerminalRunner extends EventEmitter {
       if (events.started || events.ended || events.attention)
         this.emit("status");
       if (events.ended)
-        this.emit("turnEnded", ref.taskId, ref.convId);
+        this.emit("turnEnded", ref.workspaceId, ref.convId);
       this.attention(session, events);
     });
     shell.onExit(({ exitCode }) => this.endSession(session, exitCode));
@@ -482,10 +482,10 @@ export class TerminalRunner extends EventEmitter {
     return this.sessions.has(key) || this.starting.has(key);
   }
 
-  /** Stop all shells of a task */
-  killTask(taskId: string) {
+  /** Stop all shells of a workspace */
+  killWorkspace(workspaceId: string) {
     for (const session of [...this.sessions.values()]) {
-      if (session.key.startsWith(`${taskId}/`)) {
+      if (session.key.startsWith(`${workspaceId}/`)) {
         session.stopReason = "removed";
         session.pty.kill("SIGHUP");
         this.endSession(session, null);

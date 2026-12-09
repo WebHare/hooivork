@@ -16,7 +16,7 @@ import * as os from "node:os";
 import path from "node:path";
 import type MarkdownIt from "markdown-it";
 type Markdown = InstanceType<typeof MarkdownIt>;
-import type { Conversation, Task } from "./state.ts";
+import type { Conversation, Workspace } from "./state.ts";
 import { resolveWorkFolder } from "./state.ts";
 
 /** What the link rules need to resolve links: the conversation's work folders as absolute paths, the folder it
@@ -183,16 +183,16 @@ export function addFileLinkRules(md: Markdown) {
 const folderCache = new Map<string, { at: number; folders: Promise<string[]> }>();
 const folderCacheTime = 60_000;
 
-/** The work folders of a conversation as absolute paths: the folder it runs in, then the task's folders. Resolving a
+/** The work folders of a conversation as absolute paths: the folder it runs in, then the workspace's folders. Resolving a
     folder may be slow (a plugin may run a command), so they're kept for a minute */
-export function getConversationFolders(task: Task, conv: Conversation): Promise<string[]> {
-  const key = JSON.stringify([conv.cwd, task.folders]);
+export function getConversationFolders(workspace: Workspace, conv: Conversation): Promise<string[]> {
+  const key = JSON.stringify([conv.cwd, workspace.folders]);
   const cached = folderCache.get(key);
   if (cached && Date.now() - cached.at < folderCacheTime)
     return cached.folders;
   const folders = (async () => {
     const result = conv.cwd ? [conv.cwd] : [];
-    for (const folder of task.folders) {
+    for (const folder of workspace.folders) {
       try {
         const resolved = await resolveWorkFolder(folder);
         if (!result.includes(resolved))

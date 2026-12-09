@@ -30,7 +30,7 @@ function QuestionDialog({ question }: { question: RestartQuestion }) {
           ? <div className={impact.conversations.length || impact.terminals ? "restart-request__impact" : "hint"}>
             {describeRestartImpact(impact)}
             {impact.conversations.length > 0 && <ul>
-              {impact.conversations.map(c => <li key={c.convId}>{c.name || "Untitled"} <span className="hint">({c.workspace})</span></li>)}
+              {impact.conversations.map(c => <li key={c.convId}>{c.name || "Untitled"} <span className="hint">({c.workspaceTitle})</span></li>)}
             </ul>}
           </div>
           : <div className="hint">Looking at what is working…</div>}
@@ -42,7 +42,7 @@ function QuestionDialog({ question }: { question: RestartQuestion }) {
 function RequestDialog({ request }: { request: RestartRequest }) {
   const impact = useRestartImpact();
   const restarted = useRef(false);
-  const asker = request.conversation ? `'${request.conversation}'${request.workspace ? ` in workspace '${request.workspace}'` : ""}` : "A conversation";
+  const asker = request.conversation ? `'${request.conversation}'${request.workspaceTitle ? ` in workspace '${request.workspaceTitle}'` : ""}` : "A conversation";
   //The conversation that asked waits for the answer: it is not counted
   const others = impact && { ...impact, conversations: impact.conversations.filter(c => c.convId !== request.convId) };
 
@@ -64,7 +64,7 @@ function RequestDialog({ request }: { request: RestartRequest }) {
           ? <div className={others.conversations.length || others.terminals ? "restart-request__impact" : "hint"}>
             {describeRestartImpact(others, "Besides the conversation that asked, which waits for your answer")}
             {others.conversations.length > 0 && <ul>
-              {others.conversations.map(c => <li key={c.convId}>{c.name || "Untitled"} <span className="hint">({c.workspace})</span></li>)}
+              {others.conversations.map(c => <li key={c.convId}>{c.name || "Untitled"} <span className="hint">({c.workspaceTitle})</span></li>)}
             </ul>}
           </div>
           : <div className="hint">Looking at what is working…</div>}

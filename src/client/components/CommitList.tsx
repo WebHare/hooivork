@@ -33,12 +33,12 @@ function toEntries(list: CommitListInfo): CommitEntry[] {
 
 /** The entries of a folder's commit list, fetched again when `refreshKey` changes. Until they are fetched for this
     folder, `entries` is null */
-export function useCommitEntries(taskId: string, folder: string, refreshKey: string): { entries: CommitEntry[] | null; error: string } {
+export function useCommitEntries(workspaceId: string, folder: string, refreshKey: string): { entries: CommitEntry[] | null; error: string } {
   const [fetched, setFetched] = useState<{ folderKey: string; entries: CommitEntry[]; error: string } | null>(null);
   /** A refresh doesn't cancel the request in flight (see FileDiff): the newest answer is shown, never an older one */
   const sent = useRef(0);
   const applied = useRef(0);
-  const folderKey = `${taskId}\n${folder}`;
+  const folderKey = `${workspaceId}\n${folder}`;
 
   useEffect(() => {
     if (!folder)
@@ -50,10 +50,10 @@ export function useCommitEntries(taskId: string, folder: string, refreshKey: str
       applied.current = id;
       setFetched(result);
     };
-    api.getCommitList({ taskId, folder }).then(
+    api.getCommitList({ workspaceId, folder }).then(
       list => show({ folderKey, entries: toEntries(list), error: "" }),
       (e: Error) => show({ folderKey, entries: [], error: e.message }));
-  }, [taskId, folder, refreshKey]);
+  }, [workspaceId, folder, refreshKey]);
 
   return fetched?.folderKey === folderKey ? { entries: fetched.entries, error: fetched.error } : { entries: null, error: "" };
 }

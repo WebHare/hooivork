@@ -1,6 +1,6 @@
 # Settings
 
-The **Settings** button in the toolbar opens the global settings. They apply to every task and conversation, and
+The **Settings** button in the toolbar opens the global settings. They apply to every workspace and conversation, and
 to every browser: they're stored by the backend, not in the browser.
 
 ## The dialog

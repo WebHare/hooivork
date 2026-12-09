@@ -16,7 +16,7 @@ export type ClientMessage =
   /** Push the output of this terminal from `offset` (-1: replay the log). One terminal is attached at a time per
       connection; attaching another one, or null, detaches the previous one. `attachId` comes back with the output, so
       the browser can tell it from output of an earlier attach that was still on its way */
-  | { type: "term.attach"; terminal: { taskId: string; convId: string; offset: number; attachId: number } | null }
+  | { type: "term.attach"; terminal: { workspaceId: string; convId: string; offset: number; attachId: number } | null }
   /** The following apply to the attached terminal. open: start a shell (resume) unless one is running */
   | { type: "term.open"; cols: number; rows: number }
   | { type: "term.input"; data: string }
@@ -24,7 +24,7 @@ export type ClientMessage =
 
 /** Backend to browser */
 export type ServerMessage =
-  /** The tasks, the conversations or their statuses changed: fetch the lists again */
+  /** The workspaces, the conversations or their statuses changed: fetch the lists again */
   | { type: "changed" }
   /** The global settings were changed (in any browser) */
   | { type: "settings"; settings: Settings }
@@ -43,7 +43,7 @@ export type ServerMessage =
   /** A draft was written by something else than a browser: Claude's draft_new_conversation tool (convId: the id of
       the new draft, "new-<hex>") or a fork. A browser shows it, unless it has changes of its own to that draft that it
       hasn't saved yet */
-  | { type: "draft"; taskId: string; convId: string; draft: SavedDraft };
+  | { type: "draft"; workspaceId: string; convId: string; draft: SavedDraft };
 
 /** A draft as the backend stores it: the text, and the selection in it */
 export interface SavedDraft {
@@ -75,10 +75,10 @@ export type AttentionKind = "input" | "question" | "done" | "error" | "ended" | 
     notification if the user turned those on and isn't looking at Hooivork (see doc/notifications.md) */
 export interface NotifyMessage {
   type: "notify";
-  taskId: string;
+  workspaceId: string;
   convId: string;
   kind: AttentionKind;
-  /** The task's title */
+  /** The workspace's title */
   title: string;
   /** The conversation's name and what happened, eg. "Fix tests: Has a question: Which branch?" */
   body: string;

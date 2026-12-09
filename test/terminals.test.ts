@@ -1,5 +1,5 @@
 /* Tests for the status of terminals, with real bash shells (through node-pty, as in the app): commands running and
-   ending, the bell, unread, and how terminals count in the task's status. They run against a temporary data folder
+   ending, the bell, unread, and how terminals count in the workspace's status. They run against a temporary data folder
    and working folder. The shells load your own bash startup files, as they do in the app */
 
 import assert from "node:assert/strict";
@@ -37,10 +37,10 @@ async function setup() {
   const api = createAPI({ conversations, terminals });
   const work = path.join(home, `work-${Math.random().toString(36).slice(2)}`);
   mkdirSync(work);
-  const taskId = await api.addTask({ title: "Shells", folders: [{ type: "folder", value: work }] });
-  const convId = await api.startTerminal({ taskId });
-  const row = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
-  const task = async () => (await api.listTasks()).find(t => t.id === taskId)!;
+  const workspaceId = await api.addWorkspace({ title: "Shells", folders: [{ type: "folder", value: work }] });
+  const convId = await api.startTerminal({ workspaceId });
+  const row = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  const workspace = async () => (await api.listWorkspaces()).find(t => t.id === workspaceId)!;
   /** Wait until the terminal's status (and label) is as expected */
   const expect = (status: string, label?: string | RegExp, timeoutMs = shellTimeout) => eventually(async () => {
     const r = await row();
@@ -50,54 +50,54 @@ async function setup() {
     else if (label)
       assert.match(r.statusLabel, label);
   }, timeoutMs);
-  const type = (text: string) => terminals.write({ taskId, convId }, text);
-  return { api, viewers, taskId, convId, row, task, expect, type };
+  const type = (text: string) => terminals.write({ workspaceId, convId }, text);
+  return { api, viewers, workspaceId, convId, row, workspace, expect, type };
 }
 
 test("A terminal shows whether a command runs and how it ended", { timeout: 30_000 }, async () => {
-  const { viewers, convId, row, task, expect, type } = await setup();
+  const { viewers, convId, row, workspace, expect, type } = await setup();
   await expect("shell", "Ready");
   viewers.look(convId); //you're looking at it while you type
 
   type("sleep 0.5; false\r");
   await expect("working", "Running: sleep 0.5; false");
-  assert.equal((await task()).status, "working");
-  assert.equal((await task()).statusLabel, "Working");
+  assert.equal((await workspace()).status, "working");
+  assert.equal((await workspace()).statusLabel, "Working");
 
   await expect("error", "Failed (exit 1)");
   assert.equal((await row()).unread, false, "you were looking");
-  assert.equal((await task()).status, "error");
+  assert.equal((await workspace()).status, "error");
 
   type("true\r");
   await expect("shell", "Ready");
-  assert.equal((await task()).status, "shell");
-  assert.equal((await task()).statusLabel, "Ready");
+  assert.equal((await workspace()).status, "shell");
+  assert.equal((await workspace()).statusLabel, "Ready");
 });
 
 test("A command that ends while nobody looks makes the terminal unread", { timeout: 30_000 }, async () => {
-  const { viewers, convId, row, task, expect, type } = await setup();
+  const { viewers, convId, row, workspace, expect, type } = await setup();
   await expect("shell");
   type("sleep 0.5\r");
   await expect("working");
   //you walked away
   await expect("shell", "Ready");
   await eventually(async () => assert.equal((await row()).unread, true));
-  assert.equal((await task()).status, "unread");
+  assert.equal((await workspace()).status, "unread");
 
   viewers.look(convId);
   await eventually(async () => assert.equal((await row()).unread, false));
-  assert.equal((await task()).status, "shell");
+  assert.equal((await workspace()).status, "shell");
 });
 
 test("The bell while a command runs needs your input, until you type", { timeout: 30_000 }, async () => {
-  const { viewers, convId, task, expect, type } = await setup();
+  const { viewers, convId, workspace, expect, type } = await setup();
   await expect("shell");
   viewers.look(convId);
   type("printf 'Continue? '; sleep 0.2; printf '\\a'; read answer\r");
   await expect("input", "Needs your input");
-  assert.equal((await task()).status, "input");
+  assert.equal((await workspace()).status, "input");
 
-  terminals.write({ taskId: (await task()).id, convId }, "\x1b[I"); //focus in: sent by the terminal, not you
+  terminals.write({ workspaceId: (await workspace()).id, convId }, "\x1b[I"); //focus in: sent by the terminal, not you
   await new Promise(resolve => setTimeout(resolve, 100));
   await expect("input", undefined, 0);
 
@@ -116,35 +116,35 @@ test("A shell that exits by itself makes the terminal unread, stopping it doesn'
 
   const second = await setup();
   await second.expect("shell");
-  await second.api.stopConversation({ taskId: second.taskId, convId: second.convId });
+  await second.api.stopConversation({ workspaceId: second.workspaceId, convId: second.convId });
   await second.expect("ended");
   await new Promise(resolve => setTimeout(resolve, 100)); //give a wrong unread update the time to happen
   assert.equal((await second.row()).unread, false);
 });
 
-test("A terminal's states count in its task's status", { timeout: 30_000 }, async () => {
-  const { api, viewers, taskId, convId, task, expect, type } = await setup();
+test("A terminal's states count in its workspace's status", { timeout: 30_000 }, async () => {
+  const { api, viewers, workspaceId, convId, workspace, expect, type } = await setup();
   await expect("shell");
   viewers.look(convId);
-  assert.equal((await task()).status, "shell");
+  assert.equal((await workspace()).status, "shell");
 
   type("sleep 30\r");
   await expect("working");
-  assert.equal((await task()).status, "working");
+  assert.equal((await workspace()).status, "working");
   type("\x03"); //Ctrl-C
   await expect("error", "Failed (exit 130)");
-  assert.equal((await task()).status, "error");
+  assert.equal((await workspace()).status, "error");
 
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await expect("ended");
-  assert.equal((await task()).status, "ended");
-  assert.equal((await task()).statusLabel, "Shell ended");
+  assert.equal((await workspace()).status, "ended");
+  assert.equal((await workspace()).statusLabel, "Shell ended");
 });
 
 test("A terminal tells when a program wants attention, a command ends and the shell exits", { timeout: 30_000 }, async () => {
   const { convId, expect, type } = await setup();
   const events: Attention[] = [];
-  const listener = (_taskId: string, id: string, attention: Attention) => id === convId && events.push(attention);
+  const listener = (_workspaceId: string, id: string, attention: Attention) => id === convId && events.push(attention);
   terminals.on("attention", listener);
   try {
     await expect("shell");
@@ -168,37 +168,37 @@ test("A terminal tells when a program wants attention, a command ends and the sh
 
 test("A terminal moves to another workspace with its folder, only while its shell doesn't run", { timeout: 30_000 }, async () => {
   const { getTerminalDir } = await import("../src/server/config.ts");
-  const { api, taskId, convId, row, expect } = await setup();
+  const { api, workspaceId, convId, row, expect } = await setup();
   await expect("shell");
-  const target = await api.addTask({ title: "Other shells", folders: [{ type: "folder", value: home }] });
+  const target = await api.addWorkspace({ title: "Other shells", folders: [{ type: "folder", value: home }] });
   assert.equal((await row()).canMove, false);
-  await assert.rejects(api.moveConversation({ taskId, convId, targetTaskId: target }), /stop it first/);
+  await assert.rejects(api.moveConversation({ workspaceId, convId, targetWorkspaceId: target }), /stop it first/);
 
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await expect("ended");
   assert.equal((await row()).canMove, true);
-  await api.moveConversation({ taskId, convId, targetTaskId: target });
-  assert.equal(existsSync(getTerminalDir(taskId, convId)), false);
+  await api.moveConversation({ workspaceId, convId, targetWorkspaceId: target });
+  assert.equal(existsSync(getTerminalDir(workspaceId, convId)), false);
   assert.equal(existsSync(path.join(getTerminalDir(target, convId), "output.log")), true);
-  const moved = (await api.listConversations({ taskId: target })).find(c => c.id === convId);
+  const moved = (await api.listConversations({ workspaceId: target })).find(c => c.id === convId);
   assert.equal(moved?.type, "terminal");
   assert.equal(moved?.status, "ended");
 });
 
 test("Only a terminal whose shell has ended can be archived", { timeout: 30_000 }, async () => {
-  const { api, taskId, convId, row, task, expect } = await setup();
+  const { api, workspaceId, convId, row, workspace, expect } = await setup();
   await expect("shell", "Ready");
   assert.equal((await row()).canArchive, false);
-  await assert.rejects(api.archiveConversation({ taskId, convId }), /Only a terminal whose shell has ended/);
+  await assert.rejects(api.archiveConversation({ workspaceId, convId }), /Only a terminal whose shell has ended/);
 
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await expect("ended");
   assert.equal((await row()).canArchive, true);
-  await api.archiveConversation({ taskId, convId });
+  await api.archiveConversation({ workspaceId, convId });
   assert.equal((await row()).status, "archived");
-  assert.equal((await task()).status, "", "an archived terminal doesn't count for the task");
-  await assert.rejects(api.updateConversation({ taskId, convId, name: "Renamed" }), /This terminal is archived/);
+  assert.equal((await workspace()).status, "", "an archived terminal doesn't count for the workspace");
+  await assert.rejects(api.updateConversation({ workspaceId, convId, name: "Renamed" }), /This terminal is archived/);
 
-  await api.unarchiveConversation({ taskId, convId });
+  await api.unarchiveConversation({ workspaceId, convId });
   await expect("ended", "Shell ended");
 });

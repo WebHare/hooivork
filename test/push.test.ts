@@ -108,20 +108,20 @@ test("Unread follows what the browsers show", async () => {
   const { runner, services, push, browser } = setup(claude);
   trackUnread([runner], push);
   const api = createAPI(services);
-  const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: home }] });
-  const unreadOf = async (convId: string) => (await api.listConversations({ taskId })).find(c => c.id === convId)?.unread;
+  const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: home }] });
+  const unreadOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)?.unread;
   const settle = () => new Promise(resolve => setTimeout(resolve, 50)); //the unread flag is written after the turn
 
   //Shown in a visible tab while its turn ends: stays read
   const tab = browser();
-  const watched = await api.startConversation({ taskId, prompt: "watched" });
+  const watched = await api.startConversation({ workspaceId, prompt: "watched" });
   tab.receive({ type: "view", convId: watched, visible: true });
   await until(runner, watched, live => !live.running);
   await settle();
   assert.equal(await unreadOf(watched), false);
 
   //Shown in a hidden tab: becomes unread, and read when the tab is shown
-  const hidden = await api.startConversation({ taskId, prompt: "hidden" });
+  const hidden = await api.startConversation({ workspaceId, prompt: "hidden" });
   tab.receive({ type: "view", convId: hidden, visible: false });
   await until(runner, hidden, live => !live.running);
   await eventually(async () => assert.equal(await unreadOf(hidden), true));

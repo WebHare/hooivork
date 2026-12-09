@@ -64,7 +64,7 @@ throws is shown in the UI's error bar.
 
 `context` has the workspace's id and title, its folders as absolute paths (the primary folder first; folders that
 can't be resolved are left out, as are duplicates), and `dataDir`: a folder of the plugin's own in the workspace's
-folder, `workspaces/<task id>/<plugin name>/`, created before the action runs and deleted with the workspace.
+folder, `workspaces/<workspace id>/<plugin name>/`, created before the action runs and deleted with the workspace.
 
 ### Settings
 
@@ -118,7 +118,7 @@ only describes it:
 ### Following changes to workspaces
 
 A plugin can have `workspaceChanged(context)`. The core calls it after a workspace's properties (its title or
-folders) were changed in its Properties dialog (the API call `updateTask`), eg. so the plugin can update a file it
+folders) were changed in its Properties dialog (the API call `updateWorkspace`), eg. so the plugin can update a file it
 made for the workspace. `context` is the same as for a workspace action (with the new title and folders), except
 that `dataDir` isn't created: it doesn't exist if the plugin never made anything for the workspace.
 
@@ -139,7 +139,7 @@ separately) only needs another way to fill `available`.
 
 ## The WebHare plugin
 
-`src/plugins/webhare/` lets a task work in a WebHare installation's platform checkout or in one of its modules.
+`src/plugins/webhare/` lets a workspace work in a WebHare installation's platform checkout or in one of its modules.
 
 Its settings page **WebHare** has one setting, **Command to run wh** (`command`), eg.
 `/path/to/runkit @myserver wh`. Empty: `wh`.
@@ -162,7 +162,7 @@ doesn't need to be running. Answers are cached for a minute. It serves one WebHa
 It also adds **Open in VS Code** to the context menu of every workspace, and as a toolbar button while a
 workspace is selected. It opens the workspace's folders as one VS Code workspace:
 
-- It writes `<slug>.code-workspace` in `~/.hooivork/workspaces/<task id>/vscode/`, where the slug is the workspace's
+- It writes `<slug>.code-workspace` in `~/.hooivork/workspaces/<workspace id>/vscode/`, where the slug is the workspace's
   title in lowercase letters, digits and dashes (eg. "Fix the frobnicator!" becomes `fix-the-frobnicator`; a title
   without any of those becomes `workspace`).
 - The file's `folders` lists the workspace's folders in their order (the primary folder first), with their absolute

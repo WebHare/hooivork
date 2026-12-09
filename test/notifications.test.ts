@@ -33,10 +33,10 @@ test("A snippet is the start of a message as one line of plain text", () => {
 async function setup(script: Script, classify: Classifier | null = null) {
   const runner = new ConversationRunner({ query: fakeClaude(script).query, classify, stopGraceMs: 50 });
   const api = createAPI({ conversations: runner, terminals: new EventEmitter as never });
-  const taskId = await api.addTask({ title: "Notify me", folders: [{ type: "folder", value: home }] });
+  const workspaceId = await api.addWorkspace({ title: "Notify me", folders: [{ type: "folder", value: home }] });
   const events: Attention[] = [];
-  runner.on("attention", (_taskId: string, _convId: string, attention: Attention) => events.push(attention));
-  return { runner, api, taskId, events };
+  runner.on("attention", (_workspaceId: string, _convId: string, attention: Attention) => events.push(attention));
+  return { runner, api, workspaceId, events };
 }
 
 /** Claude answers each prompt with "Answer to <prompt>", or fails on "Fail" */
@@ -46,64 +46,64 @@ const echo: Script = async function* (turn) {
 };
 
 test("A turn that ends tells it's done, with the start of Claude's final message", async () => {
-  const { runner, api, taskId, events } = await setup(echo);
-  const convId = await api.startConversation({ taskId, prompt: "Go" });
+  const { runner, api, workspaceId, events } = await setup(echo);
+  const convId = await api.startConversation({ workspaceId, prompt: "Go" });
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.deepEqual(events, [{ kind: "done", text: "Done: Answer to Go" }]));
 });
 
 test("A failed turn tells about the error", async () => {
-  const { runner, api, taskId, events } = await setup(echo);
-  const convId = await api.startConversation({ taskId, prompt: "Fail" });
+  const { runner, api, workspaceId, events } = await setup(echo);
+  const convId = await api.startConversation({ workspaceId, prompt: "Fail" });
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.deepEqual(events, [{ kind: "error", text: "Error: Error" }]));
 });
 
 test("After deciding what Claude wants, there is one notification: the question, or done", async () => {
   const classify: Classifier = async text => text.includes("Go") ? { kind: "question", summary: "Which branch?" } : { kind: "done", summary: "" };
-  const { runner, api, taskId, events } = await setup(echo, classify);
-  const convId = await api.startConversation({ taskId, prompt: "Go" });
+  const { runner, api, workspaceId, events } = await setup(echo, classify);
+  const convId = await api.startConversation({ workspaceId, prompt: "Go" });
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.deepEqual(events, [{ kind: "question", text: "Has a question: Which branch?" }]));
 
-  await api.sendMessage({ taskId, convId, text: "main" });
+  await api.sendMessage({ workspaceId, convId, text: "main" });
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.equal(events.length, 2));
   assert.deepEqual(events[1], { kind: "done", text: "Done: Answer to main" });
 });
 
 test("Questions and permission requests need input; a stopped turn tells nothing", async () => {
-  const { runner, api, taskId, events } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, events } = await setup(async function* (turn) {
     yield init("fake-session-ask", home);
     await turn.ask("AskUserQuestion", colourQuestions);
     await turn.ask("Bash", { command: "npm test" });
     yield resultMessage();
   });
-  const convId = await api.startConversation({ taskId, prompt: "Go" });
+  const convId = await api.startConversation({ workspaceId, prompt: "Go" });
   const asking = await until(runner, convId, l => l.requests.length > 0);
   assert.deepEqual(events, [{ kind: "input", text: "Claude asks: Which colour?" }]);
   runner.answerRequest(convId, asking.requests[0].id, { allow: true, answers: { "Which colour?": "Red" } });
 
   await until(runner, convId, l => l.requests[0]?.kind === "permission");
   assert.deepEqual(events[1], { kind: "input", text: "Claude wants to use Bash" });
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, l => !l.running);
   await new Promise(resolve => setTimeout(resolve, 50)); //give a wrong notification the time to happen
   assert.equal(events.length, 2);
 });
 
-test("The push server sends a notification to every browser, with the task's and the conversation's names", async () => {
-  const { runner, api, taskId } = await setup(echo);
+test("The push server sends a notification to every browser, with the workspace's and the conversation's names", async () => {
+  const { runner, api, workspaceId } = await setup(echo);
   const push = new PushServer({ conversations: runner, terminals: new EventEmitter as never });
   const browsers = [0, 1].map(() => {
     const socket = Object.assign(new EventEmitter, { OPEN: 1, readyState: 1, sent: [] as ServerMessage[], terminate() { }, send(data: string) { this.sent.push(JSON.parse(data) as ServerMessage); } });
     push.add(socket as never);
     return socket;
   });
-  const convId = await api.startConversation({ taskId, prompt: "Go", name: "First try" });
+  const convId = await api.startConversation({ workspaceId, prompt: "Go", name: "First try" });
   await until(runner, convId, l => !l.running);
   for (const browser of browsers)
     await eventually(async () => assert.deepEqual(browser.sent.filter(m => m.type === "notify"), [
-      { type: "notify", taskId, convId, kind: "done", title: "Notify me", body: "First try: Done: Answer to Go" }
+      { type: "notify", workspaceId, convId, kind: "done", title: "Notify me", body: "First try: Done: Answer to Go" }
     ]));
 });

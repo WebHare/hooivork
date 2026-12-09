@@ -13,7 +13,7 @@ import { getClaudeEnv } from "./claude.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
 import { toSnippet, type Attention } from "./attention.ts";
-import { findConversation, getConversation, getTask, readState, touchTask, updateState, type TurnState } from "./state.ts";
+import { findConversation, getConversation, getWorkspace, readState, touchWorkspace, updateState, type TurnState } from "./state.ts";
 import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests.ts";
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
@@ -63,12 +63,12 @@ export interface QueuedMessage {
 }
 
 export interface StartTurnOptions {
-  taskId: string;
+  workspaceId: string;
   convId: string;
   /** Empty to start a new Claude session */
   sessionId: string;
   cwd: string;
-  /** The other folders of the task's workspace, which Claude may also work in (`--add-dir`) */
+  /** The other folders of the conversation's workspace, which Claude may also work in (`--add-dir`) */
   additionalDirectories?: string[];
   /** The text of the message. May be empty if it has images */
   prompt: string;
@@ -224,7 +224,7 @@ interface Waiting {
 }
 
 interface LiveConversation extends Omit<LiveState, "background"> {
-  taskId: string;
+  workspaceId: string;
   abort: AbortController | null;
   /** The input and the waiting canUseTool call per request id */
   waiting: Map<string, Waiting>;
@@ -250,7 +250,7 @@ interface LiveConversation extends Omit<LiveState, "background"> {
 
 /** Emits "live" (convId) on every change of a conversation's live state, "status" when a turn starts or ends or
     starts or stops waiting for the user, or when we found out what Claude wants after a turn,
-    "turnEnded" (taskId, convId) after a turn, and "attention" (taskId, convId, Attention) when Claude starts waiting
+    "turnEnded" (workspaceId, convId) after a turn, and "attention" (workspaceId, convId, Attention) when Claude starts waiting
     for the user or a turn ended and we know how: once a turn ended normally, only after deciding whether it ended
     with a question (so there's one notification, with the question). Not for a turn the user stopped */
 export class ConversationRunner extends EventEmitter {
@@ -303,17 +303,17 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Whether Claude Code runs for the conversation: a turn, or a process kept for background tasks or still exiting.
-      It works for the task it was started for (its todo tools, the log after the turn), so the conversation can't
-      move to another task meanwhile */
+      It works for the workspace it was started for (its todo tools, the log after the turn), so the conversation can't
+      move to another workspace meanwhile */
   isActive(convId: string) {
     return Boolean(this.conversations.get(convId)?.running || this.processes.has(convId));
   }
 
-  /** The conversation moved to another task (only while it isn't active) */
-  moveToTask(convId: string, taskId: string) {
+  /** The conversation moved to another workspace (only while it isn't active) */
+  moveToWorkspace(convId: string, workspaceId: string) {
     const live = this.conversations.get(convId);
     if (live)
-      live.taskId = taskId;
+      live.workspaceId = workspaceId;
   }
 
   /** Claude's archive_this_conversation tool: archive the conversation once the running turn ends. Claude calls it
@@ -437,7 +437,7 @@ export class ConversationRunner extends EventEmitter {
 
     const live: LiveConversation = {
       convId: options.convId,
-      taskId: options.taskId,
+      workspaceId: options.workspaceId,
       running: true,
       partial: "",
       partialThinking: "",
@@ -499,7 +499,7 @@ export class ConversationRunner extends EventEmitter {
     this.checkCanSummarize({ id: options.convId, sessionId: options.sessionId });
     const live: LiveConversation = {
       convId: options.convId,
-      taskId: options.taskId,
+      workspaceId: options.workspaceId,
       running: true,
       partial: "",
       partialThinking: "",
@@ -538,7 +538,7 @@ export class ConversationRunner extends EventEmitter {
       const summary = await summarize(messages, signal);
       signal.throwIfAborted();
       await updateState(state => {
-        const conv = getConversation(state, live.taskId, live.convId);
+        const conv = getConversation(state, live.workspaceId, live.convId);
         if (conv.sessionId !== options.sessionId)
           throw new Error("the conversation changed meanwhile");
         conv.summaryResumes = addSummaryResume(conv, before, summary);
@@ -562,7 +562,7 @@ export class ConversationRunner extends EventEmitter {
     this.changed(live, { running: false, activity: "", abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);
-    this.emit("turnEnded", live.taskId, live.convId);
+    this.emit("turnEnded", live.workspaceId, live.convId);
     if (live.error)
       this.attention(live, "error", `Error: ${live.error}`);
   }
@@ -808,7 +808,7 @@ export class ConversationRunner extends EventEmitter {
           allowedTools: [...allowedTools],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, taskId: options.taskId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
              isn't applied when it's passed in `settings`. Adaptive thinking is what the models use by default */
@@ -864,7 +864,7 @@ export class ConversationRunner extends EventEmitter {
       }
     }
     if (msg.type === "system" && msg.subtype === "background_tasks_changed") {
-      const background = msg.tasks.filter(task => !task.ambient).map(task => task.description);
+      const background = msg.tasks.filter(job => !job.ambient).map(job => job.description);
       const changed = background.join("\n") !== proc.backgroundTasks.join("\n");
       proc.backgroundTasks = background;
       if (changed) {
@@ -932,7 +932,7 @@ export class ConversationRunner extends EventEmitter {
     proc.resultLeftUnanswered = false;
     const live: LiveConversation = {
       convId: proc.convId,
-      taskId: previous.taskId,
+      workspaceId: previous.workspaceId,
       running: true,
       partial: "",
       partialThinking: "",
@@ -975,7 +975,7 @@ export class ConversationRunner extends EventEmitter {
     this.changed(live, { running: false, partial: "", partialThinking: "", activity: "", queued: [], requests: [], abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);
-    this.emit("turnEnded", live.taskId, live.convId);
+    this.emit("turnEnded", live.workspaceId, live.convId);
     clearTimeout(live.titleTimer);
     void this.followTitle(live.convId);
     if (live.stopped || (aborted && !live.error)) {
@@ -1023,7 +1023,7 @@ export class ConversationRunner extends EventEmitter {
   /** Emit "attention", unless a newer turn replaced this one */
   private attention(live: LiveConversation, kind: AttentionKind, text: string) {
     if (this.conversations.get(live.convId) === live)
-      this.emit("attention", live.taskId, live.convId, { kind, text: toSnippet(text) } satisfies Attention);
+      this.emit("attention", live.workspaceId, live.convId, { kind, text: toSnippet(text) } satisfies Attention);
   }
 
   /** Find out whether Claude's final message waits for the user, and store what it wants */
@@ -1198,12 +1198,12 @@ export class ConversationRunner extends EventEmitter {
       (which changes when Claude cd's elsewhere): storing that later folder would lose the transcript */
   private async recordSession(live: LiveConversation, sessionId: string, cwd: string) {
     await updateState(state => {
-      const conv = getConversation(state, live.taskId, live.convId);
+      const conv = getConversation(state, live.workspaceId, live.convId);
       if (conv.sessionId === sessionId)
         return;
       conv.sessionId = sessionId;
       conv.cwd = cwd;
-      touchTask(getTask(state, live.taskId));
+      touchWorkspace(getWorkspace(state, live.workspaceId));
     });
   }
 }

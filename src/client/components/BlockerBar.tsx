@@ -39,12 +39,12 @@ function describeProgress(blocker: BlockerRow) {
 export function BlockerBar({ conversation, run }: { conversation: ConversationItem; run: Run }) {
   const [details, setDetails] = useState("");
   const [showEarlier, setShowEarlier] = useState(false);
-  const { taskId, id: convId } = conversation;
+  const { workspaceId, id: convId } = conversation;
   const open = conversation.blockers.filter(b => !b.handled);
   const earlier = conversation.blockers.filter(b => b.handled);
   if (!conversation.blockers.length)
     return null;
-  const ids = { taskId, convId };
+  const ids = { workspaceId, convId };
   const readOnly = Boolean(conversation.archived);
 
   function renderBlocker(blocker: BlockerRow) {
@@ -73,7 +73,7 @@ export function BlockerBar({ conversation, run }: { conversation: ConversationIt
       title = "Unblocked";
       buttons = <>
         <button className="primary" disabled={readOnly || !conversation.canSend} title="Send the message below to Claude"
-          onClick={() => void run(() => api.sendMessage({ taskId, convId, text: blocker.continueMessage }))}>Continue</button>
+          onClick={() => void run(() => api.sendMessage({ workspaceId, convId, text: blocker.continueMessage }))}>Continue</button>
         <button disabled={readOnly} title="Put the message in the message box, to change it before you send it"
           onClick={() => restoreToDraft(ids, blocker.continueMessage, [])}>Edit message</button>
         <button disabled={!conversation.canDismiss} title="Don't continue: the blocker is over" onClick={() => void run(() => api.dismissConversation(ids))}>Dismiss</button>

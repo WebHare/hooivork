@@ -3,14 +3,14 @@
 
 import { useEffect, useState } from "react";
 import { api, type API } from "../api.ts";
-import type { NewTaskPrefill } from "./TaskDialog.tsx";
+import type { NewWorkspacePrefill } from "./WorkspaceDialog.tsx";
 
 type Welcome = Awaited<ReturnType<API["getWelcome"]>>;
 
 export function WelcomePane({ onOpenPlugins, onNewWorkspace }: {
   onOpenPlugins: () => void;
   /** Open the New workspace dialog, filled in with `prefill` if given */
-  onNewWorkspace: (prefill?: NewTaskPrefill) => void;
+  onNewWorkspace: (prefill?: NewWorkspacePrefill) => void;
 }) {
   const [welcome, setWelcome] = useState<Welcome | null>(null);
   const [error, setError] = useState("");

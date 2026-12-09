@@ -42,7 +42,7 @@ export interface ClientCommandContext {
   /** What followed the command, trimmed. "" if nothing */
   args: string;
   /** The workspace the command was typed in */
-  taskId: string;
+  workspaceId: string;
   /** The conversation it was typed in. Undefined in the message box of a new conversation */
   convId?: string;
   /** Empty the message box the command was typed in, and wait until that is saved */

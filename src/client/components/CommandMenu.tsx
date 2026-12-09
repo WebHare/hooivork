@@ -15,15 +15,15 @@ const claudeCommands = new Map<string, { at: number; commands: Promise<SlashComm
 
 /** Claude Code's commands for the conversation (or a new conversation of the workspace), fetched once the menu
     opens. Without them (yet, or Claude Code couldn't list them) the menu has Hooivork's own */
-function useClaudeCommands(taskId: string, convId: string, wanted: boolean) {
+function useClaudeCommands(workspaceId: string, convId: string, wanted: boolean) {
   const [loaded, setLoaded] = useState<{ key: string; commands: SlashCommandInfo[] | null }>({ key: "", commands: null });
-  const key = `${taskId}/${convId}`;
+  const key = `${workspaceId}/${convId}`;
   useEffect(() => {
-    if (!wanted || !taskId)
+    if (!wanted || !workspaceId)
       return;
     let cached = claudeCommands.get(key);
     if (!cached || Date.now() - cached.at > cacheMs) {
-      cached = { at: Date.now(), commands: api.getSlashCommands({ taskId, ...convId ? { convId } : {} }) };
+      cached = { at: Date.now(), commands: api.getSlashCommands({ workspaceId, ...convId ? { convId } : {} }) };
       claudeCommands.set(key, cached);
     }
     let current = true;
@@ -38,8 +38,8 @@ function useClaudeCommands(taskId: string, convId: string, wanted: boolean) {
 }
 
 /** The state of the menu for the message box. `convId`: the selected conversation, "" for a new one */
-export function useCommandMenu({ taskId, convId, message, enabled, insert }: {
-  taskId: string;
+export function useCommandMenu({ workspaceId, convId, message, enabled, insert }: {
+  workspaceId: string;
   convId: string;
   message: string;
   /** The message box can be typed in */
@@ -51,7 +51,7 @@ export function useCommandMenu({ taskId, convId, message, enabled, insert }: {
   /** The message you closed the menu for with Escape: it stays closed until you type */
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
-  const claude = useClaudeCommands(taskId, convId, typed !== null);
+  const claude = useClaudeCommands(workspaceId, convId, typed !== null);
   const open = typed !== null && dismissed !== message;
   const matches = open ? filterSlashCommands([...hooivorkCommands, ...claude ?? []], typed, Boolean(convId)) : [];
   useEffect(() => setSelected(0), [typed]);

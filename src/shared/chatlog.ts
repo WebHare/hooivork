@@ -1,23 +1,23 @@
-/* Downloading a conversation's HTML log (see "The log in the task's folder" in doc/conversations.md): the request
+/* Downloading a conversation's HTML log (see "The log in the workspace's folder" in doc/conversations.md): the request
    path, which the backend serves behind the same access control as everything else (server/http.ts), and the file
    name in its Content-Disposition header. Used by the backend, the UI and the VS Code extension */
 
 const logPathPrefix = "/conversation-log/";
 
-/** The path that downloads the log of a conversation: GET /conversation-log/<task id>/<conversation id> */
-export function chatLogPath(taskId: string, convId: string) {
-  return `${logPathPrefix}${encodeURIComponent(taskId)}/${encodeURIComponent(convId)}`;
+/** The path that downloads the log of a conversation: GET /conversation-log/<workspace id>/<conversation id> */
+export function chatLogPath(workspaceId: string, convId: string) {
+  return `${logPathPrefix}${encodeURIComponent(workspaceId)}/${encodeURIComponent(convId)}`;
 }
 
-/** The task and conversation id of such a path (not checked yet), or null if it isn't one */
-export function parseChatLogPath(pathname: string): { taskId: string; convId: string } | null {
+/** The workspace and conversation id of such a path (not checked yet), or null if it isn't one */
+export function parseChatLogPath(pathname: string): { workspaceId: string; convId: string } | null {
   if (!pathname.startsWith(logPathPrefix))
     return null;
   const parts = pathname.slice(logPathPrefix.length).split("/");
   if (parts.length !== 2)
     return null;
   try {
-    return { taskId: decodeURIComponent(parts[0]), convId: decodeURIComponent(parts[1]) };
+    return { workspaceId: decodeURIComponent(parts[0]), convId: decodeURIComponent(parts[1]) };
   } catch {
     return null;
   }

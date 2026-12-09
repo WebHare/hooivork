@@ -9,9 +9,9 @@ import { AddWorkLocation } from "./AddWorkLocation.tsx";
 import { Grid, type GridColumn } from "./Grid.tsx";
 import { PathText } from "./PathText.tsx";
 
-function FolderListImpl({ taskId, convId, folders, selected, onSelect, run }: {
+function FolderListImpl({ workspaceId, convId, folders, selected, onSelect, run }: {
   /** The workspace's folders, or null while they're fetched */
-  taskId: string;
+  workspaceId: string;
   convId: string;
   folders: FolderRow[] | null;
   /** The id of the selected folder, "" for none */
@@ -33,15 +33,15 @@ function FolderListImpl({ taskId, convId, folders, selected, onSelect, run }: {
     <div className="pane">
       <div className="list">
         <Grid id="folders" columns={columns} rows={folders ?? []} rowKey={f => f.id} selected={selected} onSelect={onSelect}
-          emptyMenu={() => taskId && convId ? [addItem] : []}
+          emptyMenu={() => workspaceId && convId ? [addItem] : []}
           menu={f => [
-            ...f.error ? [] : [{ label: "Open in Terminal", action: () => void run(() => api.openFolderInTerminal({ taskId, folder: f.id })) }],
+            ...f.error ? [] : [{ label: "Open in Terminal", action: () => void run(() => api.openFolderInTerminal({ workspaceId, folder: f.id })) }],
             ...convId ? [addItem] : [],
-            ...f.kind === "worktree" ? [{ label: "Forget", action: () => void run(() => api.removeWorkLocation({ taskId, convId, location: f.id })) }] : []
+            ...f.kind === "worktree" ? [{ label: "Forget", action: () => void run(() => api.removeWorkLocation({ workspaceId, convId, location: f.id })) }] : []
           ]}
-          empty={!taskId ? "Select a workspace" : folders ? "No folders" : ""} />
+          empty={!workspaceId ? "Select a workspace" : folders ? "No folders" : ""} />
       </div>
-      {adding && <AddWorkLocation taskId={taskId} convId={convId} onClose={() => setAdding(false)} />}
+      {adding && <AddWorkLocation workspaceId={workspaceId} convId={convId} onClose={() => setAdding(false)} />}
     </div>
   );
 }

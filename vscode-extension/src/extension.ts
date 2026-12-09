@@ -11,11 +11,13 @@ import * as vscode from "vscode";
 import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
 import type { ServerMessage } from "../../src/shared/protocol.ts";
 import { browserUrl, callBackend, connectBackend, fetchChatLog, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
-import { matchTasks, taskIdFromWorkspaceFile, type TaskFolders } from "./workspace.ts";
+import { matchWorkspaces, workspaceIdFromWorkspaceFile, type WorkspaceFolders } from "./workspace.ts";
 
 const viewType = "hooivork.workspace";
 /** The workspace chosen for this window, in its workspaceState */
-const chosenKey = "hooivork.taskId";
+const chosenKey = "hooivork.workspaceId";
+/** Where versions from before the code called workspaces workspaces (instead of tasks) kept it */
+const oldChosenKey = "hooivork.taskId";
 
 export function activate(context: vscode.ExtensionContext) {
   const provider = new WorkspaceViewProvider(context);
@@ -35,10 +37,10 @@ function homeDir() {
   return getHomeDir(vscode.workspace.getConfiguration("hooivork").get<string>("home"));
 }
 
-async function listTaskFolders(backend: BackendAddress): Promise<TaskFolders[]> {
-  const tasks = await call<{ id: string; title: string }[]>(backend, "listTasks", null);
-  return await Promise.all(tasks.map(async t => {
-    const details = await call<{ folders: { path: string }[] }>(backend, "getTask", { taskId: t.id }).catch(() => ({ folders: [] }));
+async function listWorkspaceFolders(backend: BackendAddress): Promise<WorkspaceFolders[]> {
+  const workspaces = await call<{ id: string; title: string }[]>(backend, "listWorkspaces", null);
+  return await Promise.all(workspaces.map(async t => {
+    const details = await call<{ folders: { path: string }[] }>(backend, "getWorkspace", { workspaceId: t.id }).catch(() => ({ folders: [] }));
     return { id: t.id, title: t.title, folders: details.folders.map(f => f.path) };
   }));
 }
@@ -58,7 +60,7 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
   private context: vscode.ExtensionContext;
   private view: vscode.WebviewView | undefined;
   private backend: BackendAddress | undefined;
-  private taskId = "";
+  private workspaceId = "";
   private sockets = new Map<number, ReturnType<typeof connectBackend>>();
   /** The latest notification, in the status bar until statusBarTimeout */
   private statusItem: vscode.StatusBarItem | undefined;
@@ -98,16 +100,16 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
     if (!this.view)
       return;
     this.closeSockets();
-    const setup: WebviewSetup = { taskId: "", problem: "" };
+    const setup: WebviewSetup = { workspaceId: "", problem: "" };
     try {
       this.backend = await findBackend(homeDir());
       setup.origin = this.backend.origin;
-      this.taskId = setup.taskId = await this.findTask(this.backend);
-      if (!setup.taskId)
+      this.workspaceId = setup.workspaceId = await this.findWorkspace(this.backend);
+      if (!setup.workspaceId)
         setup.problem = "This window isn't one of your Hooivork workspaces. Open it with Open in VS Code in Hooivork, or choose the workspace to show here.";
     } catch (e) {
       this.backend = undefined;
-      this.taskId = "";
+      this.workspaceId = "";
       setup.problem = (e as Error).message;
     }
     this.view.webview.html = this.getHtml(this.view.webview, setup);
@@ -115,35 +117,35 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
 
   /** The workspace for this window: the one chosen for it, the one whose .code-workspace file is open, or the one
       with the window's folders. "" if none fits or several do */
-  private async findTask(backend: BackendAddress): Promise<string> {
-    const tasks = await listTaskFolders(backend);
-    const exists = (id: string | null | undefined) => Boolean(id && tasks.some(t => t.id === id));
+  private async findWorkspace(backend: BackendAddress): Promise<string> {
+    const workspaces = await listWorkspaceFolders(backend);
+    const exists = (id: string | null | undefined) => Boolean(id && workspaces.some(t => t.id === id));
 
-    const chosen = this.context.workspaceState.get<string>(chosenKey);
+    const chosen = this.context.workspaceState.get<string>(chosenKey) ?? this.context.workspaceState.get<string>(oldChosenKey);
     if (exists(chosen))
       return chosen!;
     const file = vscode.workspace.workspaceFile;
-    const fromFile = file?.scheme === "file" ? taskIdFromWorkspaceFile(file.fsPath, homeDir()) : null;
+    const fromFile = file?.scheme === "file" ? workspaceIdFromWorkspaceFile(file.fsPath, homeDir()) : null;
     if (exists(fromFile))
       return fromFile!;
     const windowFolders = (vscode.workspace.workspaceFolders ?? []).filter(f => f.uri.scheme === "file").map(f => f.uri.fsPath);
-    const matches = matchTasks(tasks, windowFolders);
+    const matches = matchWorkspaces(workspaces, windowFolders);
     return matches.length === 1 ? matches[0].id : "";
   }
 
   async chooseWorkspace() {
     try {
       const backend = this.backend ?? await findBackend(homeDir());
-      const tasks = await listTaskFolders(backend);
-      if (!tasks.length) {
+      const workspaces = await listWorkspaceFolders(backend);
+      if (!workspaces.length) {
         void vscode.window.showInformationMessage("Hooivork has no workspaces yet.");
         return;
       }
       const windowFolders = (vscode.workspace.workspaceFolders ?? []).map(f => f.uri.fsPath);
-      const matching = new Set(matchTasks(tasks, windowFolders).map(t => t.id));
+      const matching = new Set(matchWorkspaces(workspaces, windowFolders).map(t => t.id));
       const picked = await vscode.window.showQuickPick(
-        [...tasks].sort((a, b) => Number(matching.has(b.id)) - Number(matching.has(a.id)))
-          .map(t => ({ label: t.title, description: t.folders.filter(Boolean).join(", "), detail: matching.has(t.id) ? "Has this window's folders" : undefined, id: t.id, picked: t.id === this.taskId })),
+        [...workspaces].sort((a, b) => Number(matching.has(b.id)) - Number(matching.has(a.id)))
+          .map(t => ({ label: t.title, description: t.folders.filter(Boolean).join(", "), detail: matching.has(t.id) ? "Has this window's folders" : undefined, id: t.id, picked: t.id === this.workspaceId })),
         { title: "Hooivork workspace for this window", placeHolder: "The workspace to show in this window" });
       if (!picked)
         return;
@@ -212,12 +214,12 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
         break;
       }
       case "saveChatLog": {
-        const error = await this.saveChatLog(msg.taskId, msg.convId).then(() => "", (e: Error) => e.message);
+        const error = await this.saveChatLog(msg.workspaceId, msg.convId).then(() => "", (e: Error) => e.message);
         this.post({ type: "chatLogSaved", id: msg.id, error });
         break;
       }
       case "openInBrowser": {
-        const url = this.backend && typeof msg.taskId === "string" && typeof msg.convId === "string" ? browserUrl(this.backend, msg) : null;
+        const url = this.backend && typeof msg.workspaceId === "string" && typeof msg.convId === "string" ? browserUrl(this.backend, msg) : null;
         if (url)
           void vscode.env.openExternal(vscode.Uri.parse(url, true));
         break;
@@ -227,12 +229,12 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
 
   /** Download log in the view: fetch the conversation's log from the backend (only by its ids) and save it where
       the user chooses. Resolves without saving when the user cancels */
-  private async saveChatLog(taskId: unknown, convId: unknown) {
+  private async saveChatLog(workspaceId: unknown, convId: unknown) {
     if (!this.backend)
       throw new Error("Hooivork isn't reachable");
-    if (typeof taskId !== "string" || typeof convId !== "string")
+    if (typeof workspaceId !== "string" || typeof convId !== "string")
       throw new Error("Invalid workspace or conversation id");
-    const log = await fetchChatLog(this.backend, taskId, convId);
+    const log = await fetchChatLog(this.backend, workspaceId, convId);
     const downloads = path.join(os.homedir(), "Downloads");
     const target = await vscode.window.showSaveDialog({
       title: "Save the conversation's log",
@@ -255,7 +257,7 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
       return;
     const msg = JSON.parse(data) as ServerMessage;
     const config = vscode.workspace.getConfiguration("hooivork");
-    if (msg.type !== "notify" || msg.taskId !== this.taskId || !config.get<boolean>("notifications", true))
+    if (msg.type !== "notify" || msg.workspaceId !== this.workspaceId || !config.get<boolean>("notifications", true))
       return;
     if (this.isLooking())
       return;

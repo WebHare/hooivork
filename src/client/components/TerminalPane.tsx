@@ -12,7 +12,7 @@ import "../terminal/terminal.css";
 const collapsedWidth = 26;
 
 /** An `archived` terminal is read-only: its shell can't be resumed */
-export function TerminalPane({ taskId, convId, archived }: { taskId: string; convId: string; archived: boolean }) {
+export function TerminalPane({ workspaceId, convId, archived }: { workspaceId: string; convId: string; archived: boolean }) {
   const commands = useRef<HTMLOListElement>(null);
   const banner = useRef<HTMLDivElement>(null);
   const bannerText = useRef<HTMLSpanElement>(null);
@@ -30,10 +30,10 @@ export function TerminalPane({ taskId, convId, archived }: { taskId: string; con
       bannerText: bannerText.current!,
       resume: resume.current!,
       screen: screen.current!
-    }, taskId, convId, archived);
+    }, workspaceId, convId, archived);
     session.current = created;
     return () => created.dispose();
-  }, [taskId, convId]); //changes of `archived` go through setArchived
+  }, [workspaceId, convId]); //changes of `archived` go through setArchived
 
   useEffect(() => session.current?.setArchived(archived), [archived]);
 

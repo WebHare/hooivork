@@ -60,20 +60,20 @@ test("/mcp lists the servers of the running Claude Code, otherwise those of one 
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs: 10 });
   const status = fakeStatusQuery();
   const api = createAPI({ conversations: runner, terminals: {} as never, mcpTools: new McpToolSource(status.query, { pollMs: 1 }) });
-  const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: work }, { type: "folder", value: other }] });
+  const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: work }, { type: "folder", value: other }] });
 
-  const waiting = await api.startConversation({ taskId, prompt: "Wait" });
+  const waiting = await api.startConversation({ workspaceId, prompt: "Wait" });
   await until(runner, waiting, live => !live.running && live.background.length > 0, "the turn to end with a background task");
   //Pending servers are asked again until they have connected
   setTimeout(() => claude.controls.mcpServers = [...claude.controls.mcpServers.slice(0, 1), { name: "GitLab", status: "connected", tools: [] }], 20);
-  const live = await api.getMcpServers({ taskId, convId: waiting });
+  const live = await api.getMcpServers({ workspaceId, convId: waiting });
   assert.equal(live.live, true);
   assert.deepEqual(live.servers.map(s => [s.name, s.status]), [["GitLab", "connected"]], "without Hooivork's own in-process server");
   assert.equal(status.started.length, 0, "no Claude Code started for it");
 
-  const ended = await api.startConversation({ taskId, prompt: "Go" });
+  const ended = await api.startConversation({ workspaceId, prompt: "Go" });
   await until(runner, ended, l => !l.running, "the end of the turn");
-  const fresh = await api.getMcpServers({ taskId, convId: ended });
+  const fresh = await api.getMcpServers({ workspaceId, convId: ended });
   assert.equal(fresh.live, false);
   assert.equal(fresh.folder, work);
   assert.deepEqual(fresh.servers.map(s => [s.name, s.status, s.scope]), [["GitLab", "connected", "user"], ["portal", "needs-auth", "project"]]);
@@ -81,13 +81,13 @@ test("/mcp lists the servers of the running Claude Code, otherwise those of one 
   assert.deepEqual(status.started[0].additionalDirectories, [other], "with the workspace's other folders");
   assert.equal(status.started[0].settingSources, undefined, "with the settings a conversation loads");
 
-  await api.getMcpServers({ taskId, convId: ended });
+  await api.getMcpServers({ workspaceId, convId: ended });
   assert.equal(status.started.length, 1, "remembered");
-  await api.getMcpServers({ taskId, convId: ended, refresh: true });
+  await api.getMcpServers({ workspaceId, convId: ended, refresh: true });
   assert.equal(status.started.length, 2, "asked again on refresh");
 
   //A new conversation: the folders it would start in
-  const newOne = await api.getMcpServers({ taskId });
+  const newOne = await api.getMcpServers({ workspaceId });
   assert.equal(newOne.live, false);
   assert.equal(newOne.folder, work);
 

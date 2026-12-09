@@ -19,13 +19,13 @@ export type WebviewMessage =
   | { type: "openFile"; path: string; line?: number }
   /** Open a workspace or conversation (convId "" for none) in the browser: a link in the chat to another workspace
       than the view's. The extension makes the URL itself, from the ids (see shared/links.ts) */
-  | { type: "openInBrowser"; taskId: string; convId: string }
+  | { type: "openInBrowser"; workspaceId: string; convId: string }
   /** Ask the user to confirm (a webview can't show confirm()), answered with `confirmed`. The first line of `message`
       is the question, the rest the details. `action` is the label of the button that agrees */
   | { type: "confirm"; id: number; message: string; action: string }
   /** Save the HTML log of a conversation (a webview can't download files): the extension fetches it from the backend
       and asks where to save it. Answered with `chatLogSaved` */
-  | { type: "saveChatLog"; id: number; taskId: string; convId: string };
+  | { type: "saveChatLog"; id: number; workspaceId: string; convId: string };
 
 /** From the extension to the webview */
 export type ExtensionMessage =
@@ -45,7 +45,7 @@ export type ExtensionMessage =
 /** What the extension puts in the webview's page, as JSON in the `data-hooivork` attribute of #root */
 export interface WebviewSetup {
   /** The workspace to show, "" if none was found */
-  taskId: string;
+  workspaceId: string;
   /** Why no workspace was found or the backend can't be reached, shown instead of the workspace */
   problem: string;
   /** The backend's origin, eg. "http://127.0.0.1:7775": links in the chat to it are links to conversations. Not

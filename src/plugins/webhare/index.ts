@@ -1,4 +1,4 @@
-/* WebHare plugin: lets a task work in the WebHare platform checkout or in a module, by name.
+/* WebHare plugin: lets a workspace work in the WebHare platform checkout or in a module, by name.
 
    It only talks to WebHare through its `wh` command, so Hooivork itself doesn't depend on WebHare. Enable it in the
    Settings dialog (Plugins); its WebHare page sets the command to run wh. */

@@ -1,7 +1,7 @@
 /* VS Code plugin: "Open in VS Code" in the context menu of a workspace. It writes a VS Code workspace file with the
    workspace's folders (in their order, the primary folder first) and opens it in VS Code.
 
-   The file is ~/.hooivork/workspaces/<task id>/vscode/<slug of the title>.code-workspace. Enable the plugin in the
+   The file is ~/.hooivork/workspaces/<workspace id>/vscode/<slug of the title>.code-workspace. Enable the plugin in the
    Settings dialog (Plugins); its VS Code page sets the command that opens a file in VS Code.
 
    Before opening, it installs Hooivork's VS Code extension (vscode-extension/, packaged into

@@ -1,4 +1,4 @@
-/* Tests for downloading a conversation's log: GET /conversation-log/<task id>/<conversation id> (server/http.ts),
+/* Tests for downloading a conversation's log: GET /conversation-log/<workspace id>/<conversation id> (server/http.ts),
    behind the access control, and fetching it from the VS Code extension. They run against a temporary data folder */
 
 import assert from "node:assert/strict";
@@ -23,7 +23,7 @@ const { attachmentHeader, chatLogPath, fileNameOfAttachment } = await import("..
 const { fetchChatLog } = await import("../vscode-extension/src/backend.ts");
 
 const token = "t".repeat(40);
-const taskId = "0b6f3d0e-1c2a-4b5c-8d9e-0f1a2b3c4d5e";
+const workspaceId = "0b6f3d0e-1c2a-4b5c-8d9e-0f1a2b3c4d5e";
 const html = "<!doctype html><title>Log</title><p>Hello</p>\n";
 let server: Server;
 let port = 0;
@@ -36,13 +36,13 @@ function conversation(id: string, name: string, type?: "terminal") {
 before(async () => {
   await config.ensureHomeDir();
   await state.updateState(s => {
-    s.tasks.push({
-      id: taskId, title: "Test", started: "", updated: "", folders: [],
+    s.workspaces.push({
+      id: workspaceId, title: "Test", started: "", updated: "", folders: [],
       conversations: [conversation("withlog", "Fix the \"login\" page: ünïcode/stuff"), conversation("nolog", "Nothing yet"), conversation("shell", "bash", "terminal")]
     });
   });
-  await mkdir(path.dirname(config.getConversationLogPath(taskId, "withlog")), { recursive: true });
-  await writeFile(config.getConversationLogPath(taskId, "withlog"), html);
+  await mkdir(path.dirname(config.getConversationLogPath(workspaceId, "withlog")), { recursive: true });
+  await writeFile(config.getConversationLogPath(workspaceId, "withlog"), html);
 
   //The port must be known before Auth, which only accepts Host headers with it
   server = createServer();
@@ -59,7 +59,7 @@ function get(urlPath: string, headers: Record<string, string> = { cookie }, meth
 }
 
 test("the log is served as an attachment named after the conversation", async () => {
-  const response = await get(chatLogPath(taskId, "withlog"));
+  const response = await get(chatLogPath(workspaceId, "withlog"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "text/html; charset=utf-8");
   const disposition = response.headers.get("content-disposition")!;
@@ -80,29 +80,29 @@ test("the file name of a log", () => {
 });
 
 test("the log needs the access token, and a request of our own", async () => {
-  assert.equal((await get(chatLogPath(taskId, "withlog"), {})).status, 401);
-  assert.equal((await get(chatLogPath(taskId, "withlog"), { cookie: `hooivork_token_${port}=${"x".repeat(40)}` })).status, 401);
-  assert.equal((await get(chatLogPath(taskId, "withlog"), { cookie, origin: "http://evil.example" })).status, 403);
+  assert.equal((await get(chatLogPath(workspaceId, "withlog"), {})).status, 401);
+  assert.equal((await get(chatLogPath(workspaceId, "withlog"), { cookie: `hooivork_token_${port}=${"x".repeat(40)}` })).status, 401);
+  assert.equal((await get(chatLogPath(workspaceId, "withlog"), { cookie, origin: "http://evil.example" })).status, 403);
 });
 
 test("invalid ids are refused, a missing log is not found", async () => {
-  assert.equal((await get(chatLogPath("not-a-task", "withlog"))).status, 400);
-  assert.equal((await get(chatLogPath(taskId, "../../token"))).status, 400);
-  assert.equal((await get(`/conversation-log/${taskId}/withlog/extra`)).status, 404, "not a log path: on to the UI");
-  assert.equal((await get(chatLogPath(taskId, "nolog"))).status, 404, "no turn has ended yet");
-  assert.match(await (await get(chatLogPath(taskId, "nolog"))).text(), /no log yet/);
-  assert.equal((await get(chatLogPath(taskId, "shell"))).status, 404, "a terminal has no log");
-  assert.equal((await get(chatLogPath(taskId, "unknown"))).status, 404, "not a conversation of this workspace");
+  assert.equal((await get(chatLogPath("not-a-workspace", "withlog"))).status, 400);
+  assert.equal((await get(chatLogPath(workspaceId, "../../token"))).status, 400);
+  assert.equal((await get(`/conversation-log/${workspaceId}/withlog/extra`)).status, 404, "not a log path: on to the UI");
+  assert.equal((await get(chatLogPath(workspaceId, "nolog"))).status, 404, "no turn has ended yet");
+  assert.match(await (await get(chatLogPath(workspaceId, "nolog"))).text(), /no log yet/);
+  assert.equal((await get(chatLogPath(workspaceId, "shell"))).status, 404, "a terminal has no log");
+  assert.equal((await get(chatLogPath(workspaceId, "unknown"))).status, 404, "not a conversation of this workspace");
   assert.equal((await get(chatLogPath("11111111-2222-3333-4444-555555555555", "withlog"))).status, 404, "another workspace");
-  assert.equal((await get(chatLogPath(taskId, "withlog"), { cookie }, "POST")).status, 405);
+  assert.equal((await get(chatLogPath(workspaceId, "withlog"), { cookie }, "POST")).status, 405);
 });
 
 test("the VS Code extension fetches the log by its ids", async () => {
   const backend = { origin: `http://127.0.0.1:${port}`, cookie };
-  const log = await fetchChatLog(backend, taskId, "withlog");
+  const log = await fetchChatLog(backend, workspaceId, "withlog");
   assert.equal(log.fileName, getChatLogFileName("Fix the \"login\" page: ünïcode/stuff", "withlog"));
   assert.equal(Buffer.from(log.html).toString("utf8"), html);
-  await assert.rejects(fetchChatLog(backend, taskId, "nolog"), /no log yet/);
+  await assert.rejects(fetchChatLog(backend, workspaceId, "nolog"), /no log yet/);
   await assert.rejects(fetchChatLog(backend, "../x", "withlog"), /Invalid/);
-  await assert.rejects(fetchChatLog(backend, taskId, ""), /Invalid/);
+  await assert.rejects(fetchChatLog(backend, workspaceId, ""), /Invalid/);
 });

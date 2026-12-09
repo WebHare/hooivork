@@ -46,7 +46,7 @@ something needs you while you work in another tab.
 - **What counts.** A conversation that has to be resumed, needs your input (a permission request), has a question
   or is Unblocked (a blocker was resolved or stopped, see "Blockers" in [conversations.md](conversations.md)), and
   an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
-  don't count. The backend reports the number per workspace (`waiting` in `listTasks`), the browser adds them up.
+  don't count. The backend reports the number per workspace (`waiting` in `listWorkspaces`), the browser adds them up.
 - **The title** starts with the number, eg. "(3) Hooivork", and is just "Hooivork" when nothing waits. The number
   goes first so it stays visible when the tab is narrow.
 - **The favicon** gets a red badge with the number in its top right corner ("9+" above 9), drawn on the icon in
@@ -436,7 +436,7 @@ is selected.
 
 The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
-Copy link, Download log (Claude conversations, see "The log in the task's folder" in conversations.md), Settings…,
+Copy link, Download log (Claude conversations, see "The log in the workspace's folder" in conversations.md), Settings…,
 Move to workspace…, Remove from workspace…
 
 The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
@@ -444,8 +444,8 @@ The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
 ## Workspaces
 
 A workspace is a piece of work: a title, the folders it works in (much like a VS Code workspace), and its
-conversations, terminals and todo list. The code calls workspaces *tasks* (`Task`, `taskId`,
-`workspaces.yml`); they used to be called that in the UI too.
+conversations, terminals and todo list. Older versions called them *tasks*, first in the UI and later only in the
+code.
 
 - **New workspace** in the toolbar opens the workspace dialog to add one. There is no other way to add one: a
   workspace can't exist without a folder.
@@ -523,8 +523,8 @@ the order Claude listed them. The workspace's properties don't list them.
 - The list is stored in `workspaces.yml` with the conversation (see [storage.md](storage.md)). Work locations that
   an older version stored with the workspace are dropped.
 
-Workspaces used to be shared sets of folders, managed in the settings dialog, that tasks picked from. Reading such
-such a file gives every task a copy of its workspace's folders, see [storage.md](storage.md).
+Workspaces used to be shared sets of folders, managed in the settings dialog, that workspaces picked from. Reading such
+such a file gives every workspace a copy of the folders of the shared workspace it used, see [storage.md](storage.md).
 
 ### Moving a conversation
 
@@ -542,14 +542,14 @@ work split off.
   todo tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
   the API refuses with "stop it first". Stop it first, or wait until it's done.
 - What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
-  question it has), and its log or the terminal's folder (`workspaces/<task id>/...`, see [storage.md](storage.md)). The
+  question it has), and its log or the terminal's folder (`workspaces/<workspace id>/...`, see [storage.md](storage.md)). The
   log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
   an update (it moves to the top of the workspace list).
 - It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
   its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
   on the new workspace's todo list. A terminal's next shell starts in its last working directory, as before.
 
-The dialog is `src/client/components/TaskDialog.tsx`; the API calls are `addTask`, `updateTask`, `getTask` and
+The dialog is `src/client/components/WorkspaceDialog.tsx`; the API calls are `addWorkspace`, `updateWorkspace`, `getWorkspace` and
 `resolveFolders` in `src/server/api.ts`.
 
 ### Archiving conversations and terminals
@@ -586,7 +586,7 @@ conversations; the two share that column half and half, and the border between t
   break (eg. in pasted text) becomes a space.
 - **Completing.** Tick the item's checkbox, or press Space on it. Unticking it makes it to do again.
 - **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The
-  label shows how many there are. The choice is remembered in the browser, for all tasks.
+  label shows how many there are. The choice is remembered in the browser, for all workspaces.
 - **Just completed items stay.** Without Show completed, an item completed since you last looked at the list
   stays in it, struck through, so you see that it was done (by Claude, or a click of yours) and can undo it. It
   goes once you've looked and then leave: when you select another workspace (or close or reload the page), the

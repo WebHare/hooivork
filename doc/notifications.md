@@ -42,19 +42,19 @@ thing, so it doesn't notify you then.
   conversation was removed or Hooivork stops.
 - After a turn that ended normally, Hooivork first decides whether Claude waits for you (this takes about 2
   seconds), so you get one notification: either the question or Done.
-- The notification's title is the task's title. Its text starts with the conversation's (or terminal's) name, eg.
+- The notification's title is the workspace's title. Its text starts with the conversation's (or terminal's) name, eg.
   "Fix tests: Has a question: Which branch should I use?". The text is plain, on one line, at most 160 characters.
 - Each conversation has at most one notification: a newer one replaces the older one (they share a `tag`). With
   Hooivork open in several browser tabs, every tab shows it, but as they share the tag you see one. A replacement
   alerts you again (`renotify`): otherwise browsers silently replace a notification that's still in the system's
   notification center, and you'd miss the second one.
-- Clicking a notification brings Hooivork to the front and selects that task and conversation. A notification
+- Clicking a notification brings Hooivork to the front and selects that workspace and conversation. A notification
   closes by itself when you look at its conversation in Hooivork.
 
 ## How it works
 
 - The `ConversationRunner` and the `TerminalRunner` emit `attention` events (`src/server/attention.ts`).
-- The push server (`src/server/push.ts`) adds the names of the task and the conversation and sends a `notify`
+- The push server (`src/server/push.ts`) adds the names of the workspace and the conversation and sends a `notify`
   message to every connected browser.
 - The browser (`src/client/notifications.ts`) decides whether to show it: notifications on in this browser,
   permission granted, and you're away (`document.visibilityState`, `document.hasFocus()`). The backend can't know

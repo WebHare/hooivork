@@ -1,6 +1,6 @@
 /* Plugins add knowledge about a specific environment to Hooivork, so the core doesn't need it. See doc/plugins.md.
 
-   A plugin can add working folder types: ways to point a task at a folder other than by its path (eg. "the WebHare
+   A plugin can add working folder types: ways to point a workspace at a folder other than by its path (eg. "the WebHare
    module named X", which keeps working when that module moves). And it can add workspace actions: items in the
    context menu of a workspace (eg. "Open in VS Code"), and settings actions: buttons on its page in the Settings
    dialog (eg. "Reinstall the extension in VS Code"). It can add editors that files are opened in from the chat
@@ -19,29 +19,29 @@ import type { EditorInfo } from "../shared/editors.ts";
 export interface WorkFolderType {
   /** Stored in workspaces.yml as workFolder.type. Plugins prefix it with their name, eg. "webhare:module" */
   type: string;
-  /** Label of this type in the task dialog */
+  /** Label of this type in the workspace dialog */
   title: string;
-  /** How the task dialog asks for the value: not at all, as free text or as a choice from getOptions() */
+  /** How the workspace dialog asks for the value: not at all, as free text or as a choice from getOptions() */
   input: "none" | "text" | "select";
-  /** Label of the value in the task dialog */
+  /** Label of the value in the workspace dialog */
   valueTitle?: string;
   /** The choices for input "select" */
   getOptions?(): Promise<Array<{ value: string; title: string }>>;
   /** The absolute path of the folder. Throws if it can't be resolved */
   resolve(value: string): Promise<string>;
-  /** Short description for the task list. Must not be slow: it's called for every task */
+  /** Short description for the workspace list. Must not be slow: it's called for every workspace */
   describe(value: string): string;
 }
 
 /** What a workspace action, or a plugin's workspaceChanged, gets to work with */
 export interface WorkspaceContext {
-  /** The task's id and title */
-  taskId: string;
+  /** The workspace's id and title */
+  workspaceId: string;
   title: string;
-  /** The task's folders as absolute paths, the primary one first. Folders that can't be resolved are left out */
+  /** The workspace's folders as absolute paths, the primary one first. Folders that can't be resolved are left out */
   folders: string[];
-  /** A folder of the plugin's own in the task's folder (workspaces/<task id>/<plugin name>/), created before an
-      action runs (for workspaceChanged it may not exist). Deleted with the task */
+  /** A folder of the plugin's own in the workspace's folder (workspaces/<workspace id>/<plugin name>/), created before an
+      action runs (for workspaceChanged it may not exist). Deleted with the workspace */
   dataDir: string;
 }
 
