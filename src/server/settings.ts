@@ -8,6 +8,7 @@ import * as path from "node:path";
 import * as YAML from "yaml";
 import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, mcpToolNamePattern, getListenerHostHeader, isNewConversationModel, isNewConversationPermissionMode, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
+import { getMacroError, getMacrosError, type Macro } from "../shared/macros.ts";
 
 export { defaultSettings, type Settings };
 
@@ -35,7 +36,8 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     editor: validEditor(input.editor) ?? defaultSettings.editor,
     newConversationPermissionMode: isNewConversationPermissionMode(input.newConversationPermissionMode) ? input.newConversationPermissionMode : defaultSettings.newConversationPermissionMode,
     newConversationModel: isNewConversationModel(input.newConversationModel) ? input.newConversationModel : defaultSettings.newConversationModel,
-    listeners: validListeners(input.listeners)
+    listeners: validListeners(input.listeners),
+    macros: validMacros(input.macros)
   };
 }
 
@@ -54,6 +56,19 @@ function validListeners(value: unknown): Listener[] {
       continue;
     seen.add(key);
     result.push(listener);
+  }
+  return result;
+}
+
+/** The valid macros, each name once: an invalid one is left out (eg. one edited by hand) */
+function validMacros(value: unknown): Macro[] {
+  if (!Array.isArray(value))
+    return [];
+  const result: Macro[] = [];
+  for (const item of value as Array<Partial<Macro> | null>) {
+    const macro = { name: item?.name, workspaceId: item?.workspaceId, prompt: item?.prompt } as Macro;
+    if (!getMacroError(macro, result))
+      result.push(macro);
   }
   return result;
 }
@@ -95,6 +110,10 @@ export async function updateSettings(changes: Partial<Settings>): Promise<Settin
   for (const [key, value] of Object.entries(changes ?? {})) {
     if (!(key in defaultSettings))
       continue;
+    //Say what is wrong with a macro, rather than only that the list is invalid
+    const macrosError = key === "macros" ? getMacrosError(value as Macro[]) : "";
+    if (macrosError)
+      throw new Error(macrosError);
     //Compared as JSON: a list (listeners) is a new array after validating
     if (JSON.stringify(validate({ [key]: value })[key as keyof Settings]) !== JSON.stringify(value))
       throw new Error(`Invalid value for setting '${key}': ${JSON.stringify(value)}`);

@@ -12,6 +12,8 @@ import { updatePlugin, usePlugins } from "../plugins.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
 import { askToRestart, describeRestartImpact, useRestartImpact, waitForNewBackend } from "../restart.ts";
+import { askConfirm } from "../confirm.ts";
+import { getMacroError, macroUsesText, maxMacroNameLength, type Macro } from "../../shared/macros.ts";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -33,7 +35,7 @@ interface Page {
   render: () => ReactNode;
 }
 
-/** The pages of the dialog, in the order of its sidebar: General, Blockers, Plugins, a page for each enabled plugin
+/** The pages of the dialog, in the order of its sidebar: General, Blockers, Plugins, Listeners, Macros, a page for each enabled plugin
     that has settings, and About */
 function getPages(plugins: PluginInfo[]): Page[] {
   return [
@@ -41,6 +43,7 @@ function getPages(plugins: PluginInfo[]): Page[] {
     { key: "blockers", title: "Blockers", render: () => <BlockerSettings /> },
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
     { key: "listeners", title: "Listeners", render: () => <ListenersSettings /> },
+    { key: "macros", title: "Macros", render: () => <MacrosSettings /> },
     ...plugins.filter(p => p.enabled && (p.settingFields.length || p.settingsActions.length)).map(p => ({
       key: `plugin:${p.name}`, title: p.title, render: () => <PluginSettings key={p.name} name={p.name} />
     })),
@@ -447,6 +450,133 @@ function ListenersSettings() {
       </div>
       <div className="hint">A host name must be one of this machine's own (eg. its name on a VPN); listening on every address (0.0.0.0) isn't possible.</div>
     </form>
+    {error && <div className="error">{error}</div>}
+  </>;
+}
+
+/** A macro being added (index -1) or edited, as typed */
+interface MacroForm {
+  index: number;
+  name: string;
+  workspaceId: string;
+  prompt: string;
+}
+
+/** The macros (the `macros` setting): named prompts that `hooivork run <name> [text]` starts a conversation with, in
+    a workspace. A change applies right away */
+function MacrosSettings() {
+  const settings = useSettings();
+  const [workspaces, setWorkspaces] = useState<Array<{ id: string; title: string }> | null>(null);
+  const [form, setForm] = useState<MacroForm | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api.listWorkspaces().then(rows => setWorkspaces(rows.map(({ id, title }) => ({ id, title }))), (e: Error) => setError(e.message));
+  }, []);
+
+  const titleOf = (workspaceId: string) => workspaces?.find(w => w.id === workspaceId)?.title;
+
+  async function save(macros: Macro[]) {
+    setBusy(true);
+    setError("");
+    try {
+      await saveSettings({ macros });
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submit() {
+    if (!form)
+      return;
+    const macro: Macro = { name: form.name.trim(), workspaceId: form.workspaceId, prompt: form.prompt };
+    const others = settings.macros.filter((_, index) => index !== form.index);
+    const problem = getMacroError(macro, others);
+    if (problem)
+      return setError(problem);
+    const macros = form.index < 0 ? [...settings.macros, macro] : settings.macros.map((m, index) => index === form.index ? macro : m);
+    if (await save(macros))
+      setForm(null);
+  }
+
+  async function remove(index: number) {
+    const macro = settings.macros[index];
+    if (await askConfirm(`Remove macro '${macro.name}'?`, "Remove"))
+      await save(settings.macros.filter((_, i) => i !== index));
+  }
+
+  const edit = (index: number) => {
+    const macro = settings.macros[index];
+    setError("");
+    setForm(macro ? { index, ...macro } : { index: -1, name: "", workspaceId: workspaces?.[0]?.id ?? "", prompt: "" });
+  };
+
+  return <>
+    <div className="hint">A macro starts a new conversation in its workspace with its prompt, from a terminal: <code>hooivork run &lt;macro&gt; [text]</code>. In the prompt, <code>{"{{text}}"}</code> is replaced by the text you give it (empty if you give none); a macro whose prompt has no <code>{"{{text}}"}</code> doesn't take a text. <code>--title &lt;title&gt;</code> names the conversation, <code>--draft</code> only adds the prompt as a draft for a new conversation, and <code>--open</code> opens it in the browser.</div>
+    <div className="field">
+      <div className="field__label">Macros</div>
+      {settings.macros.length ? (
+        <table className="listeners">
+          <tbody>
+            {settings.macros.map((macro, index) => {
+              const title = titleOf(macro.workspaceId);
+              return (
+                <tr key={macro.name}>
+                  <td><code>{macro.name}</code></td>
+                  <td>
+                    {title !== undefined ? <span>{title}</span> : workspaces && <span className="error">The workspace no longer exists</span>}
+                    <div className="hint" title={macro.prompt}>{macro.prompt.length > 100 ? `${macro.prompt.slice(0, 100)}…` : macro.prompt}</div>
+                  </td>
+                  <td>
+                    <button type="button" disabled={busy} onClick={() => edit(index)}>Edit</button>{" "}
+                    <button type="button" disabled={busy} onClick={() => void remove(index)}>Remove</button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : <div className="hint">No macros yet.</div>}
+      {!form && <div><button type="button" disabled={busy || !workspaces?.length} onClick={() => edit(-1)}>Add a macro…</button></div>}
+    </div>
+    {form && <form className="field" onSubmit={e => {
+      e.preventDefault();
+      void submit();
+    }}>
+      <div className="field__label">{form.index < 0 ? "Add a macro" : `Edit macro '${settings.macros[form.index]?.name}'`}</div>
+      <label className="field">
+        <span>Name</span>
+        <input type="text" value={form.name} spellCheck={false} autoComplete="off" placeholder="eg. review" maxLength={maxMacroNameLength}
+          onChange={e => setForm({ ...form, name: e.target.value })} />
+      </label>
+      <label className="field">
+        <span>Workspace</span>
+        <select value={form.workspaceId} onChange={e => setForm({ ...form, workspaceId: e.target.value })}>
+          {!titleOf(form.workspaceId) && <option value={form.workspaceId}>(choose a workspace)</option>}
+          {workspaces?.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
+        </select>
+      </label>
+      <label className="field">
+        <span>Prompt</span>
+        <textarea rows={6} value={form.prompt} style={{ width: "100%" }} placeholder="eg. Review {{text}} and list what should change"
+          onChange={e => setForm({ ...form, prompt: e.target.value })} />
+      </label>
+      <div className="hint">
+        Run it with <code>hooivork run {form.name.trim() || "<name>"}{macroUsesText(form.prompt) ? " [text]" : ""}</code>.
+      </div>
+      <div>
+        <button type="submit" className="primary" disabled={busy}>{form.index < 0 ? "Add" : "Save"}</button>{" "}
+        <button type="button" disabled={busy} onClick={() => {
+          setForm(null);
+          setError("");
+        }}>Cancel</button>
+      </div>
+    </form>}
     {error && <div className="error">{error}</div>}
   </>;
 }

@@ -26,14 +26,15 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles } from "./promptfiles.ts";
-import { homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
+import { getBaseUrl, homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
-import type { Listener } from "../shared/settings.ts";
+import { lastUsed, type Listener } from "../shared/settings.ts";
+import { expandMacro, findMacro } from "../shared/macros.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
-import { conversationIdOfDraft, draftIdOfConversation } from "../shared/links.ts";
+import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type Workspace, type TurnState, type WorkFolder } from "./state.ts";
 import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { UsageMonitor } from "./usage.ts";
@@ -41,7 +42,7 @@ import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
+import { addNewConversationDraft, describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { canRestart, dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
 import type { RestartImpact } from "../shared/restart.ts";
@@ -400,7 +401,7 @@ async function startLock(): Promise<{ [Symbol.dispose]: () => void }> {
 
 export function createAPI(services: Services) {
   const { conversations, terminals } = services;
-  return {
+  const api = {
     async listWorkspaces() {
       const state = await readState();
       return await Promise.all(state.workspaces.map(async workspace => {
@@ -913,6 +914,34 @@ export function createAPI(services: Services) {
       return convId;
     },
 
+    /** Run a macro (`hooivork run`, see "Macros" in doc/settings.md): start a conversation in its workspace with its
+        prompt, `text` filled in for {{text}}. With `draft`, add the prompt as a draft for a new conversation instead,
+        which the user sends. `title`: the name of the conversation (or the draft's title). Returns where it went, and
+        the link to it */
+    async runMacro({ name, text = "", title = "", draft = false }: { name: string; text?: string; title?: string; draft?: boolean }): Promise<{ workspaceId: string; convId: string; draftId: string; link: string }> {
+      if (typeof name !== "string" || typeof text !== "string" || typeof title !== "string" || typeof draft !== "boolean")
+        throw new Error("Invalid arguments for runMacro");
+      const settings = await readSettings();
+      const macro = findMacro(settings.macros, name);
+      if (!macro)
+        throw new Error(settings.macros.length
+          ? `There is no macro named '${name}'. The macros are: ${settings.macros.map(m => m.name).join(", ")}`
+          : `There is no macro named '${name}': there are no macros yet. Add them on the Macros page of Hooivork's settings`);
+      const workspace = (await readState()).workspaces.find(w => w.id === macro.workspaceId);
+      if (!workspace)
+        throw new Error(`The workspace of macro '${macro.name}' no longer exists: choose another one on the Macros page of Hooivork's settings`);
+      const prompt = expandMacro(macro, { text });
+      const workspaceId = workspace.id;
+      if (draft) {
+        const { id } = await addNewConversationDraft(workspaceId, prompt, [], title);
+        return { workspaceId, convId: "", draftId: id, link: conversationUrl(getBaseUrl(), { workspaceId, convId: conversationIdOfDraft(id) }) };
+      }
+      //No browser chose a model or permission mode: "last used" is remembered per browser, so it is Claude Code's default
+      const fixed = (setting: string) => setting === lastUsed ? "" : setting;
+      const convId = await api.startConversation({ workspaceId, prompt, name: title, model: fixed(settings.newConversationModel), permissionMode: fixed(settings.newConversationPermissionMode) });
+      return { workspaceId, convId, draftId: "", link: conversationUrl(getBaseUrl(), { workspaceId, convId }) };
+    },
+
     /** Fork a Claude conversation at one of your messages: a new conversation in the same workspace with the history
         before that message (a copy of the transcript, see the SDK's forkSession), and the message in its message
         box, to change and send again. The original stays as it is. Returns the new conversation's id */
@@ -1384,6 +1413,7 @@ export function createAPI(services: Services) {
       return await services.listeners.listeners.getStatus();
     }
   };
+  return api;
 }
 
 export type API = ReturnType<typeof createAPI>;

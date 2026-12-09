@@ -13,6 +13,7 @@ The dialog works like macOS Settings:
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
   - **Listeners**: the extra addresses the backend listens on, see below.
+  - **Macros**: the prompts `hooivork run` starts a conversation with, see below.
   - Below that a page for each enabled plugin that has settings (eg. **WebHare**), built from what the plugin
     describes. When the plugin is disabled (here or in another browser) while its page is shown, the dialog goes
     back to General.
@@ -196,3 +197,44 @@ listeners:
 - The page warns that whoever can reach an address gets a shell with the token, over plain http: only add addresses
   on networks you trust. A listener that isn't a loopback address says it's reachable from the network.
 - The listeners are applied in `src/server/listeners.ts`, the validation is in `src/shared/settings.ts`.
+
+## Macros (`macros`)
+
+A macro is a named prompt that starts a new conversation in a workspace, from a terminal:
+`hooivork run <macro> [text]` (see "The command line" in [architecture.md](architecture.md) for its options). The
+macros are global, on the **Macros** page of the dialog; each belongs to one workspace.
+
+Each macro has:
+
+| Property | What it is |
+|---|---|
+| `name` | What you type after `hooivork run`: letters, digits, `-` and `_`, starting with a letter or digit, at most 64 characters. Unique, and found, case-insensitively |
+| `workspaceId` | The workspace the conversation starts in |
+| `prompt` | The first message of the conversation, a template (see below) |
+
+**The template.** `{{text}}` (spaces inside the braces are allowed, `{{ text }}`) is replaced by the text given to
+`hooivork run`, or by nothing when none is given. It is replaced once: what the text itself contains (eg. another
+`{{text}}`) stays as it is. A macro whose prompt has no `{{text}}` doesn't take a text: giving it one is an error,
+as the text would get lost. `{{text}}` is the only parameter; a prompt that uses another one (eg. `{{file}}`) can't
+be saved, so a typo shows when you save the macro rather than when you run it.
+
+**Running a macro** (the API call `runMacro`, which `hooivork run` uses):
+
+- It looks the macro up by name and fills in the template. An unknown name is an error that lists the macros there
+  are; so is a macro whose workspace no longer exists.
+- It starts a conversation in the workspace right away, like sending a first message: in the workspace's primary
+  folder, with the model and permission mode of "New conversations" above. When those are **Last used**, which
+  is remembered per browser, it gets Claude Code's defaults.
+- A title (`--title`) becomes the conversation's name, as if you had typed it in its settings: Claude doesn't
+  replace it. Without one Claude names it, as usual.
+- With `--draft` it doesn't start anything: it adds the prompt as a draft for a new conversation in the workspace,
+  for you to look at and send (see "Drafts" in [ui.md](ui.md)). A title becomes the draft's title.
+- It returns the link to the conversation or draft (see "Links to conversations" in [ui.md](ui.md)).
+
+**The page** lists the macros: each with its name, its workspace (or that it no longer exists) and the start of its
+prompt, with Edit and Remove (which asks first). **Add a macro…** (or Edit) shows a form with the name, a choice of
+the workspaces and the prompt, and the command line that runs it. Saving checks the macro as described above and
+shows what is wrong; the list is stored right away, like every setting.
+
+The validation and the template are in `src/shared/macros.ts` (used by the page and the backend); `runMacro` is in
+`src/server/api.ts`. A macro that is invalid in `settings.yml` (eg. edited by hand) is left out.

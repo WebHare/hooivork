@@ -1,6 +1,7 @@
 /* The global settings, used by the backend (server/settings.ts, which stores them) and the UI. See doc/settings.md */
 
 import { models, permissionModes } from "./conversations.ts";
+import type { Macro } from "./macros.ts";
 
 export interface Settings {
   /** Which key sends the message in the message box. "mod-enter": ⌘Enter (Ctrl+Enter), Enter adds a new line.
@@ -31,6 +32,8 @@ export interface Settings {
   newConversationModel: string;
   /** Extra addresses the backend listens on, next to the one in config.yml. See "Listeners" in doc/settings.md */
   listeners: Listener[];
+  /** Named prompts that `hooivork run <name>` starts a conversation with. See "Macros" in doc/settings.md */
+  macros: Macro[];
 }
 
 /** An extra address to listen on: a host name or IP address (IPv6 without brackets), and a port */
@@ -50,7 +53,8 @@ export const defaultSettings: Settings = {
   editor: "",
   newConversationPermissionMode: "last",
   newConversationModel: "last",
-  listeners: []
+  listeners: [],
+  macros: []
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
