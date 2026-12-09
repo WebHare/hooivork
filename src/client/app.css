@@ -1502,6 +1502,23 @@ textarea {
   font-size: 12px;
 }
 
+.usage__legend {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* A short piece of the pace line, in front of the legend */
+.usage__legendmark {
+  flex: none;
+  width: 2px;
+  height: 10px;
+  margin-top: 2px;
+  background: #e11d48;
+}
+
 .usage__error {
   color: var(--error);
   font-size: 12px;

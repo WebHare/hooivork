@@ -28,6 +28,8 @@ The meter sits in the footer below the message box, left of Send (`components/Us
   - the model-specific windows, eg. "Weekly · Fable";
   - the extra usage (paid overage) spent this month, when the plan has it enabled;
   - a warning when a window is at 85% or more;
+  - a legend for the pace line, with a short red mark: "The line shows how much of the window has passed. If the
+    bar runs past it, you're using more than an even pace would." It's left out when no window has a pace line;
   - when it was last updated, and a Refresh button. When the last update failed, the error is shown too, with the
     windows from before.
 - Escape or a click elsewhere closes the popup.
