@@ -23,7 +23,7 @@ export const isNewRow = (c: { id: string }) => isNewDraftId(c.id);
     conversations by age */
 export function makeNewRow(workspace: Pick<WorkspaceRow, "id" | "title">, draft: NewDraftRow, startedAt: string): ConversationItem {
   return {
-    id: draft.id, workspaceId: workspace.id, workspaceTitle: workspace.title, name: `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
+    id: draft.id, workspaceId: workspace.id, workspaceTitle: workspace.title, name: draft.name || `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, question: "", archived: "",
     canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false, blockers: []
   };

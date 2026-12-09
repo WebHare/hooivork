@@ -57,7 +57,8 @@ each draft for a new conversation under its draft id (`new-` and 12 hex digits),
 (`selectionStart`, `selectionEnd`, offsets in UTF-16 code units as the browser counts them, and
 `selectionDirection`). A draft for a new conversation also has its `number` (shown as "Draft #<number>"; the
 backend keeps the one it was saved with first, and gives the lowest free one if that is missing or taken) and
-`created`. Older versions had one draft for a new conversation, under `""`: it is read as the draft
+`created`. It can have a title, `name` (set by `hooivork run --draft --title`, see "Drafts" in
+[ui.md](ui.md)): only the backend sets it, a browser saving the draft keeps it. Older versions had one draft for a new conversation, under `""`: it is read as the draft
 `new-000000000000` with the lowest free number.
 
 **Files handed over** to a new conversation: Claude's `draft_new_conversation` can attach files to the draft it

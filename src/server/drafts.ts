@@ -4,7 +4,7 @@
 
    A draft for a new conversation can have files attached (only Claude's draft_new_conversation attaches them): copies
    in workspaces/<workspace id>/drafts/<draft id>/, listed in the draft. Sending the draft moves them to the new
-   conversation (conversations/<conversation id>.files/, see takeDraftFiles), discarding it deletes them.
+   conversation (conversations/<conversation id>.files/, see takeDraft), discarding it deletes them.
 
    The browser saves a draft a moment after you stop typing, and right away when you switch to another conversation
    or leave the page. Writes to one workspace's file run one at a time and replace the file atomically */
@@ -32,6 +32,9 @@ export interface Draft {
   /** The files attached to a draft for a new conversation, in its folder (getDraftFilesDir). Only the backend
       changes these: what a browser sends is ignored */
   files?: DraftFile[];
+  /** The title of a draft for a new conversation, shown instead of "Draft #<number>" and given to the conversation
+      when it is sent. Only the backend sets it (`hooivork run --draft --title`): what a browser sends is ignored */
+  name?: string;
 }
 
 export type { DraftFile };
@@ -47,6 +50,9 @@ export type Drafts = Record<string, Draft>;
 
 /** A draft can't be larger than this */
 export const maxDraftLength = 1_000_000;
+
+/** A draft's title (`name`) can't be longer than this */
+export const maxDraftNameLength = 200;
 
 const directions: Array<Draft["selectionDirection"]> = ["forward", "backward", "none"];
 
@@ -136,7 +142,8 @@ function checkDraft(draft: Draft, newDraft?: { drafts: Drafts; stored: Draft | u
     ...newDraft && {
       number: newDraft.stored?.number ?? (isFreeNumber(newDraft.drafts, draft.number) ? draft.number : freeNumber(newDraft.drafts)),
       created: newDraft.stored?.created ?? (typeof draft.created === "string" && !isNaN(Date.parse(draft.created)) ? new Date(draft.created).toISOString() : new Date().toISOString()),
-      ...newDraft.stored?.files?.length && { files: newDraft.stored.files }
+      ...newDraft.stored?.files?.length && { files: newDraft.stored.files },
+      ...newDraft.stored?.name && { name: newDraft.stored.name }
     }
   };
 }
@@ -263,10 +270,13 @@ export async function saveDraft(workspaceId: string, convId: string, draft: Draf
 
 /** Add a draft for a new conversation to the workspace, with the prompt and copies of the files at the absolute paths in
     `attachments`, for the user to look at and send. It gets the lowest free number. Never touches the drafts that
-    are there already. Returns its id, number and files */
-export async function addNewConversationDraft(workspaceId: string, text: string, attachments: string[] = []) {
+    are there already. `name`: its title (see Draft). Returns its id, number and files */
+export async function addNewConversationDraft(workspaceId: string, text: string, attachments: string[] = [], name = "") {
   if (!text.trim())
     throw new Error("The prompt is empty");
+  name = name.trim();
+  if (name.length > maxDraftNameLength)
+    throw new Error(`A draft's title can be at most ${maxDraftNameLength} characters`);
   checkDraft({ text, selectionStart: 0, selectionEnd: 0, selectionDirection: "none" });
   const toCopy = await checkAttachments(attachments);
   const id = newDraftId();
@@ -277,6 +287,8 @@ export async function addNewConversationDraft(workspaceId: string, text: string,
     const added = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" }, { drafts, stored: undefined });
     if (files.length)
       added.files = files;
+    if (name)
+      added.name = name;
     drafts[id] = added;
     await writeDrafts(workspaceId, drafts);
     return added;
@@ -328,11 +340,12 @@ export async function removeDraftFile(workspaceId: string, draftId: string, name
 }
 
 /** A draft for a new conversation is sent: remove it, and move its files to the conversation that starts
-    (getConversationFilesDir). Returns the files with their new paths, none if the draft is gone or has no files */
-export async function takeDraftFiles(workspaceId: string, draftId: string, convId: string): Promise<Array<DraftFile & { path: string }>> {
+    (getConversationFilesDir). Returns the files with their new paths (none if the draft is gone or has no files), and
+    the draft's title ("" if it has none) */
+export async function takeDraft(workspaceId: string, draftId: string, convId: string): Promise<{ files: Array<DraftFile & { path: string }>; name: string }> {
   const from = getDraftFilesDir(workspaceId, draftId);
   const to = getConversationFilesDir(workspaceId, convId);
-  const { existed, files } = await enqueue(workspaceId, async () => {
+  const { existed, files, name } = await enqueue(workspaceId, async () => {
     const drafts = await readDrafts(workspaceId);
     const draft = Object.hasOwn(drafts, draftId) ? drafts[draftId] : undefined;
     if (draft) {
@@ -349,11 +362,11 @@ export async function takeDraftFiles(workspaceId: string, draftId: string, convI
       });
     } else
       await rm(from, { recursive: true, force: true });
-    return { existed: Boolean(draft), files };
+    return { existed: Boolean(draft), files, name: draft?.name ?? "" };
   });
   if (existed)
     draftEvents.emit("changed", workspaceId);
-  return files.map(file => ({ ...file, path: path.join(to, file.name) }));
+  return { files: files.map(file => ({ ...file, path: path.join(to, file.name) })), name };
 }
 
 /** Put a text in the draft of a conversation of the workspace (eg. a fork's, see forkConversation in api.ts), with the cursor

@@ -57,6 +57,9 @@ export interface SavedDraft {
   /** The files attached to a draft for a new conversation (by Claude's draft_new_conversation). Only the backend
       changes these */
   files?: DraftFile[];
+  /** The title of a draft for a new conversation, shown instead of "Draft #<number>" (by `hooivork run --draft
+      --title`). Only the backend sets it */
+  name?: string;
 }
 
 /** A file attached to a draft for a new conversation: its name in the draft's folder, and its size in bytes */

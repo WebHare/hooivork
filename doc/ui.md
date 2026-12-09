@@ -95,6 +95,11 @@ workspace can have any number of drafts for new conversations; the backend store
 conversation it becomes when it is sent, so a link to the draft leads to the conversation afterwards (see "Links to
 conversations" below).
 
+A draft for a new conversation can have a **title** (made by `hooivork run --draft --title`, see "Macros" in
+[settings.md](settings.md)). Its row shows the title instead of Draft #<number>, and the conversation it starts gets
+it as its name, as if you had typed it in its settings: Claude doesn't replace it. A name given when it is sent wins.
+The title can't be changed in the UI, and saving the draft keeps it.
+
 - **Switching** to another conversation or workspace keeps the draft of the one you leave and shows the draft of
   the one you go to (an empty box if it has none). Switching back shows your text again, with the selection or
   cursor position it had.

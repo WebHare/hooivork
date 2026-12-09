@@ -41,7 +41,7 @@ import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
-import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraftFiles, type Draft, type Drafts } from "./drafts.ts";
+import { describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { canRestart, dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
 import type { RestartImpact } from "../shared/restart.ts";
@@ -376,7 +376,7 @@ async function getChatFolders(workspaceId: string, convId: string) {
   return await getConversationFolders(getWorkspace(state, workspaceId), getConversation(state, workspaceId, convId));
 }
 
-/** The folders, and the folder with the files handed over with the conversation if it has one (see takeDraftFiles in
+/** The folders, and the folder with the files handed over with the conversation if it has one (see takeDraft in
     drafts.ts): Claude may read those without asking, like the workspace's folders */
 function withHandedOverFiles(workspaceId: string, convId: string, folders: string[]) {
   const files = getConversationFilesDir(workspaceId, convId);
@@ -878,7 +878,10 @@ export function createAPI(services: Services) {
       const convId = draftConvId && !findConversation(startState, draftConvId) ? draftConvId : newConversationId();
       const { primary: startFolder, additional: folders } = await resolveWorkspaceFolders(getWorkspace(startState, data.workspaceId));
       //The files of the draft (attached by Claude) and the ones sent along now: one paragraph with all their paths
-      const draftFiles = data.draftId ? await takeDraftFiles(data.workspaceId, data.draftId, convId) : [];
+      const draft = data.draftId ? await takeDraft(data.workspaceId, data.draftId, convId) : { files: [], name: "" };
+      const draftFiles = draft.files;
+      //A title given now wins over the draft's
+      const name = data.name?.trim() || draft.name;
       const draftImages = draftFiles.length ? (await describeHandedOverFiles(draftFiles, images.length)).images : [];
       const stored = await savePromptFiles(data.workspaceId, convId, sentFiles);
       if (draftFiles.length || stored.length) {
@@ -895,8 +898,8 @@ export function createAPI(services: Services) {
           id: convId,
           sessionId: "",
           //Until Claude has a title for it, without a name of yours
-          name: data.name?.trim() || `${workspace.title} #${workspace.conversations.length + 1}`,
-          ...(data.name?.trim() ? { nameSetByUser: true } : {}),
+          name: name || `${workspace.title} #${workspace.conversations.length + 1}`,
+          ...(name ? { nameSetByUser: true } : {}),
           prompt,
           started: new Date().toISOString(),
           startFolder,

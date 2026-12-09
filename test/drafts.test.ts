@@ -408,3 +408,32 @@ test("two sends of one draft at once start two conversations with different ids"
   assert.equal(new Set(stored).size, stored.length, "no two conversations of the workspace share an id");
   assert.deepEqual(startedTurns.map(t => t.convId).sort(), [...convIds].sort());
 });
+
+test("a draft for a new conversation can have a title: browsers keep it, and the conversation gets it", async () => {
+  const { addNewConversationDraft, maxDraftNameLength } = await import("../src/server/drafts.ts");
+  const workspaceId = await api.addWorkspace({ title: "Titled drafts", folders: [{ type: "folder", value: home }] });
+  const nameOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+
+  await assert.rejects(addNewConversationDraft(workspaceId, "Too long", [], "x".repeat(maxDraftNameLength + 1)), /at most/);
+  const { id } = await addNewConversationDraft(workspaceId, "Review the diff", [], "  Review  ");
+  assert.equal((await api.getDrafts({ workspaceId }))[id].name, "Review", "trimmed");
+
+  //A browser saving the draft can't change or drop the title
+  await api.saveDraft({ workspaceId, convId: id, draft: { ...draft("Review the diff, please"), name: "Other" } as never });
+  assert.equal((await api.getDrafts({ workspaceId }))[id].name, "Review");
+
+  //Sending it: the conversation gets the title as a name of yours, which Claude doesn't replace
+  const convId = await api.startConversation({ workspaceId, prompt: "Review the diff, please", draftId: id });
+  const conv = await nameOf(convId);
+  assert.equal(conv.name, "Review");
+  assert.equal(conv.nameFromClaude, false);
+
+  //A name given when sending wins
+  const second = await addNewConversationDraft(workspaceId, "Second", [], "From the draft");
+  assert.equal((await nameOf(await api.startConversation({ workspaceId, prompt: "Second", draftId: second.id, name: "Given now" }))).name, "Given now");
+
+  //Without a title it is named as before
+  const untitled = await addNewConversationDraft(workspaceId, "Untitled");
+  assert.equal((await api.getDrafts({ workspaceId }))[untitled.id].name, undefined);
+  assert.match((await nameOf(await api.startConversation({ workspaceId, prompt: "Untitled", draftId: untitled.id }))).name, /^Titled drafts #\d+$/);
+});

@@ -24,6 +24,8 @@ export interface Draft {
   created?: string;
   /** The files Claude attached to a draft for a new conversation, kept by the backend */
   files?: DraftFile[];
+  /** The title of a draft for a new conversation, kept by the backend (see SavedDraft) */
+  name?: string;
 }
 
 interface DraftKey {
@@ -39,6 +41,8 @@ export interface NewDraftRow {
   id: string;
   number: number;
   created: string;
+  /** Its title, shown instead of "Draft #<number>". "" or missing: it has none */
+  name?: string;
 }
 
 /** Whether the id is that of a draft for a new conversation (and not a conversation's) */
@@ -191,14 +195,14 @@ function fetchDrafts(workspaceId: string) {
 
 /** The row of a draft for a new conversation that the backend has. An empty row you added here that has the same
     number gets another one */
-function addRowOf(workspaceId: string, id: string, draft: { number?: number; created?: string }) {
+function addRowOf(workspaceId: string, id: string, draft: { number?: number; created?: string; name?: string }) {
   const number = draft.number ?? freeNumber(workspaceId);
   for (const [key, row] of newRows)
     if (row.workspaceId === workspaceId && row.number === number && !drafts.has(key)) {
       newRows.delete(key);
       setNewRow({ ...row, number: freeNumber(workspaceId, number) });
     }
-  setNewRow({ workspaceId, id, number, created: draft.created ?? new Date().toISOString() });
+  setNewRow({ workspaceId, id, number, created: draft.created ?? new Date().toISOString(), ...draft.name && { name: draft.name } });
 }
 
 /** Claude wrote a draft (see draft_new_conversation in server/tools.ts). Keep what you typed but haven't saved yet,
