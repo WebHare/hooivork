@@ -20,15 +20,31 @@ export function useCacheExpiredOverlay(convId: string, context: { stats: Context
   const [dismissed, setDismissed] = useState("");
   useEffect(() => setDismissed(""), [convId]);
 
-  //Show it the moment the cache expires (and update "… ago" now and then while it's shown)
+  /* Show it the moment the cache expires (and update "… ago" now and then while it's shown). Not with one timeout
+     until the expiry: timers don't run while the computer sleeps (and browsers delay them in background tabs), so
+     after waking up such a timeout would only fire as late as the sleep lasted. So while the cache is warm, check the
+     clock every few seconds and when the page becomes visible or focused again, and only re-render once it expired */
   useEffect(() => {
     if (!stats)
       return;
     setNow(Date.now());
-    const wait = expires - Date.now();
-    const timer = wait > 0 ? setTimeout(() => setNow(Date.now()), wait + 50) : setInterval(() => setNow(Date.now()), 30_000);
-    return () => wait > 0 ? clearTimeout(timer) : clearInterval(timer);
-  }, [stats, expires, now > expires]); //once expired, it restarts as an interval
+    const expired = Date.now() >= expires;
+    const check = () => {
+      if (expired || Date.now() >= expires)
+        setNow(Date.now());
+    };
+    const timer = setInterval(check, expired ? 30_000 : Math.min(Math.max(expires - Date.now() + 50, 50), 5_000));
+    const onVisible = () => document.visibilityState === "visible" && check();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [stats, expires, now >= expires]); //once expired, it restarts with the slower interval
 
   const covered = Boolean(stats) && !context?.running && expires <= now && dismissed !== key;
   return {

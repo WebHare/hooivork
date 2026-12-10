@@ -737,7 +737,8 @@ the cache again, which is slower and costs more). It is hidden before the conver
   overlay goes away as that turn runs. "Archive" (if the conversation can be archived) archives
   it. A dismissal holds only while the conversation stays selected: select another one and come back, and the overlay
   is there again (also after the next response, when the cache can expire again).
-  It appears the moment the cache expires, also while you look at the conversation.
+  It appears the moment the cache expires, also while you look at the conversation, and right after the computer
+  wakes from sleep when the cache expired during it (without first selecting another conversation).
 
 The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),
 so they are fetched again whenever the transcript changes and survive a restart:
