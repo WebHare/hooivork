@@ -154,6 +154,7 @@ workspaces:
     title: Fix the frobnicator
     started: 2026-11-27T10:40:37.852Z   # workspace created
     updated: 2026-11-27T10:40:50.397Z   # last change made through Hooivork (workspace or its conversations)
+    archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see "Archiving workspaces" in ui.md
     folders:                            # where it works, see "Workspaces" in ui.md. The first is the primary folder
       - { type: folder, value: ~/projects/hooivork }
       - { type: webhare:module, value: dev }   # or another type from a plugin

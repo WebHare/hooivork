@@ -218,9 +218,12 @@ export async function makeBlocker(input: NewBlocker, proposed: boolean, now = Da
 export async function addBlocker(workspaceId: string, convId: string, input: NewBlocker, proposed: boolean): Promise<Blocker> {
   const blocker = await makeBlocker(input, proposed);
   await updateState(state => {
-    const conv = state.workspaces.find(t => t.id === workspaceId)?.conversations.find(c => c.id === convId);
+    const workspace = state.workspaces.find(t => t.id === workspaceId);
+    const conv = workspace?.conversations.find(c => c.id === convId);
     if (!conv)
       throw new Error("This conversation no longer exists");
+    if (workspace?.archived)
+      throw new Error("This workspace is archived");
     if (conv.archived)
       throw new Error("This conversation is archived");
     (conv.blockers ??= []).push(blocker);
@@ -529,7 +532,7 @@ export class BlockerRunner extends EventEmitter {
         for (const workspace of state.workspaces)
           for (const conv of workspace.conversations)
             for (const blocker of conv.blockers ?? []) {
-              if (blocker.state !== "active" || this.running.has(blocker.id) || conv.archived)
+              if (blocker.state !== "active" || this.running.has(blocker.id) || conv.archived || workspace.archived)
                 continue;
               const due = Date.parse(blocker.nextCheck);
               if (due <= now)

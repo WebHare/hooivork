@@ -164,7 +164,7 @@ test("Claude can find conversations, with their links", async () => {
   assert.match(limited, /\d+ more: use a query or a higher limit/);
 
   //The workspaces come with their links, and the instructions with the conversation's own
-  assert.match(text(await listWorkspaces.handler({}, undefined)), new RegExp(`- Other\\n  id: ${other}\\n  link: http://127.0.0.1:7781/#!/workspace/${other}\\n`));
+  assert.match(text(await listWorkspaces.handler({ include_archived: false }, undefined)), new RegExp(`- Other\\n  id: ${other}\\n  link: http://127.0.0.1:7781/#!/workspace/${other}\\n`));
   const instructions = instructionsFor(own, current);
   assert.match(instructions, /list_conversations/);
   assert.match(instructions, /Markdown link/);

@@ -204,7 +204,7 @@ test("Claude can list the workspaces and draft new conversations, but never repl
   const { listWorkspaces, draftNewConversation } = workspaceTools(ownWorkspaceId);
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
-  const listed = text(await listWorkspaces.handler({}, undefined));
+  const listed = text(await listWorkspaces.handler({ include_archived: false }, undefined));
   assert.match(listed, new RegExp(`- Claude's own \\(this conversation's workspace\\)\\n  id: ${ownWorkspaceId}\\n  link: http://.*#!/workspace/${ownWorkspaceId}\\n  folders: `));
   assert.match(listed, new RegExp(`- Target\\n  id: ${targetWorkspaceId}\\n`));
 
@@ -227,7 +227,7 @@ test("Claude can list the workspaces and draft new conversations, but never repl
 
     //Another one: draft #3
     assert.match(text(await draftNewConversation.handler({ workspace_id: targetWorkspaceId, prompt: "Something else", attachments: undefined }, undefined)), /Draft #3/);
-    assert.match(text(await listWorkspaces.handler({}, undefined)), /- Target\n.*\n.*\n.*\n.*\n  drafts for new conversations: 3/);
+    assert.match(text(await listWorkspaces.handler({ include_archived: false }, undefined)), /- Target\n.*\n.*\n.*\n.*\n  drafts for new conversations: 3/);
 
     //Without a workspace: its own. An unknown one or an empty prompt fails
     await draftNewConversation.handler({ workspace_id: undefined, prompt: "For here", attachments: undefined }, undefined);

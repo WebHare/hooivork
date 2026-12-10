@@ -178,6 +178,9 @@ export interface Workspace {
   conversations: Conversation[];
   /** The workspace's todo list, in the order the items were added */
   todos?: Todo[];
+  /** When you archived the workspace (ISO date). It is then read-only, along with everything in it, and hidden from
+      the list unless archived workspaces are shown. See archiveWorkspace in api.ts */
+  archived?: string;
 }
 
 export interface HooivorkState {

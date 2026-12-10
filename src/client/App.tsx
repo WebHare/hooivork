@@ -94,6 +94,8 @@ export function App() {
   const [changesHidden, setChangesHidden] = useStoredState("changesHidden", "");
   /** "1": the conversation list also shows the archived conversations and terminals */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
+  /** "1": the workspaces list also shows the archived workspaces (a selected one is listed anyway) */
+  const [showArchivedWorkspaces, setShowArchivedWorkspaces] = useStoredState("workspaces.showArchived", "");
   const { connected, refresh } = useBackendChanges();
   const { error, clearError, run } = useErrorBar();
   const [dialog, setDialog] = useState<"" | "workspace" | "newWorkspace" | "conversationSettings" | "moveConversation" | "settings">("");
@@ -109,12 +111,15 @@ export function App() {
   const [focusRequest, setFocusRequest] = useState(0);
 
   const workspace = workspaces.find(t => t.id === workspaceId);
+  /** The workspaces in the list: archived ones only when you asked for them, or when one is selected (opened through a link) */
+  const shownWorkspaces = useMemo(() => showArchivedWorkspaces ? workspaces : workspaces.filter(t => !t.archived || t.id === workspaceId), [workspaces, showArchivedWorkspaces, workspaceId]);
+  const archivedWorkspaceCount = workspaces.filter(t => t.archived).length;
   const collapsed = workspacesCollapsed === "1";
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
   /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
      change (so a change doesn't fetch them twice) */
-  const { conversations, workspaceDetails, reset: resetConversations } = useConversations({ workspaceId, allOf: showAll ? workspaces : undefined, refreshKey: showAll ? null : refresh, run });
+  const { conversations, workspaceDetails, reset: resetConversations } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: showAll ? null : refresh, run });
   /** The conversations in the list: archived ones only when you asked for them, or when one is selected (opened
       through a link) */
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
@@ -354,6 +359,18 @@ export function App() {
 
   const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ workspaceId: c.workspaceId, convId: c.id }));
 
+  /** Archive a workspace. If archived ones aren't shown it disappears from the list, and so does the selection */
+  const archiveWorkspace = (t: WorkspaceRow) => run(async () => {
+    await api.archiveWorkspace({ workspaceId: t.id });
+    if (!showArchivedWorkspaces && t.id === workspaceId)
+      selectWorkspace("");
+  });
+
+  const unarchiveWorkspace = (t: WorkspaceRow) => run(() => api.unarchiveWorkspace({ workspaceId: t.id }));
+
+  /** Unarchive what the banner of the chat is about: the workspace, when it is archived (its conversations are too) */
+  const unarchiveShown = (c: ConversationItem) => c.workspaceArchived ? run(() => api.unarchiveWorkspace({ workspaceId: c.workspaceId })) : unarchiveConversation(c);
+
   /** Move a conversation to another workspace, and select it there */
   const moveConversation = (from: { workspaceId: string; convId: string }, targetWorkspaceId: string) => run(async () => {
     if (from.workspaceId === targetWorkspaceId)
@@ -391,16 +408,19 @@ export function App() {
     if (from.workspaceId !== t.id)
       void moveConversation(from, t.id);
   });
-  const workspaceDrop = useMemo(() => ({ type: conversationDragType, onDrop: onWorkspaceDrop }), [onWorkspaceDrop]);
+  const workspaceDrop = useMemo(() => ({ type: conversationDragType, canDrop: (t: WorkspaceRow) => !t.archived, onDrop: onWorkspaceDrop }), [onWorkspaceDrop]);
   const workspaceMenu = useStableCallback((t: WorkspaceRow) => [
-    { label: "New conversation", action: () => newConversation(t.id) },
-    { label: "New terminal", action: () => void run(async () => setConvId(await api.startTerminal({ workspaceId: t.id }))) },
+    { label: "New conversation", disabled: Boolean(t.archived), action: () => newConversation(t.id) },
+    { label: "New terminal", disabled: Boolean(t.archived), action: () => void run(async () => setConvId(await api.startTerminal({ workspaceId: t.id }))) },
     { label: "Open in Terminal", action: () => void run(() => api.openWorkspaceInTerminal({ workspaceId: t.id })) },
     ...workspaceActions.length ? ["separator" as const] : [],
     ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ workspaceId: t.id, actionId: a.id })) })),
     "separator" as const,
     { label: "Copy link", action: () => copyConversationLink({ workspaceId: t.id, convId: "" }) },
     { label: "Properties…", action: () => setDialog("workspace") },
+    "separator" as const,
+    { label: "Archive", disabled: !t.canArchive, action: () => void archiveWorkspace(t) },
+    { label: "Unarchive", disabled: !t.archived, action: () => void unarchiveWorkspace(t) },
     "separator" as const,
     { label: "Delete…", action: () => void deleteWorkspace(t) }
   ]);
@@ -412,9 +432,16 @@ export function App() {
         <button className="pane__collapse" title="Collapse the workspaces column" onClick={() => setWorkspacesCollapsed("1")}>«</button>
       </div>
       <div className="list">
-        <Grid id="workspaces" columns={workspaceColumns} rows={workspaces} rowKey={workspaceRowKey} selected={workspaceId} onSelect={onWorkspaceSelect}
-          onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} empty="No workspaces yet. Add one with New workspace."
+        <Grid id="workspaces" columns={workspaceColumns} rows={shownWorkspaces} rowKey={workspaceRowKey} selected={workspaceId} onSelect={onWorkspaceSelect}
+          onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} rowClass={t => t.archived ? "workspace--archived" : undefined}
+          empty={workspaces.length ? "All workspaces are archived. Tick Show archived workspaces to see them." : "No workspaces yet. Add one with New workspace."}
           drop={workspaceDrop} menu={workspaceMenu} />
+      </div>
+      <div className="pane__bar pane__bar--bottom">
+        <label className="checkbox">
+          <input type="checkbox" checked={Boolean(showArchivedWorkspaces)} onChange={e => setShowArchivedWorkspaces(e.target.checked ? "1" : "")} />
+          Show archived workspaces{archivedWorkspaceCount > 0 && ` (${archivedWorkspaceCount})`}
+        </label>
       </div>
     </div>
   );
@@ -438,7 +465,7 @@ export function App() {
     }}>
       {!showAll && !workspace && <option value="">Select a workspace</option>}
       <option value={allWorkspaces}>All workspaces</option>
-      {workspaces.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+      {shownWorkspaces.map(t => <option key={t.id} value={t.id}>{t.archived ? `${t.title} (archived)` : t.title}</option>)}
     </select>
     <button className="pane__collapse" title="Show the workspaces column" onClick={() => setWorkspacesCollapsed("")}>»</button>
   </div>;
@@ -473,7 +500,7 @@ export function App() {
         header={workspaceSelect} hint={workspaceDetails ? workspaceDetails.workFolderError || workspaceDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
         archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={onShowArchivedChange}
         onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
-        onNew={workspace ? onNewConversation : undefined}
+        onNew={workspace && !workspace.archived ? onNewConversation : undefined}
         onMove={workspaces.length >= 2 ? onMoveConversation : undefined}
         onArchive={onArchiveConversation} onUnarchive={onUnarchiveConversation} onRemove={onRemoveConversation} run={run} />,
       <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />
@@ -498,7 +525,7 @@ export function App() {
         setConvId(newConvId);
         setFocusRequest(n => n + 1);
       }}
-      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)}
+      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveShown(c)}
       folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={onFolderSelect}
       diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
   );
@@ -511,8 +538,8 @@ export function App() {
           setNewWorkspacePrefill(undefined);
           setDialog("newWorkspace");
         }}>New workspace</button>
-        <button disabled={!workspace} onClick={() => newConversation(workspaceId)}>New conversation</button>
-        <button disabled={!workspace} onClick={() => void newTerminal()}>New terminal</button>
+        <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => newConversation(workspaceId)}>New conversation</button>
+        <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => void newTerminal()}>New terminal</button>
         <button disabled={!workspace} onClick={() => void run(() => api.openWorkspaceInTerminal({ workspaceId }))}>Open in Terminal</button>
         {workspaceActions.filter(a => a.toolbar).map(a => <button key={a.id} disabled={!workspace} onClick={() => void run(() => api.runWorkspaceAction({ workspaceId, actionId: a.id }))}>{a.title}</button>)}
         <button disabled={!workspace} onClick={() => setDialog("workspace")}>Properties</button>

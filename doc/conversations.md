@@ -34,8 +34,9 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     completes an item by its id, or makes a completed one to do again (`done` false). `add_todo` and
     `set_todo_done` record the conversation and the id of the tool call with the item, as who added or completed
     it. Claude Code passes that id to MCP tools in the call's `_meta` (`claudecode/toolUseId`).
-  - `list_workspaces` lists all workspaces: id, link, title, folders, number of (unarchived) conversations, and how
-    many drafts for new conversations it has. The conversation's own workspace is marked.
+  - `list_workspaces` lists the workspaces (the archived ones only with `include_archived`): id, link, title, folders,
+    number of (unarchived) conversations, and how many drafts for new conversations it has. The conversation's own
+    workspace is marked.
   - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
     conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
@@ -860,7 +861,7 @@ disabled for terminals, which have no such log.
 | Dismissed | You dismissed what the conversation wanted from you (see below). Otherwise the same as Done |
 | Not started | No session id yet |
 | Draft | Done, Dismissed or Not started, but you started typing a message in its message box and haven't sent it (its draft has text other than whitespace, see "Drafts" in [ui.md](ui.md)). It goes back to Done, Dismissed or Not started when you send the message or clear the message box. The more urgent statuses above come first. What you can do with it (eg. archive it) goes by the status without the draft |
-| Archived | You archived it, or Claude did when you asked it to (see "Archiving"). Read-only, and hidden unless archived conversations are shown |
+| Archived | You archived it, or Claude did when you asked it to (see "Archiving"), or its workspace is archived (see "Archiving workspaces" in [ui.md](ui.md)). Read-only, and hidden unless archived conversations are shown |
 
 ### What Claude wants after a turn
 
@@ -948,7 +949,9 @@ own conversation with the `archive_this_conversation` tool:
 
 An archived conversation is read-only: the API refuses to send it a message, change its settings, stop or dismiss
 it, or open it in Terminal ("unarchive it first"). It doesn't count for the workspace's status, and is never unread.
-Unarchiving removes `archived`, and it is Done or Dismissed again.
+Unarchiving removes `archived`, and it is Done or Dismissed again. A conversation in an archived workspace is
+read-only in the same way, and the workspace's archiving (which needs all its conversations to be done with) is in
+[ui.md](ui.md), "Archiving workspaces"; `checkNotArchived` in `api.ts` checks both.
 
 ### A workspace's status
 
@@ -1039,7 +1042,7 @@ is a **proposal**: it isn't checked until you accept it. The conversation shows 
 - A check may take 10 minutes and 40 steps; after that it counts as failed.
 - A time blocker has no check: when its time comes it's resolved, with "It is <time>" as what was found.
 - The `BlockerRunner` keeps one timer for the earliest check that is due. A check that was due while the backend
-  didn't run, runs once when it starts. Archived conversations aren't checked.
+  didn't run, runs once when it starts. Archived conversations aren't checked, nor those of an archived workspace.
 
 ### The schedule
 

@@ -1306,8 +1306,9 @@ textarea {
   text-overflow: ellipsis;
 }
 
-/* An archived conversation or terminal: read-only, only listed when "Show archived conversations" is ticked */
-.grid .conversation--archived {
+/* An archived conversation or terminal, or workspace: read-only, only listed when "Show archived ..." is ticked */
+.grid .conversation--archived,
+.grid .workspace--archived {
   color: var(--muted);
   font-style: italic;
 }

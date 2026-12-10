@@ -72,14 +72,14 @@ function ConversationListImpl(props: ConversationListProps) {
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ workspaceId: c.workspaceId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id })) },
             { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
-            { label: "Unarchive", disabled: !c.archived, action: () => props.onUnarchive(c) },
+            { label: "Unarchive", disabled: !c.archived || c.workspaceArchived, action: () => props.onUnarchive(c) },
             "separator",
             { label: "Copy link", action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: c.id }) },
             //Without a log yet (no turn has ended) the error bar says so
             { label: "Download log", disabled: c.type !== "claude", action: () => void run(() => downloadChatLog(c.workspaceId, c.id)) },
             { label: "Settings…", action: props.onSettings },
             { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
-            { label: "Remove from workspace…", action: () => props.onRemove(c) }
+            { label: "Remove from workspace…", disabled: c.workspaceArchived, action: () => props.onRemove(c) }
           ]} />
       </div>
       <div className="pane__bar pane__bar--bottom">
@@ -87,7 +87,7 @@ function ConversationListImpl(props: ConversationListProps) {
           <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ workspaceId: conversation.workspaceId, convId: conversation.id }))}>Claude in Terminal</button>
           <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ workspaceId: conversation.workspaceId, convId: conversation.id }))}>Stop</button>
           <button disabled={!conversation} onClick={props.onSettings}>Settings…</button>
-          <button disabled={!conversation} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>
+          <button disabled={!conversation || conversation.workspaceArchived} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>
         </div>}
         {conversation && !props.compact && <div className="hint">Working in {conversation.cwd}</div>}
         <label className="checkbox">

@@ -12,7 +12,7 @@ export function MoveConversationDialog({ conversation, workspaces, onClose, onMo
   /** After the move, with the workspace it went to */
   onMoved: (workspaceId: string) => void;
 }) {
-  const others = workspaces.filter(t => t.id !== conversation.workspaceId).toSorted((a, b) => a.title.localeCompare(b.title));
+  const others = workspaces.filter(t => t.id !== conversation.workspaceId && !t.archived).toSorted((a, b) => a.title.localeCompare(b.title));
   const [target, setTarget] = useState(others[0]?.id ?? "");
 
   async function move() {
