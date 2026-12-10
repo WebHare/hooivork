@@ -328,6 +328,14 @@ function checkWorkspaceFolders(folders: WorkFolder[]): WorkFolder[] {
   return checked;
 }
 
+/** Call prepare() of the folders that the workspace doesn't have yet (see WorkFolderType.prepare) */
+async function prepareWorkFolders(folders: WorkFolder[], existing: WorkFolder[]) {
+  for (const folder of folders) {
+    if (!existing.some(f => isSameFolder(f, folder)))
+      await getWorkFolderType(folder.type).prepare?.(folder.value);
+  }
+}
+
 /** Folders with what they resolve to, or why they can't be resolved */
 async function describeFolders(folders: WorkFolder[]) {
   return await Promise.all(folders.map(async folder => {
@@ -533,7 +541,7 @@ export function createAPI(services: Services) {
         } catch (e) {
           error = (e as Error).message;
         }
-        return { type: type.type, title: type.title, input: type.input, valueTitle: type.valueTitle ?? "", options, error };
+        return { type: type.type, title: type.title, group: type.group?.id ?? "", groupTitle: type.group?.title ?? "", input: type.input, valueTitle: type.valueTitle ?? "", options, error };
       }));
     },
 
@@ -714,6 +722,7 @@ export function createAPI(services: Services) {
         throw new Error("A workspace needs a title");
       const folders = checkWorkspaceFolders(data.folders);
       const account = await checkAccount(data.account);
+      await prepareWorkFolders(folders, []);
       return await updateState(state => {
         const now = new Date().toISOString();
         const workspace: Workspace = {
@@ -738,6 +747,9 @@ export function createAPI(services: Services) {
         throw new Error("A workspace needs a title");
       const folders = checkWorkspaceFolders(data.folders);
       const account = data.account === undefined ? undefined : await checkAccount(data.account);
+      const current = getWorkspace(await readState(), data.workspaceId);
+      checkNotArchived(current);
+      await prepareWorkFolders(folders, current.folders);
       await updateState(state => {
         const workspace = getWorkspace(state, data.workspaceId);
         checkNotArchived(workspace);

@@ -27,6 +27,13 @@ export interface WorkFolderType {
   valueTitle?: string;
   /** The choices for input "select" */
   getOptions?(): Promise<Array<{ value: string; title: string }>>;
+  /** Groups the type under a heading in the folder picker, eg. "WebHare platform": the types of a group are its
+      choices, as radio buttons below the heading, which is a choice of its own. A type without a group is a choice of
+      its own */
+  group?: { id: string; title: string };
+  /** Called before a folder of this type is stored in a workspace for the first time (not for a folder the workspace
+      has already), eg. to create what the folder points at. Throws to refuse the folder: then nothing is stored */
+  prepare?(value: string): Promise<void>;
   /** The absolute path of the folder. Throws if it can't be resolved */
   resolve(value: string): Promise<string>;
   /** Short description for the workspace list. Must not be slow: it's called for every workspace */

@@ -47,6 +47,8 @@ Ways to point at a folder other than by its path. They can be used for the folde
 | `getOptions()` | The choices for `select` |
 | `resolve(value)` | The absolute path. Called when a conversation or terminal starts, and to show the path |
 | `describe(value)` | Short text for the folder, eg. in the Folder column of the workspace list. Must not be slow |
+| `group` | Optional `{ id, title }`: the type is one of the choices of a group, which the folder picker shows as a radio button with a heading (`title`), and the choices of the group as radio buttons below it. Without a group, the type is a radio button of its own |
+| `prepare(value)` | Optional. Called once, when a workspace stores a folder of this type that it didn't have yet (not for the folders it already has), eg. to create what the folder points at. Throws to refuse the folder: then nothing is stored |
 
 The core has one type itself: `folder`, whose value is the path (`~` is the home folder).
 
@@ -147,7 +149,21 @@ Its settings page **WebHare** has one setting, **Command to run wh** (`command`)
 | Type | Value | Resolves to |
 |---|---|---|
 | `webhare:platform` | none | The platform checkout: `wh getrootdir` (its parent if that is the `whtree` itself) |
+| `webhare:worktree` | the worktree's name | `.claude/worktrees/<name>` in the platform checkout |
+| `webhare:newworktree` | the new worktree's name | `.claude/worktrees/<name>` in the platform checkout, created when the workspace stores it |
 | `webhare:module` | the module's name | `wh getmoduledir <module>` |
+
+The platform checkout's three types are one group, **WebHare platform**, in the folder picker: a radio button for the
+group, with the choices below it as radio buttons of their own:
+
+- **Main checkout**: the platform checkout itself.
+- **Existing worktree**: a select of the git checkouts in `.claude/worktrees/` of the platform checkout (a folder there
+  without a `.git` isn't offered). A worktree that is gone is reported as missing.
+- **New worktree**: a name (letters, digits, dots, dashes and underscores; it is the folder's name, so no slashes).
+  The picker only previews its path. When the workspace is stored (Add, or OK in its Properties), the plugin runs
+  `git worktree add -b worktree-<name> .claude/worktrees/<name>` in the platform checkout, which branches from its
+  HEAD, as Claude Code names its worktrees. Cancelling the dialog creates nothing. A name that already exists is
+  refused: choose it as an existing worktree instead. Changing the title of the workspace doesn't create it again.
 
 The modules to choose from come from `wh getmodulelist`.
 

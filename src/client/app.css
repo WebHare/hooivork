@@ -1326,10 +1326,16 @@ textarea {
 }
 
 .workspace__add,
-.workfolderpicker {
+.workfolderpicker,
+.workfolderpicker__sub {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* The choices of a group (eg. WebHare platform), indented below its heading */
+.workfolderpicker__sub {
+  padding-left: 22px;
 }
 
 .workspace__add {
