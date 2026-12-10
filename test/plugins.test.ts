@@ -105,18 +105,18 @@ test("a workspace action gets the workspace's folders and a folder of its own", 
   await plugins.updatePlugin("vscode", { enabled: true, settings: { command: ["/bin/sh", "-c", `printf %s "$0" > '${opened}'`] } });
   //A WebHare module folder that can't be resolved: there is no wh
   await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/nonexistent/wh"] } });
-  const id = await api.addTask({ title: "Two folders", folders: [{ type: "folder", value: project }, { type: "webhare:module", value: "gone" }, { type: "folder", value: docs }] });
+  const id = await api.addWorkspace({ title: "Two folders", folders: [{ type: "folder", value: project }, { type: "webhare:module", value: "gone" }, { type: "folder", value: docs }] });
 
-  await api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" });
+  await api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:open" });
   const file = readFileSync(opened, "utf8");
   assert.equal(file, path.join(home, "workspaces", id, "vscode", "two-folders.code-workspace"));
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).folders, [{ path: project }, { path: docs }], "a folder that can't be resolved is left out");
 
-  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:nope" }), /Unknown workspace action/);
+  await assert.rejects(api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:nope" }), /Unknown workspace action/);
   await plugins.updatePlugin("vscode", { settings: { command: ["/nonexistent/code"] } });
-  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /Cannot start VS Code/);
+  await assert.rejects(api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:open" }), /Cannot start VS Code/);
   await plugins.updatePlugin("vscode", { enabled: false });
-  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /is its plugin enabled/);
+  await assert.rejects(api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:open" }), /is its plugin enabled/);
   assert.ok(existsSync(file));
 });
 
@@ -125,19 +125,19 @@ test("a change of a workspace's folders updates its VS Code workspace file, if t
   mkdirSync(one);
   mkdirSync(two);
   await plugins.updatePlugin("vscode", { enabled: true, settings: { command: ["/usr/bin/true"], installExtension: false } });
-  const id = await api.addTask({ title: "Follow me", folders: [{ type: "folder", value: one }] });
+  const id = await api.addWorkspace({ title: "Follow me", folders: [{ type: "folder", value: one }] });
   const dir = path.join(home, "workspaces", id, "vscode");
 
   //Never opened in VS Code: no file is made
-  await api.updateTask({ taskId: id, title: "Follow me", folders: [{ type: "folder", value: one }, { type: "folder", value: two }] });
+  await api.updateWorkspace({ workspaceId: id, title: "Follow me", folders: [{ type: "folder", value: one }, { type: "folder", value: two }] });
   assert.ok(!existsSync(dir));
 
-  await api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" });
+  await api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:open" });
   const file = path.join(dir, "follow-me.code-workspace");
   writeFileSync(file, JSON.stringify({ folders: [{ path: one }, { path: two }], settings: { "editor.tabSize": 2 } }));
 
   //Renamed, and the folders swapped: the file keeps its name (an open window has it), with the new folders
-  await api.updateTask({ taskId: id, title: "Renamed", folders: [{ type: "folder", value: two }, { type: "folder", value: one }] });
+  await api.updateWorkspace({ workspaceId: id, title: "Renamed", folders: [{ type: "folder", value: two }, { type: "folder", value: one }] });
   assert.deepEqual(readdirSync(dir), ["follow-me.code-workspace"]);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { folders: [{ path: two }, { path: one }], settings: { "editor.tabSize": 2 } });
 
@@ -148,7 +148,7 @@ test("a change of a workspace's folders updates its VS Code workspace file, if t
 
   //A file that isn't plain JSON stays as it is, and the change of the workspace still stands
   writeFileSync(file, "{ // a comment\n}");
-  await api.updateTask({ taskId: id, title: "Renamed", folders: [{ type: "folder", value: one }] });
+  await api.updateWorkspace({ workspaceId: id, title: "Renamed", folders: [{ type: "folder", value: one }] });
   assert.equal(readFileSync(file, "utf8"), "{ // a comment\n}");
   await plugins.updatePlugin("vscode", { enabled: false });
 });
@@ -215,8 +215,8 @@ test("the VS Code plugin's settings page has a button that installs its extensio
 
 test("Open in Terminal needs a primary folder that resolves (the folder itself is not opened in a test)", async () => {
   await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/nonexistent/wh"] } });
-  const gone = await api.addTask({ title: "Gone", folders: [{ type: "webhare:module", value: "gone" }] });
-  await assert.rejects(api.openTaskInTerminal({ taskId: gone }), /'wh getmoduledir gone' failed/);
+  const gone = await api.addWorkspace({ title: "Gone", folders: [{ type: "webhare:module", value: "gone" }] });
+  await assert.rejects(api.openWorkspaceInTerminal({ workspaceId: gone }), /'wh getmoduledir gone' failed/);
   await plugins.updatePlugin("webhare", { enabled: false });
 });
 
@@ -240,13 +240,13 @@ test("the YAML settings of a VS Code workspace are merged into its file, and onl
   mkdirSync(project);
   const opened = path.join(home, "yaml-opened.txt");
   await plugins.updatePlugin("vscode", { enabled: true, settings: { command: ["/bin/sh", "-c", `printf %s "$0" > '${opened}'`], installExtension: false, workspaceSettings: "editor.tabSize: [" } });
-  const id = await api.addTask({ title: "Yaml settings", folders: [{ type: "folder", value: project }] });
-  await assert.rejects(api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" }), /Opened in VS Code, but the settings weren't applied\. Not valid YAML/);
+  const id = await api.addWorkspace({ title: "Yaml settings", folders: [{ type: "folder", value: project }] });
+  await assert.rejects(api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:open" }), /Opened in VS Code, but the settings weren't applied\. Not valid YAML/);
   const workspaceFile = readFileSync(opened, "utf8");
   assert.equal(JSON.parse(readFileSync(workspaceFile, "utf8")).settings, undefined, "invalid: nothing applied");
   assert.deepEqual(JSON.parse(readFileSync(workspaceFile, "utf8")).folders, [{ path: project }], "the folders are still written");
 
   await plugins.updatePlugin("vscode", { settings: { command: ["/bin/sh", "-c", `printf %s "$0" > '${opened}'`], installExtension: false, workspaceSettings: "editor.tabSize: 2" } });
-  await api.runWorkspaceAction({ taskId: id, actionId: "vscode:open" });
+  await api.runWorkspaceAction({ workspaceId: id, actionId: "vscode:open" });
   assert.deepEqual(JSON.parse(readFileSync(workspaceFile, "utf8")).settings, { "editor.tabSize": 2 }, "valid: applied");
 });

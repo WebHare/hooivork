@@ -4,15 +4,15 @@
    workspaces, and by views that show a single workspace. */
 
 import { useCallback, useEffect, useState } from "react";
-import { api, type ConversationRow, type TaskDetails, type TaskRow } from "./api.ts";
+import { api, type ConversationRow, type WorkspaceDetails, type WorkspaceRow } from "./api.ts";
 import { isNewDraftId, type NewDraftRow } from "./drafts.ts";
 import { closeNotification } from "./notifications.ts";
 import { socket } from "./socket.ts";
 
 /** A conversation in the list, with the workspace it belongs to (the list can show those of all workspaces) */
-export type ConversationItem = ConversationRow & { taskId: string; workspace: string };
+export type ConversationItem = ConversationRow & { workspaceId: string; workspaceTitle: string };
 
-/** The drag type of a conversation that can move to another workspace. Its data: `{ taskId, convId }` as JSON */
+/** The drag type of a conversation that can move to another workspace. Its data: `{ workspaceId, convId }` as JSON */
 export const conversationDragType = "application/x-hooivork-conversation";
 
 /** Whether a row in the conversation list is a draft for a new conversation: the conversation you're writing the
@@ -21,9 +21,9 @@ export const isNewRow = (c: { id: string }) => isNewDraftId(c.id);
 
 /** The row of a draft for a new conversation. `startedAt`: when the list was shown, so drafts sort above the
     conversations by age */
-export function makeNewRow(task: Pick<TaskRow, "id" | "title">, draft: NewDraftRow, startedAt: string): ConversationItem {
+export function makeNewRow(workspace: Pick<WorkspaceRow, "id" | "title">, draft: NewDraftRow, startedAt: string): ConversationItem {
   return {
-    id: draft.id, taskId: task.id, workspace: task.title, name: `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
+    id: draft.id, workspaceId: workspace.id, workspaceTitle: workspace.title, name: draft.name || `Draft #${draft.number}`, type: "claude", status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, question: "", archived: "",
     canArchive: false, nameFromClaude: true, permissionMode: "", model: "", unread: false, blockers: []
   };
@@ -115,38 +115,38 @@ export function useReportView(convId: string) {
 }
 
 /** The conversations of a workspace (newest first) and its details, fetched again when `refreshKey` changes. With
-    `allOf`, the conversations of all those workspaces instead (taskId then only selects the details). `reset`
+    `allOf`, the conversations of all those workspaces instead (workspaceId then only selects the details). `reset`
     empties both right away, eg. when switching to another workspace */
-export function useConversations({ taskId, allOf, refreshKey, run }: { taskId: string; allOf?: TaskRow[]; refreshKey: unknown; run: Run }) {
+export function useConversations({ workspaceId, allOf, refreshKey, run }: { workspaceId: string; allOf?: WorkspaceRow[]; refreshKey: unknown; run: Run }) {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
-  const [taskDetails, setTaskDetails] = useState<TaskDetails | null>(null);
+  const [workspaceDetails, setWorkspaceDetails] = useState<WorkspaceDetails | null>(null);
 
   useEffect(() => {
     let stopped = false;
-    if (!taskId && !allOf) {
+    if (!workspaceId && !allOf) {
       setConversations([]);
-      setTaskDetails(null);
+      setWorkspaceDetails(null);
       return;
     }
-    const listOf = async (id: string, workspace: string) =>
-      (await api.listConversations({ taskId: id })).map(c => ({ ...c, taskId: id, workspace }));
+    const listOf = async (id: string, workspaceTitle: string) =>
+      (await api.listConversations({ workspaceId: id })).map(c => ({ ...c, workspaceId: id, workspaceTitle }));
     void run(async () => {
       try {
         const [list, details] = await Promise.all([
           allOf
             ? Promise.all(allOf.map(t => listOf(t.id, t.title).catch(() => []))).then(lists => lists.flat()) //one may just have been deleted
-            : listOf(taskId, ""),
-          taskId ? api.getTask({ taskId }) : null
+            : listOf(workspaceId, ""),
+          workspaceId ? api.getWorkspace({ workspaceId }) : null
         ]);
         if (stopped)
           return;
         setConversations(list.sort((a, b) => b.started.localeCompare(a.started)));
-        setTaskDetails(details);
+        setWorkspaceDetails(details);
       } catch (e) {
         if (stopped)
           return;
         setConversations([]);
-        setTaskDetails(null);
+        setWorkspaceDetails(null);
         if (!(e as Error).message.startsWith("No such workspace")) //it was deleted
           throw e;
       }
@@ -154,12 +154,12 @@ export function useConversations({ taskId, allOf, refreshKey, run }: { taskId: s
     return () => {
       stopped = true;
     };
-  }, [taskId, allOf, refreshKey, run]);
+  }, [workspaceId, allOf, refreshKey, run]);
 
   const reset = useCallback(() => {
     setConversations([]);
-    setTaskDetails(null);
+    setWorkspaceDetails(null);
   }, []);
 
-  return { conversations, taskDetails, reset };
+  return { conversations, workspaceDetails, reset };
 }

@@ -6,8 +6,8 @@ import { memo, useEffect, useState } from "react";
 import { api, type ChangedFile } from "../api.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 
-function ChangedFilesImpl({ taskId, folder, source, selectedFile, onFileChange, refreshKey }: {
-  taskId: string;
+function ChangedFilesImpl({ workspaceId, folder, source, selectedFile, onFileChange, refreshKey }: {
+  workspaceId: string;
   /** The folder's id: a git checkout of the workspace */
   folder: string;
   /** The commit list entry whose files are listed: "unstaged", "staged" or a commit's id ("" for none) */
@@ -28,7 +28,7 @@ function ChangedFilesImpl({ taskId, folder, source, selectedFile, onFileChange, 
       return;
     }
     let stopped = false;
-    api.getChangedFiles({ taskId, folder, source }).then(list => {
+    api.getChangedFiles({ workspaceId, folder, source }).then(list => {
       if (!stopped) {
         setFiles(list);
         setError("");
@@ -42,7 +42,7 @@ function ChangedFilesImpl({ taskId, folder, source, selectedFile, onFileChange, 
     return () => {
       stopped = true;
     };
-  }, [taskId, folder, source, refreshKey]);
+  }, [workspaceId, folder, source, refreshKey]);
 
   const columns: GridColumn<ChangedFile>[] = [
     { key: "status", name: "Status", width: 56, minWidth: 56, render: f => f.status.trim() || "·", title: f => f.status },

@@ -6,7 +6,7 @@
 import { readdir, stat } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { describeWorkFolder, getTask, readState, resolveWorkFolder } from "./state.ts";
+import { describeWorkFolder, getWorkspace, readState, resolveWorkFolder } from "./state.ts";
 import { listWorkLocations } from "./worklocations.ts";
 
 export interface FolderRow {
@@ -49,10 +49,10 @@ async function checkoutsInside(folder: string): Promise<string[]> {
 }
 
 /** The folders of a workspace, with the work locations of one conversation, or of all its conversations without */
-export async function listFolders(taskId: string, convId?: string): Promise<FolderRow[]> {
-  const task = getTask(await readState(), taskId);
+export async function listFolders(workspaceId: string, convId?: string): Promise<FolderRow[]> {
+  const workspace = getWorkspace(await readState(), workspaceId);
   const rows: FolderRow[] = [];
-  for (const [index, folder] of task.folders.entries()) {
+  for (const [index, folder] of workspace.folders.entries()) {
     const kind = index === 0 ? "primary" : "folder";
     const title = describeWorkFolder(folder);
     try {
@@ -70,7 +70,7 @@ export async function listFolders(taskId: string, convId?: string): Promise<Fold
       rows.push({ id: `${folder.type}:${folder.value}`, path: `${folder.type}:${folder.value}`, title, kind, error: (e as Error).message, checkout: false });
     }
   }
-  for (const location of await listWorkLocations(taskId, convId)) {
+  for (const location of await listWorkLocations(workspaceId, convId)) {
     if (rows.some(row => row.id === location.path))
       continue;
     rows.push({

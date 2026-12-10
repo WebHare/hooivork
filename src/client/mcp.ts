@@ -6,7 +6,7 @@ import type { ClientCommand } from "../shared/commands.ts";
 
 /** What the dialog shows */
 export interface McpRequest {
-  taskId: string;
+  workspaceId: string;
   /** Undefined for a new conversation */
   convId?: string;
   /** The server typed after /mcp, to go to. "" for none */
@@ -37,7 +37,7 @@ export function closeMcpDialog() {
 }
 
 /** The /mcp command (see hooivork.yaml): shows the MCP servers, and clears the message box */
-export const mcpCommand: ClientCommand = async ({ args, taskId, convId, clearDraft }) => {
-  set({ taskId, ...convId && { convId }, server: args });
+export const mcpCommand: ClientCommand = async ({ args, workspaceId, convId, clearDraft }) => {
+  set({ workspaceId, ...convId && { convId }, server: args });
   await clearDraft();
 };

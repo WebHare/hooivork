@@ -64,6 +64,7 @@ function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
   const [refreshing, setRefreshing] = useState(false);
   const groups = [...new Set(usage.windows.map(w => w.group))];
   const nearLimit = usage.windows.filter(w => w.percent >= warnPercent);
+  const hasPace = usage.windows.some(w => windowPace(w, now) !== null);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -103,6 +104,12 @@ function UsagePopup({ usage, now }: { usage: UsageReport; now: number }) {
       {nearLimit.length > 0 && (
         <div className="usage__warning">
           {nearLimit.map(w => w.label).join(", ")} {nearLimit.length > 1 ? "are" : "is"} close to the limit. Claude stops when a window is used up, until it resets.
+        </div>
+      )}
+      {hasPace && (
+        <div className="usage__legend">
+          <span className="usage__legendmark" aria-hidden="true" />
+          <span>The line shows how much of the window has passed. If the bar runs past it, you're using more than an even pace would.</span>
         </div>
       )}
       {usage.error && <div className="usage__error">Couldn't update: {usage.error}</div>}

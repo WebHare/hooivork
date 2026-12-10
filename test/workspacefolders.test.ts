@@ -1,4 +1,4 @@
-/* Tests for the folders of workspaces (tasks in the code), through the API. They run against a temporary data folder */
+/* Tests for the folders of workspaces, through the API. They run against a temporary data folder */
 
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -24,30 +24,30 @@ for (const dir of [primary, docs, lib])
 const folder = (value: string) => ({ type: "folder", value });
 
 test("a workspace needs a title and at least one valid folder, each only once", async () => {
-  await assert.rejects(api.addTask({ title: "No folders", folders: [] }), /at least one folder/);
-  await assert.rejects(api.addTask({ title: " ", folders: [folder(primary)] }), /needs a title/);
-  await assert.rejects(api.addTask({ title: "Empty", folders: [folder(" ")] }), /Folder is required/);
-  await assert.rejects(api.addTask({ title: "Twice", folders: [folder(docs), folder(docs)] }), /already has/);
-  assert.deepEqual(await api.listTasks(), []);
+  await assert.rejects(api.addWorkspace({ title: "No folders", folders: [] }), /at least one folder/);
+  await assert.rejects(api.addWorkspace({ title: " ", folders: [folder(primary)] }), /needs a title/);
+  await assert.rejects(api.addWorkspace({ title: "Empty", folders: [folder(" ")] }), /Folder is required/);
+  await assert.rejects(api.addWorkspace({ title: "Twice", folders: [folder(docs), folder(docs)] }), /already has/);
+  assert.deepEqual(await api.listWorkspaces(), []);
 });
 
 test("workspaces work in their folders", async () => {
-  const taskId = await api.addTask({ title: " Fix it ", folders: [folder(primary + "/")] });
-  let details = await api.getTask({ taskId });
+  const workspaceId = await api.addWorkspace({ title: " Fix it ", folders: [folder(primary + "/")] });
+  let details = await api.getWorkspace({ workspaceId });
   assert.equal(details.title, "Fix it");
   assert.equal(details.workFolderPath, primary);
   assert.deepEqual(details.folders.map(f => [f.value, f.path, f.error]), [[primary + "/", primary, ""]]);
 
   const missing = path.join(home, "missing-plugin-folder");
-  await api.updateTask({ taskId, title: "Fix it", folders: [folder(lib), folder(docs), folder(missing), folder(lib + "/")] });
-  details = await api.getTask({ taskId });
+  await api.updateWorkspace({ workspaceId, title: "Fix it", folders: [folder(lib), folder(docs), folder(missing), folder(lib + "/")] });
+  details = await api.getWorkspace({ workspaceId });
   assert.equal(details.workFolderPath, lib, "the first folder is the primary one");
   assert.deepEqual(details.additionalFolders, [docs, missing], "without duplicates of the primary folder");
-  const row = (await api.listTasks()).find(t => t.id === taskId);
+  const row = (await api.listWorkspaces()).find(t => t.id === workspaceId);
   assert.deepEqual([row?.folder, row?.otherFolders], [lib, 3]);
 
-  await assert.rejects(api.updateTask({ taskId, title: "Fix it", folders: [] }), /at least one folder/);
-  await assert.rejects(api.updateTask({ taskId: "nope", title: "Fix it", folders: [folder(lib)] }), /No such workspace/);
+  await assert.rejects(api.updateWorkspace({ workspaceId, title: "Fix it", folders: [] }), /at least one folder/);
+  await assert.rejects(api.updateWorkspace({ workspaceId: "nope", title: "Fix it", folders: [folder(lib)] }), /No such workspace/);
 });
 
 test("folders that aren't stored yet can be resolved", async () => {

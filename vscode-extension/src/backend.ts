@@ -32,7 +32,7 @@ export interface BackendAddress {
 export function browserUrl(backend: BackendAddress, link: ConversationLink): string | null {
   const hash = conversationHash(link);
   const parsed = parseConversationHash(hash);
-  if (!parsed || parsed.taskId !== link.taskId || parsed.convId !== link.convId)
+  if (!parsed || parsed.workspaceId !== link.workspaceId || parsed.convId !== link.convId)
     return null;
   const token = backend.cookie.slice(backend.cookie.indexOf("=") + 1);
   return `${backend.origin}/?token=${encodeURIComponent(token)}${hash}`;
@@ -97,13 +97,13 @@ export async function callBackend(backend: BackendAddress, method: string, body:
 
 /** The HTML log of a conversation (GET /conversation-log/…, see shared/chatlog.ts), with the file name the backend
     suggests. Only from ids, which must be valid. Throws with a message for the user, eg. when it has no log yet */
-export async function fetchChatLog(backend: BackendAddress, taskId: string, convId: string, timeoutMs = callTimeoutMs): Promise<{ fileName: string; html: Uint8Array }> {
-  const parsed = convId ? parseConversationHash(conversationHash({ taskId, convId })) : null;
-  if (!parsed || parsed.taskId !== taskId || parsed.convId !== convId)
+export async function fetchChatLog(backend: BackendAddress, workspaceId: string, convId: string, timeoutMs = callTimeoutMs): Promise<{ fileName: string; html: Uint8Array }> {
+  const parsed = convId ? parseConversationHash(conversationHash({ workspaceId, convId })) : null;
+  if (!parsed || parsed.workspaceId !== workspaceId || parsed.convId !== convId)
     throw new Error("Invalid workspace or conversation id");
   let response: Response;
   try {
-    response = await fetch(backend.origin + chatLogPath(taskId, convId), { headers: { cookie: backend.cookie }, signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetch(backend.origin + chatLogPath(workspaceId, convId), { headers: { cookie: backend.cookie }, signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     throw new Error(`Hooivork isn't reachable at ${backend.origin}. Is it running? (${(e as Error).message})`);
   }

@@ -1,20 +1,20 @@
 /* What you typed in the message box but haven't sent yet: one draft per conversation, and any number of drafts for
-   new conversations in the task ("Draft #1", "Draft #2", with ids "new-<hex>", see isValidNewDraftId). Kept in the task's folder
-   (workspaces/<task id>/drafts.json) so it survives a crash or a reload of the browser. See "Drafts" in doc/ui.md.
+   new conversations in the workspace ("Draft #1", "Draft #2", with ids "new-<hex>", see isValidNewDraftId). Kept in the workspace's folder
+   (workspaces/<workspace id>/drafts.json) so it survives a crash or a reload of the browser. See "Drafts" in doc/ui.md.
 
    A draft for a new conversation can have files attached (only Claude's draft_new_conversation attaches them): copies
-   in workspaces/<task id>/drafts/<draft id>/, listed in the draft. Sending the draft moves them to the new
-   conversation (conversations/<conversation id>.files/, see takeDraftFiles), discarding it deletes them.
+   in workspaces/<workspace id>/drafts/<draft id>/, listed in the draft. Sending the draft moves them to the new
+   conversation (conversations/<conversation id>.files/, see takeDraft), discarding it deletes them.
 
    The browser saves a draft a moment after you stop typing, and right away when you switch to another conversation
-   or leave the page. Writes to one task's file run one at a time and replace the file atomically */
+   or leave the page. Writes to one workspace's file run one at a time and replace the file atomically */
 
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { getConversationFilesDir, getDraftFilesDir, getDraftsPath, isValidConversationId, isValidNewDraftId } from "./config.ts";
-import { getConversation, getTask, readState } from "./state.ts";
+import { getConversation, getWorkspace, readState } from "./state.ts";
 import { sniffImageType } from "./imagetool.ts";
 import { describeSentFiles } from "./promptfiles.ts";
 import { maxImageBytes, maxPromptImages, type PromptImage } from "../shared/images.ts";
@@ -32,6 +32,9 @@ export interface Draft {
   /** The files attached to a draft for a new conversation, in its folder (getDraftFilesDir). Only the backend
       changes these: what a browser sends is ignored */
   files?: DraftFile[];
+  /** The title of a draft for a new conversation, shown instead of "Draft #<number>" and given to the conversation
+      when it is sent. Only the backend sets it (`hooivork run --draft --title`): what a browser sends is ignored */
+  name?: string;
 }
 
 export type { DraftFile };
@@ -42,11 +45,14 @@ export const maxDraftFiles = 20;
 export const maxDraftFileBytes = 10 * 1024 * 1024;
 export const maxDraftFilesBytes = 25 * 1024 * 1024;
 
-/** The drafts of a task, by conversation id, or for a new conversation by its draft id ("new-<hex>") */
+/** The drafts of a workspace, by conversation id, or for a new conversation by its draft id ("new-<hex>") */
 export type Drafts = Record<string, Draft>;
 
 /** A draft can't be larger than this */
 export const maxDraftLength = 1_000_000;
+
+/** A draft's title (`name`) can't be longer than this */
+export const maxDraftNameLength = 200;
 
 const directions: Array<Draft["selectionDirection"]> = ["forward", "backward", "none"];
 
@@ -77,23 +83,23 @@ function freeNumber(drafts: Drafts) {
   return number;
 }
 
-/** The pending writes per task, so they run one at a time */
+/** The pending writes per workspace, so they run one at a time */
 const queues = new Map<string, Promise<unknown>>();
 
-function enqueue<T>(taskId: string, work: () => Promise<T>): Promise<T> {
-  const result = (queues.get(taskId) ?? Promise.resolve()).then(work, work);
+function enqueue<T>(workspaceId: string, work: () => Promise<T>): Promise<T> {
+  const result = (queues.get(workspaceId) ?? Promise.resolve()).then(work, work);
   const settled = result.catch(() => undefined);
-  queues.set(taskId, settled);
+  queues.set(workspaceId, settled);
   void settled.then(() => {
-    if (queues.get(taskId) === settled)
-      queues.delete(taskId);
+    if (queues.get(workspaceId) === settled)
+      queues.delete(workspaceId);
   });
   return result;
 }
 
-async function readDrafts(taskId: string): Promise<Drafts> {
+async function readDrafts(workspaceId: string): Promise<Drafts> {
   try {
-    const parsed = JSON.parse(await readFile(getDraftsPath(taskId), "utf8")) as unknown;
+    const parsed = JSON.parse(await readFile(getDraftsPath(workspaceId), "utf8")) as unknown;
     const drafts = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Drafts : {};
     if (Object.hasOwn(drafts, "")) { //the single draft for a new conversation of older versions
       if (!Object.hasOwn(drafts, legacyNewDraftId))
@@ -103,13 +109,13 @@ async function readDrafts(taskId: string): Promise<Drafts> {
     return drafts;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error(`Cannot read the drafts of task ${taskId}: ${(e as Error).message}`);
+      console.error(`Cannot read the drafts of workspace ${workspaceId}: ${(e as Error).message}`);
     return {};
   }
 }
 
-async function writeDrafts(taskId: string, drafts: Drafts) {
-  const file = getDraftsPath(taskId);
+async function writeDrafts(workspaceId: string, drafts: Drafts) {
+  const file = getDraftsPath(workspaceId);
   if (!Object.keys(drafts).length)
     return await rm(file, { force: true });
   await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -136,7 +142,8 @@ function checkDraft(draft: Draft, newDraft?: { drafts: Drafts; stored: Draft | u
     ...newDraft && {
       number: newDraft.stored?.number ?? (isFreeNumber(newDraft.drafts, draft.number) ? draft.number : freeNumber(newDraft.drafts)),
       created: newDraft.stored?.created ?? (typeof draft.created === "string" && !isNaN(Date.parse(draft.created)) ? new Date(draft.created).toISOString() : new Date().toISOString()),
-      ...newDraft.stored?.files?.length && { files: newDraft.stored.files }
+      ...newDraft.stored?.files?.length && { files: newDraft.stored.files },
+      ...newDraft.stored?.name && { name: newDraft.stored.name }
     }
   };
 }
@@ -198,52 +205,52 @@ async function copyAttachments(dir: string, files: Awaited<ReturnType<typeof che
   }
 }
 
-/** Emits "changed" (the task id) when a draft for a new conversation appears or goes away, or the draft of a
-    conversation gets text or loses it: they show in the statuses (see listTasks and listConversations in api.ts). Emits "set" (task id, conversation or draft id, Draft) when a draft was
+/** Emits "changed" (the workspace id) when a draft for a new conversation appears or goes away, or the draft of a
+    conversation gets text or loses it: they show in the statuses (see listWorkspaces and listConversations in api.ts). Emits "set" (workspace id, conversation or draft id, Draft) when a draft was
     written by something else than a browser (Claude's draft_new_conversation, a fork), so the browsers show it */
 export const draftEvents = new EventEmitter;
 
-/** How many drafts for new conversations the task has (their rows in the browser) */
-export async function countNewConversationDrafts(taskId: string) {
-  return newDrafts(await enqueue(taskId, () => readDrafts(taskId))).length;
+/** How many drafts for new conversations the workspace has (their rows in the browser) */
+export async function countNewConversationDrafts(workspaceId: string) {
+  return newDrafts(await enqueue(workspaceId, () => readDrafts(workspaceId))).length;
 }
 
 /** Whether a conversation's draft has text: a message you started typing but haven't sent (its status is then Draft
     instead of Done, see listConversations in api.ts). Only whitespace doesn't count */
 const hasText = (draft: Draft | undefined) => Boolean(draft?.text.trim());
 
-/** What the task's drafts mean for its statuses: how many drafts for new conversations it has, and the ids of the
+/** What the workspace's drafts mean for its statuses: how many drafts for new conversations it has, and the ids of the
     conversations whose draft has text */
-export async function getDraftSummary(taskId: string) {
-  const drafts = await enqueue(taskId, () => readDrafts(taskId));
+export async function getDraftSummary(workspaceId: string) {
+  const drafts = await enqueue(workspaceId, () => readDrafts(workspaceId));
   return {
     newDrafts: newDrafts(drafts).length,
     withText: new Set(Object.entries(drafts).filter(([id, draft]) => !isValidNewDraftId(id) && hasText(draft)).map(([id]) => id))
   };
 }
 
-/** The drafts of the task, after the writes that are still pending (eg. the one a page sent while reloading) */
-export async function getDrafts(taskId: string): Promise<Drafts> {
-  getTask(await readState(), taskId);
-  return await enqueue(taskId, () => readDrafts(taskId));
+/** The drafts of the workspace, after the writes that are still pending (eg. the one a page sent while reloading) */
+export async function getDrafts(workspaceId: string): Promise<Drafts> {
+  getWorkspace(await readState(), workspaceId);
+  return await enqueue(workspaceId, () => readDrafts(workspaceId));
 }
 
-/** Save the draft for a conversation of the task, or (a "new-<hex>" id) a draft for a new conversation. An empty text,
-    or no draft, removes it. The task and conversation must exist: a save that arrives late doesn't bring back a draft
+/** Save the draft for a conversation of the workspace, or (a "new-<hex>" id) a draft for a new conversation. An empty text,
+    or no draft, removes it. The workspace and conversation must exist: a save that arrives late doesn't bring back a draft
     for one that was removed */
-export async function saveDraft(taskId: string, convId: string, draft: Draft | null) {
+export async function saveDraft(workspaceId: string, convId: string, draft: Draft | null) {
   const isNew = isValidNewDraftId(convId);
   if (!isNew && !isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
   if (draft && draft.text !== "")
     checkDraft(draft); //before waiting for the queue
-  await enqueue(taskId, async () => {
+  await enqueue(workspaceId, async () => {
     const state = await readState();
     if (isNew)
-      getTask(state, taskId);
+      getWorkspace(state, workspaceId);
     else
-      getConversation(state, taskId, convId);
-    const drafts = await readDrafts(taskId);
+      getConversation(state, workspaceId, convId);
+    const drafts = await readDrafts(workspaceId);
     const existed = Object.hasOwn(drafts, convId);
     const stored = existed ? drafts[convId] : undefined;
     const checked = draft && draft.text !== "" ? checkDraft(draft, isNew ? { drafts, stored } : undefined)
@@ -255,59 +262,64 @@ export async function saveDraft(taskId: string, convId: string, draft: Draft | n
       delete drafts[convId];
     else
       return;
-    await writeDrafts(taskId, drafts);
+    await writeDrafts(workspaceId, drafts);
     if (isNew ? existed !== Boolean(checked) : hasText(stored) !== hasText(checked ?? undefined))
-      draftEvents.emit("changed", taskId);
+      draftEvents.emit("changed", workspaceId);
   });
 }
 
-/** Add a draft for a new conversation to the task, with the prompt and copies of the files at the absolute paths in
+/** Add a draft for a new conversation to the workspace, with the prompt and copies of the files at the absolute paths in
     `attachments`, for the user to look at and send. It gets the lowest free number. Never touches the drafts that
-    are there already. Returns its id, number and files */
-export async function addNewConversationDraft(taskId: string, text: string, attachments: string[] = []) {
+    are there already. `name`: its title (see Draft). Returns its id, number and files */
+export async function addNewConversationDraft(workspaceId: string, text: string, attachments: string[] = [], name = "") {
   if (!text.trim())
     throw new Error("The prompt is empty");
+  name = name.trim();
+  if (name.length > maxDraftNameLength)
+    throw new Error(`A draft's title can be at most ${maxDraftNameLength} characters`);
   checkDraft({ text, selectionStart: 0, selectionEnd: 0, selectionDirection: "none" });
   const toCopy = await checkAttachments(attachments);
   const id = newDraftId();
-  const draft = await enqueue(taskId, async () => {
-    getTask(await readState(), taskId);
-    const files = toCopy.length ? await copyAttachments(getDraftFilesDir(taskId, id), toCopy) : [];
-    const drafts = await readDrafts(taskId);
+  const draft = await enqueue(workspaceId, async () => {
+    getWorkspace(await readState(), workspaceId);
+    const files = toCopy.length ? await copyAttachments(getDraftFilesDir(workspaceId, id), toCopy) : [];
+    const drafts = await readDrafts(workspaceId);
     const added = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" }, { drafts, stored: undefined });
     if (files.length)
       added.files = files;
+    if (name)
+      added.name = name;
     drafts[id] = added;
-    await writeDrafts(taskId, drafts);
+    await writeDrafts(workspaceId, drafts);
     return added;
   });
-  draftEvents.emit("changed", taskId);
-  draftEvents.emit("set", taskId, id, draft);
+  draftEvents.emit("changed", workspaceId);
+  draftEvents.emit("set", workspaceId, id, draft);
   return { id, number: draft.number!, files: draft.files ?? [] };
 }
 
 /** Throw away a draft for a new conversation, with its files */
-export async function discardDraft(taskId: string, draftId: string) {
-  const dir = getDraftFilesDir(taskId, draftId); //also checks the ids
-  const existed = await enqueue(taskId, async () => {
-    const drafts = await readDrafts(taskId);
+export async function discardDraft(workspaceId: string, draftId: string) {
+  const dir = getDraftFilesDir(workspaceId, draftId); //also checks the ids
+  const existed = await enqueue(workspaceId, async () => {
+    const drafts = await readDrafts(workspaceId);
     const found = Object.hasOwn(drafts, draftId);
     if (found) {
       delete drafts[draftId];
-      await writeDrafts(taskId, drafts);
+      await writeDrafts(workspaceId, drafts);
     }
     await rm(dir, { recursive: true, force: true });
     return found;
   });
   if (existed)
-    draftEvents.emit("changed", taskId);
+    draftEvents.emit("changed", workspaceId);
 }
 
 /** Remove one file from a draft for a new conversation. A draft without text that loses its last file goes away */
-export async function removeDraftFile(taskId: string, draftId: string, name: string) {
-  const dir = getDraftFilesDir(taskId, draftId);
-  const gone = await enqueue(taskId, async () => {
-    const drafts = await readDrafts(taskId);
+export async function removeDraftFile(workspaceId: string, draftId: string, name: string) {
+  const dir = getDraftFilesDir(workspaceId, draftId);
+  const gone = await enqueue(workspaceId, async () => {
+    const drafts = await readDrafts(workspaceId);
     const draft = Object.hasOwn(drafts, draftId) ? drafts[draftId] : undefined;
     if (!draft?.files?.some(file => file.name === name)) //only names it listed: never a path of the browser's
       throw new Error(`The draft has no file '${name}'`);
@@ -320,24 +332,25 @@ export async function removeDraftFile(taskId: string, draftId: string, name: str
       delete drafts[draftId];
       await rm(dir, { recursive: true, force: true });
     }
-    await writeDrafts(taskId, drafts);
+    await writeDrafts(workspaceId, drafts);
     return empty;
   });
   if (gone)
-    draftEvents.emit("changed", taskId);
+    draftEvents.emit("changed", workspaceId);
 }
 
 /** A draft for a new conversation is sent: remove it, and move its files to the conversation that starts
-    (getConversationFilesDir). Returns the files with their new paths, none if the draft is gone or has no files */
-export async function takeDraftFiles(taskId: string, draftId: string, convId: string): Promise<Array<DraftFile & { path: string }>> {
-  const from = getDraftFilesDir(taskId, draftId);
-  const to = getConversationFilesDir(taskId, convId);
-  const { existed, files } = await enqueue(taskId, async () => {
-    const drafts = await readDrafts(taskId);
+    (getConversationFilesDir). Returns the files with their new paths (none if the draft is gone or has no files), and
+    the draft's title ("" if it has none) */
+export async function takeDraft(workspaceId: string, draftId: string, convId: string): Promise<{ files: Array<DraftFile & { path: string }>; name: string }> {
+  const from = getDraftFilesDir(workspaceId, draftId);
+  const to = getConversationFilesDir(workspaceId, convId);
+  const { existed, files, name } = await enqueue(workspaceId, async () => {
+    const drafts = await readDrafts(workspaceId);
     const draft = Object.hasOwn(drafts, draftId) ? drafts[draftId] : undefined;
     if (draft) {
       delete drafts[draftId];
-      await writeDrafts(taskId, drafts);
+      await writeDrafts(workspaceId, drafts);
     }
     let files = draft?.files ?? [];
     if (files.length) {
@@ -349,60 +362,60 @@ export async function takeDraftFiles(taskId: string, draftId: string, convId: st
       });
     } else
       await rm(from, { recursive: true, force: true });
-    return { existed: Boolean(draft), files };
+    return { existed: Boolean(draft), files, name: draft?.name ?? "" };
   });
   if (existed)
-    draftEvents.emit("changed", taskId);
-  return files.map(file => ({ ...file, path: path.join(to, file.name) }));
+    draftEvents.emit("changed", workspaceId);
+  return { files: files.map(file => ({ ...file, path: path.join(to, file.name) })), name };
 }
 
-/** Put a text in the draft of a conversation of the task (eg. a fork's, see forkConversation in api.ts), with the cursor
+/** Put a text in the draft of a conversation of the workspace (eg. a fork's, see forkConversation in api.ts), with the cursor
     at its end, and show it in the browsers */
-export async function setConversationDraft(taskId: string, convId: string, text: string) {
+export async function setConversationDraft(workspaceId: string, convId: string, text: string) {
   const draft = checkDraft({ text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
-  const hadText = await enqueue(taskId, async () => {
-    getConversation(await readState(), taskId, convId);
-    const drafts = await readDrafts(taskId);
+  const hadText = await enqueue(workspaceId, async () => {
+    getConversation(await readState(), workspaceId, convId);
+    const drafts = await readDrafts(workspaceId);
     const had = hasText(drafts[convId]);
     drafts[convId] = draft;
-    await writeDrafts(taskId, drafts);
+    await writeDrafts(workspaceId, drafts);
     return had;
   });
-  draftEvents.emit("set", taskId, convId, draft);
+  draftEvents.emit("set", workspaceId, convId, draft);
   if (hadText !== hasText(draft))
-    draftEvents.emit("changed", taskId);
+    draftEvents.emit("changed", workspaceId);
 }
 
-/** Remove the draft of a conversation that is removed from the task */
-export async function removeDraft(taskId: string, convId: string) {
-  await enqueue(taskId, async () => {
-    const drafts = await readDrafts(taskId);
+/** Remove the draft of a conversation that is removed from the workspace */
+export async function removeDraft(workspaceId: string, convId: string) {
+  await enqueue(workspaceId, async () => {
+    const drafts = await readDrafts(workspaceId);
     if (!Object.hasOwn(drafts, convId))
       return;
     delete drafts[convId];
-    await writeDrafts(taskId, drafts);
+    await writeDrafts(workspaceId, drafts);
   });
 }
 
-/** Move the draft of a conversation along when it moves to another task */
-export async function moveDraft(taskId: string, convId: string, targetTaskId: string) {
-  const draft = await enqueue(taskId, async () => {
-    const drafts = await readDrafts(taskId);
+/** Move the draft of a conversation along when it moves to another workspace */
+export async function moveDraft(workspaceId: string, convId: string, targetWorkspaceId: string) {
+  const draft = await enqueue(workspaceId, async () => {
+    const drafts = await readDrafts(workspaceId);
     const moving = Object.hasOwn(drafts, convId) ? drafts[convId] : undefined;
     if (moving) {
       delete drafts[convId];
-      await writeDrafts(taskId, drafts);
+      await writeDrafts(workspaceId, drafts);
     }
     return moving;
   });
   if (draft) {
-    await enqueue(targetTaskId, async () => {
-      const drafts = await readDrafts(targetTaskId);
+    await enqueue(targetWorkspaceId, async () => {
+      const drafts = await readDrafts(targetWorkspaceId);
       drafts[convId] = draft;
-      await writeDrafts(targetTaskId, drafts);
+      await writeDrafts(targetWorkspaceId, drafts);
     });
     if (hasText(draft))
-      draftEvents.emit("changed", targetTaskId);
+      draftEvents.emit("changed", targetWorkspaceId);
   }
 }
 

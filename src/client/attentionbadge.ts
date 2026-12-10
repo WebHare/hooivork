@@ -1,4 +1,4 @@
-/* Shows how many conversations wait for you (see listTasks' `waiting`) in the browser tab: in its title, eg.
+/* Shows how many conversations wait for you (see listWorkspaces' `waiting`) in the browser tab: in its title, eg.
    "(3) Hooivork", and as a badge on the favicon. An installed app also gets the number on its dock or taskbar icon,
    where the browser supports that. See doc/ui.md */
 

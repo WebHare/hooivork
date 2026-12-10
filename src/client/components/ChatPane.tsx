@@ -37,7 +37,7 @@ function describeActivity(activity: string) {
     user (a question or a permission request, or the turn ends): then what changed in the files may have changed.
     `onContext` gets the conversation's context and prompt cache stats whenever they change (null before the first
     response), and whether a turn runs */
-export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { taskId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
+export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { workspaceId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [context, setContext] = useState<ContextStats | null>(null);
   const [turns, setTurns] = useState<TurnUsage[]>([]);
@@ -83,7 +83,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
 
     const fetcher = createVersionedFetcher({
       fetch: async () => {
-        const chat = await api.getChat({ taskId, convId });
+        const chat = await api.getChat({ workspaceId, convId });
         return { version: chat.transcriptVersion, items: chat.items, context: chat.context, turns: chat.turns };
       },
       onResult: chat => {
@@ -115,7 +115,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
       unlisten();
       socket.send({ type: "chat.watch", convId: null });
     };
-  }, [taskId, convId]);
+  }, [workspaceId, convId]);
 
   const suggestion = live && !live.running ? live.suggestion : "";
   useEffect(() => {
@@ -202,8 +202,8 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
   //Without an editor (no plugin adds one) there is no Open in editor
   const canOpen = useCanOpenInEditor();
   const viewerSource: ViewerSource = {
-    loadFile: (file, line) => api.getFileView({ taskId, convId, path: file, line }),
-    loadDiff: file => api.getFileDiff({ taskId, convId, path: file }),
+    loadFile: (file, line) => api.getFileView({ workspaceId, convId, path: file, line }),
+    loadDiff: file => api.getFileDiff({ workspaceId, convId, path: file }),
     openInEditor: canOpen ? openInEditor : undefined
   };
 
@@ -299,7 +299,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
     ];
     setMenu({ items, position });
     //The permalink needs git: add it when it's known
-    api.getFileWebLink({ taskId, convId, path: file, line, endLine }).then(webLink => {
+    api.getFileWebLink({ workspaceId, convId, path: file, line, endLine }).then(webLink => {
       if (webLink)
         setMenu(current => current?.items === items
           ? { position, items: [...items, { label: `Copy ${webLink.kind} link`, action: () => void navigator.clipboard.writeText(webLink.url) }] }
@@ -389,7 +389,7 @@ export function ChatPane({ taskId, convId, onSuggestion, onFork, onCancelQueued,
         {renderEntries()}
         {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
         {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
-        {live?.requests.map(request => <RequestCard key={request.id} taskId={taskId} convId={convId} request={request} />)}
+        {live?.requests.map(request => <RequestCard key={request.id} workspaceId={workspaceId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
         {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
           {onCancelQueued && <button className="chat__queued-cancel" title="Cancel this message and put it back in the message box" aria-label="Cancel this message" onClick={() => onCancelQueued(message.id)}>✕</button>}

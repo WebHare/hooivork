@@ -6,7 +6,7 @@
 import type * as http from "node:http";
 import type { Auth } from "./auth.ts";
 import { getChatLogDownload } from "./chatlog.ts";
-import { isValidConversationId, isValidTaskId } from "./config.ts";
+import { isValidConversationId, isValidWorkspaceId } from "./config.ts";
 import { attachmentHeader, parseChatLogPath } from "../shared/chatlog.ts";
 import { maxImageBytes, maxPromptImages } from "../shared/images.ts";
 import { maxPromptFilesBytes } from "../shared/files.ts";
@@ -39,11 +39,11 @@ async function readBody(req: http.IncomingMessage): Promise<unknown> {
   return text ? JSON.parse(text) : undefined;
 }
 
-/** GET /conversation-log/<task id>/<conversation id>: the conversation's HTML log as a file to save */
-async function sendChatLog(res: http.ServerResponse, taskId: string, convId: string) {
-  if (!isValidTaskId(taskId) || !isValidConversationId(convId))
+/** GET /conversation-log/<workspace id>/<conversation id>: the conversation's HTML log as a file to save */
+async function sendChatLog(res: http.ServerResponse, workspaceId: string, convId: string) {
+  if (!isValidWorkspaceId(workspaceId) || !isValidConversationId(convId))
     return sendText(res, 400, "Invalid workspace or conversation id");
-  const log = await getChatLogDownload(taskId, convId);
+  const log = await getChatLogDownload(workspaceId, convId);
   if (!log)
     return sendText(res, 404, "This conversation has no log yet: it is written when Claude's first turn ends");
   res.writeHead(200, {
@@ -153,7 +153,7 @@ export function createRequestHandler({ auth, api, mcpSignInCallback, fallback }:
       if (log) {
         if (req.method !== "GET")
           return sendText(res, 405, "Method not allowed");
-        return await sendChatLog(res, log.taskId, log.convId);
+        return await sendChatLog(res, log.workspaceId, log.convId);
       }
 
       fallback(req, res);

@@ -1,4 +1,4 @@
-/* The lists of the UI (tasks, conversations, todo items), on React Aria's Table. It adds what all our lists share:
+/* The lists of the UI (workspaces, conversations, todo items), on React Aria's Table. It adds what all our lists share:
    - one selected row, which follows the keyboard and the mouse
    - columns you can resize, remembered in this browser per list
    - one column (the first with an "fr" width, otherwise the first) stretches so the list fills its width; the width
@@ -218,7 +218,7 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
 
   const selectedRow = sortedRows.find(row => rowKey(row) === selected);
 
-  //Keep the selected row in view when it changes from outside (a new task is selected) or the list is sorted again
+  //Keep the selected row in view when it changes from outside (a new workspace is selected) or the list is sorted again
   const selectedIdx = selectedRow ? sortedRows.indexOf(selectedRow) : -1;
   useEffect(() => {
     if (selectedIdx >= 0)

@@ -3,7 +3,7 @@
 A terminal conversation is a bash shell (Apple's `/bin/bash` 3.2) in the browser. Next to the terminal is a log of
 the commands entered; clicking one scrolls to it and selects its output.
 
-A terminal is its recorded output, not a process. Its folder `~/.hooivork/workspaces/<task id>/terminals/<conversation id>/`
+A terminal is its recorded output, not a process. Its folder `~/.hooivork/workspaces/<workspace id>/terminals/<conversation id>/`
 holds:
 
 - `output.log`: everything the shell wrote, append-only, including the escape codes. Replaying it rebuilds the screen
@@ -54,7 +54,7 @@ attention. That gives the terminal's status in the conversation list:
 - A command ending, or the shell exiting by itself (not stopped or removed), makes the terminal unread if nobody
   is looking at it, as a Claude turn ending does (see "Unread" in [conversations.md](conversations.md)).
 - Full-screen and long-running programs (vim, less, `claude`, a dev server) are "Running" until they exit, and
-  keep the task at Working.
+  keep the workspace at Working.
 - Inside ssh or another shell without our rcfile there are no shell integration codes: the status stays at what
   the outer shell reported.
 - The state is kept in memory only. That's enough: the shells end with the backend.
@@ -74,12 +74,12 @@ An archived terminal (see "Archiving conversations and terminals" in [ui.md](ui.
 browser shows that it is archived instead of the Resume button, and the backend refuses `term.open` for it. Only a
 terminal whose shell has ended can be archived.
 
-Stop ends the shell and keeps the log. Removing the terminal from its task, or deleting the task, ends the shell
+Stop ends the shell and keeps the log. Removing the terminal from its workspace, or deleting the workspace, ends the shell
 and deletes the log.
 
 A terminal whose shell doesn't run can move to another workspace (see "Moving a conversation" in [ui.md](ui.md)):
-its folder (`output.log`, `history`, `meta.json`) moves to the new task's folder, and resuming starts the new shell
-there. While its shell runs it can't move, as the shell writes its log and history in the old task's folder.
+its folder (`output.log`, `history`, `meta.json`) moves to the new workspace's folder, and resuming starts the new shell
+there. While its shell runs it can't move, as the shell writes its log and history in the old workspace's folder.
 
 ## In the browser
 

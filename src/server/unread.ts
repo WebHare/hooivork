@@ -19,12 +19,12 @@ function report(e: Error) {
   console.error(`Cannot update the unread flag: ${e.message}`);
 }
 
-/** `runners` emit "turnEnded" (taskId, convId): the ConversationRunner and the TerminalRunner. Or "unblocked"
-    (taskId, convId): the BlockerRunner, when a blocker was resolved or stopped */
+/** `runners` emit "turnEnded" (workspaceId, convId): the ConversationRunner and the TerminalRunner. Or "unblocked"
+    (workspaceId, convId): the BlockerRunner, when a blocker was resolved or stopped */
 export function trackUnread(runners: EventEmitter[], viewers: Viewers) {
   for (const runner of runners) {
     for (const event of ["turnEnded", "unblocked"])
-      runner.on(event, (_taskId: string, convId: string) => {
+      runner.on(event, (_workspaceId: string, convId: string) => {
         if (!viewers.isSeen(convId))
           setUnread(convId, true).catch(report);
       });

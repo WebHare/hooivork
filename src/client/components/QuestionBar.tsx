@@ -7,7 +7,7 @@ import type { ConversationItem, Run } from "../conversations.ts";
 export function QuestionBar({ conversation, run }: { conversation: ConversationItem; run: Run }) {
   if (!conversation.question)
     return null;
-  const ids = { taskId: conversation.taskId, convId: conversation.id };
+  const ids = { workspaceId: conversation.workspaceId, convId: conversation.id };
   return (
     <div className="pane__bar question-bar">
       <div className="question-bar__text">

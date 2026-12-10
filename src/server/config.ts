@@ -4,9 +4,9 @@
      config.yml                       settings, see Config
      settings.yml                     the settings changed in the UI, see settings.ts
      plugins.yml                      the enabled plugins and their settings, see plugins.ts
-     workspaces.yml                   the tasks and their folders, see state.ts
+     workspaces.yml                   the workspaces and their folders, see state.ts
      token                            the access token, see auth.ts
-     workspaces/<task id>/            everything else of one task
+     workspaces/<workspace id>/            everything else of one workspace
        conversations.yml              its conversations, see state.ts
        todos.yml                      its todo list, see state.ts
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
@@ -52,18 +52,18 @@ export const paths = {
   settings: path.join(homeDir, "settings.yml"),
   plugins: path.join(homeDir, "plugins.yml"),
   models: path.join(homeDir, "models.json"),
-  tasksFile: path.join(homeDir, "workspaces.yml"),
+  workspacesFile: path.join(homeDir, "workspaces.yml"),
   token: path.join(homeDir, "token"),
-  tasksDir: path.join(homeDir, "workspaces")
+  workspacesDir: path.join(homeDir, "workspaces")
 };
 
-const taskIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const conversationIdPattern = /^[a-z0-9]{1,64}$/;
 
 /* Ids become folder names and also arrive from the browser, so they are checked wherever they turn into a path */
 
-export function isValidTaskId(id: unknown): id is string {
-  return typeof id === "string" && taskIdPattern.test(id);
+export function isValidWorkspaceId(id: unknown): id is string {
+  return typeof id === "string" && workspaceIdPattern.test(id);
 }
 
 export function isValidConversationId(id: unknown): id is string {
@@ -77,40 +77,40 @@ export function isValidNewDraftId(id: unknown): id is string {
   return typeof id === "string" && newDraftIdPattern.test(id);
 }
 
-/** The folder for the big things of a task */
-export function getTaskDir(taskId: string) {
-  if (!isValidTaskId(taskId))
-    throw new Error(`Invalid task id '${taskId}'`);
-  return path.join(paths.tasksDir, taskId);
+/** The folder for the big things of a workspace */
+export function getWorkspaceDir(workspaceId: string) {
+  if (!isValidWorkspaceId(workspaceId))
+    throw new Error(`Invalid workspace id '${workspaceId}'`);
+  return path.join(paths.workspacesDir, workspaceId);
 }
 
 /** The folder for the log of a terminal */
-export function getTerminalDir(taskId: string, convId: string) {
+export function getTerminalDir(workspaceId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
-  return path.join(getTaskDir(taskId), "terminals", convId);
+  return path.join(getWorkspaceDir(workspaceId), "terminals", convId);
 }
 
 /** The readable log of a Claude conversation, see chatlog.ts */
-export function getConversationLogPath(taskId: string, convId: string) {
+export function getConversationLogPath(workspaceId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
-  return path.join(getTaskDir(taskId), "conversations", `${convId}.html`);
+  return path.join(getWorkspaceDir(workspaceId), "conversations", `${convId}.html`);
 }
 
 /** The files handed over with a conversation: those sent along with its messages (see promptfiles.ts), and those
     that came with the draft it was started from (see drafts.ts) */
-export function getConversationFilesDir(taskId: string, convId: string) {
+export function getConversationFilesDir(workspaceId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
-  return path.join(getTaskDir(taskId), "conversations", `${convId}.files`);
+  return path.join(getWorkspaceDir(workspaceId), "conversations", `${convId}.files`);
 }
 
 /** The history of the checks of a conversation's blockers, a folder per blocker (see blockers.ts) */
-export function getBlockersDir(taskId: string, convId: string) {
+export function getBlockersDir(workspaceId: string, convId: string) {
   if (!isValidConversationId(convId))
     throw new Error(`Invalid conversation id '${convId}'`);
-  return path.join(getTaskDir(taskId), "conversations", `${convId}.blockers`);
+  return path.join(getWorkspaceDir(workspaceId), "conversations", `${convId}.blockers`);
 }
 
 const blockerIdPattern = /^[0-9a-f]{12}$/;
@@ -120,22 +120,22 @@ export function isValidBlockerId(id: unknown): id is string {
 }
 
 /** The history of the checks of one blocker: a file per check */
-export function getBlockerDir(taskId: string, convId: string, blockerId: string) {
+export function getBlockerDir(workspaceId: string, convId: string, blockerId: string) {
   if (!isValidBlockerId(blockerId))
     throw new Error(`Invalid blocker id '${blockerId}'`);
-  return path.join(getBlockersDir(taskId, convId), blockerId);
+  return path.join(getBlockersDir(workspaceId, convId), blockerId);
 }
 
 /** The files attached to a draft for a new conversation, see drafts.ts */
-export function getDraftFilesDir(taskId: string, draftId: string) {
+export function getDraftFilesDir(workspaceId: string, draftId: string) {
   if (!isValidNewDraftId(draftId))
     throw new Error(`Invalid draft id '${draftId}'`);
-  return path.join(getTaskDir(taskId), "drafts", draftId);
+  return path.join(getWorkspaceDir(workspaceId), "drafts", draftId);
 }
 
-/** The drafts of a task's messages, see drafts.ts */
-export function getDraftsPath(taskId: string) {
-  return path.join(getTaskDir(taskId), "drafts.json");
+/** The drafts of a workspace's messages, see drafts.ts */
+export function getDraftsPath(workspaceId: string) {
+  return path.join(getWorkspaceDir(workspaceId), "drafts.json");
 }
 
 /** Where the data was kept before Hooivork was renamed from UniCoder */
@@ -152,7 +152,7 @@ export async function migrateLegacyHomeDir(from: string, to: string) {
 
 /** Rename what used to be called after tasks (tasks.yml, its backup and tasks/) to their names after workspaces, in
     the data folder `home`. Each one only when its new name doesn't exist yet. Returns what was renamed */
-export async function migrateTaskNames(home: string) {
+export async function renameOldTaskFiles(home: string) {
   const renamed: string[] = [];
   for (const [from, to] of [["tasks.yml", "workspaces.yml"], ["tasks.yml.pre-merge", "workspaces.yml.pre-merge"], ["tasks", "workspaces"]]) {
     if (existsSync(path.join(home, from)) && !existsSync(path.join(home, to))) {
@@ -167,9 +167,9 @@ export async function ensureHomeDir() {
   //Only for the default place: with HOOIVORK_HOME you chose the folder yourself
   if (!process.env.HOOIVORK_HOME && await migrateLegacyHomeDir(legacyHomeDir, homeDir))
     console.log(`Moved ${legacyHomeDir} to ${homeDir} (Hooivork was called UniCoder before)`);
-  for (const from of await migrateTaskNames(homeDir))
+  for (const from of await renameOldTaskFiles(homeDir))
     console.log(`Renamed ${path.join(homeDir, from)} (now named after workspaces)`);
-  await mkdir(paths.tasksDir, { recursive: true, mode: 0o700 });
+  await mkdir(paths.workspacesDir, { recursive: true, mode: 0o700 });
 }
 
 export async function loadConfig(): Promise<Config> {

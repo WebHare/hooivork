@@ -19,7 +19,7 @@ import { TerminalPane } from "./TerminalPane.tsx";
 
 export interface ConversationPaneProps {
   /** The workspace, "" if none is selected */
-  taskId: string;
+  workspaceId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
   /** Whether the git changes above a Claude conversation are shown (the toolbar's Changes button) */
@@ -60,24 +60,24 @@ export interface ConversationPaneProps {
   run: Run;
 }
 
-export function ConversationPane({ taskId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
+export function ConversationPane({ workspaceId, hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
   const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
   const handledFocusRequest = useRef(0);
   /** The commit list of the selected git checkout, and the entry shown in it */
-  const commitEntries = useCommitEntries(taskId, diffFolder, changesRefreshKey);
+  const commitEntries = useCommitEntries(workspaceId, diffFolder, changesRefreshKey);
   const shownCommit = shownEntryKey(commitEntries.entries, selectedCommit);
 
   if (conversation?.type === "terminal")
-    return <div className="pane"><TerminalPane taskId={taskId} convId={conversation.id} archived={Boolean(conversation.archived)} /></div>;
+    return <div className="pane"><TerminalPane workspaceId={workspaceId} convId={conversation.id} archived={Boolean(conversation.archived)} /></div>;
 
-  const chat = conversation && <ChatPane taskId={taskId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
-    onFork={messageId => void run(async () => onForked(await api.forkConversation({ taskId, convId: conversation.id, messageId })))}
+  const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
+    onFork={messageId => void run(async () => onForked(await api.forkConversation({ workspaceId, convId: conversation.id, messageId })))}
     onCancelQueued={messageId => void run(async () => {
       //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
-      const { text, images, files } = await api.cancelQueuedMessage({ taskId, convId: conversation.id, messageId });
-      restoreToDraft({ taskId, convId: conversation.id }, text, [...fromPromptImages(images), ...fromPromptFiles(files)]);
+      const { text, images, files } = await api.cancelQueuedMessage({ workspaceId, convId: conversation.id, messageId });
+      restoreToDraft({ workspaceId, convId: conversation.id }, text, [...fromPromptImages(images), ...fromPromptFiles(files)]);
     })} />;
 
   /* For a Claude conversation, above the chat: the folders, the commit list and the changed files on the left, the diff
@@ -87,15 +87,15 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
     <Layout id="conversation-changes" orientation="vertical" sizes={[40, 60]}>{[
       <Layout key="top" id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
         <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[
-          <FolderList key="folders" taskId={taskId} convId={conversation.id} folders={folders} selected={selectedFolder} onSelect={onFolderSelect} run={run} />,
+          <FolderList key="folders" workspaceId={workspaceId} convId={conversation.id} folders={folders} selected={selectedFolder} onSelect={onFolderSelect} run={run} />,
           diffFolder
             ? <CommitList key="commits" entries={commitEntries.entries} error={commitEntries.error} selected={shownCommit} onSelect={onCommitSelect} />
             : <div key="commits" className="pane"><div className="empty">{selectedFolderRow ? "This folder isn't a git checkout" : "Select a folder"}</div></div>,
           diffFolder
-            ? <ChangedFiles key="files" taskId={taskId} folder={diffFolder} source={shownCommit} selectedFile={selectedFile} onFileChange={onFileChange} refreshKey={changesRefreshKey} />
+            ? <ChangedFiles key="files" workspaceId={workspaceId} folder={diffFolder} source={shownCommit} selectedFile={selectedFile} onFileChange={onFileChange} refreshKey={changesRefreshKey} />
             : <div key="files" className="pane" />
         ]}</Layout>,
-        <FileDiff key="diff" taskId={taskId} folder={diffFolder} source={shownCommit} file={diffFolder ? selectedFile : ""} refreshKey={changesRefreshKey} />
+        <FileDiff key="diff" workspaceId={workspaceId} folder={diffFolder} source={shownCommit} file={diffFolder ? selectedFile : ""} refreshKey={changesRefreshKey} />
       ]}</Layout>,
       <div key="chat" className="pane">{chat}</div>
     ]}</Layout>
@@ -105,7 +105,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
     <div className="pane">
       {conversation
         ? changesSection || chat
-        : <div className="empty">{!taskId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
+        : <div className="empty">{!workspaceId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation && <BlockerBar conversation={conversation} run={run} />}
       {conversation && <QuestionBar conversation={conversation} run={run} />}
       {conversation?.archived
@@ -113,7 +113,7 @@ export function ConversationPane({ taskId, hasWorkspace, changesShown = true, co
           <span>This conversation is archived, and read-only.</span>
           <button onClick={() => onUnarchive(conversation)}>Unarchive</button>
         </div>
-        : <MessageBox taskId={taskId} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
+        : <MessageBox workspaceId={workspaceId} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
           handledFocusRequest={handledFocusRequest} suggestion={suggestion} context={context} onNewConversation={onNewConversation} onStarted={onStarted} onArchive={onArchive} run={run} />}
     </div>
   );

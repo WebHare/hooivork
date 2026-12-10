@@ -6,7 +6,7 @@ import { models, permissionModes } from "../../shared/conversations.ts";
 import { api, type ConversationRow } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
 
-export function ConversationDialog({ taskId, conversation, onClose }: { taskId: string; conversation: ConversationRow; onClose: () => void }) {
+export function ConversationDialog({ workspaceId, conversation, onClose }: { workspaceId: string; conversation: ConversationRow; onClose: () => void }) {
   const claude = conversation.type === "claude" ? conversation : null;
   //A name that follows Claude's title shows as empty, with that title as placeholder
   const initialName = claude?.nameFromClaude ? "" : conversation.name;
@@ -14,7 +14,7 @@ export function ConversationDialog({ taskId, conversation, onClose }: { taskId: 
 
   async function save() {
     if (name !== initialName && !conversation.archived)
-      await api.updateConversation({ taskId, convId: conversation.id, name });
+      await api.updateConversation({ workspaceId, convId: conversation.id, name });
   }
 
   return (

@@ -77,7 +77,7 @@ export function showTestNotification(): Promise<string> {
 /** The notification shown per conversation (one at a time: a newer one replaces it, as they share a tag) */
 const shown = new Map<string, Notification>();
 
-function show(msg: NotifyMessage, onOpen: (taskId: string, convId: string) => void) {
+function show(msg: NotifyMessage, onOpen: (workspaceId: string, convId: string) => void) {
   let notification: Notification;
   try {
     notification = new Notification(msg.title, notificationOptions(msg.body, `hooivork-${msg.convId}`));
@@ -88,7 +88,7 @@ function show(msg: NotifyMessage, onOpen: (taskId: string, convId: string) => vo
   notification.onclick = () => {
     window.focus();
     notification.close();
-    onOpen(msg.taskId, msg.convId);
+    onOpen(msg.workspaceId, msg.convId);
   };
   notification.onclose = () => {
     if (shown.get(msg.convId) === notification)
@@ -98,7 +98,7 @@ function show(msg: NotifyMessage, onOpen: (taskId: string, convId: string) => vo
 
 /** Show the backend's notify messages while the user is away. `onOpen` selects the conversation when the user clicks
     a notification. Returns the function to stop */
-export function listenForNotifications(onOpen: (taskId: string, convId: string) => void) {
+export function listenForNotifications(onOpen: (workspaceId: string, convId: string) => void) {
   return socket.subscribe(msg => {
     if (msg.type === "notify" && isNotificationsOn() && getNotificationSupport() === "granted" && isAway())
       show(msg, onOpen);

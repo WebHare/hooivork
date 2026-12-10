@@ -6,15 +6,15 @@ import { Dialog, Field } from "./Dialog.tsx";
 import { AddFolder } from "./AddFolder.tsx";
 
 /** A new workspace's title and folders to start the dialog with */
-export interface NewTaskPrefill {
+export interface NewWorkspacePrefill {
   title: string;
   folders: Array<{ type: string; value: string }>;
 }
 
-/** `taskId` empty: add a new workspace, and call `onAdded` with its id. `prefill`: fill in a new workspace's title and
+/** `workspaceId` empty: add a new workspace, and call `onAdded` with its id. `prefill`: fill in a new workspace's title and
     folders (eg. from the welcome page) */
-export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: string; prefill?: NewTaskPrefill; onClose: () => void; onAdded?: (taskId: string) => void }) {
-  const [loaded, setLoaded] = useState(!taskId && !prefill);
+export function WorkspaceDialog({ workspaceId, prefill, onClose, onAdded }: { workspaceId: string; prefill?: NewWorkspacePrefill; onClose: () => void; onAdded?: (workspaceId: string) => void }) {
+  const [loaded, setLoaded] = useState(!workspaceId && !prefill);
   const [title, setTitle] = useState("");
   /** The primary folder first, with what they resolve to */
   const [folders, setFolders] = useState<FolderInfo[]>([]);
@@ -24,16 +24,16 @@ export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: stri
   useEffect(() => {
     let stopped = false;
     Promise.all([
-      taskId ? api.getTask({ taskId }) : null,
+      workspaceId ? api.getWorkspace({ workspaceId }) : null,
       api.getWorkFolderTypes(),
-      !taskId && prefill ? api.resolveFolders({ folders: prefill.folders }) : null
-    ]).then(([task, loadedTypes, prefilledFolders]) => {
+      !workspaceId && prefill ? api.resolveFolders({ folders: prefill.folders }) : null
+    ]).then(([workspace, loadedTypes, prefilledFolders]) => {
       if (stopped)
         return;
       setTypes(loadedTypes);
-      if (task) {
-        setTitle(task.title);
-        setFolders(task.folders);
+      if (workspace) {
+        setTitle(workspace.title);
+        setFolders(workspace.folders);
       } else if (prefill && prefilledFolders) {
         setTitle(prefill.title);
         setFolders(prefilledFolders);
@@ -44,9 +44,9 @@ export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: stri
       stopped = true;
     };
     //prefill is only read when the dialog opens
-  }, [taskId]);
+  }, [workspaceId]);
 
-  const dialogTitle = taskId ? "Workspace properties" : "New workspace";
+  const dialogTitle = workspaceId ? "Workspace properties" : "New workspace";
   if (loadError)
     return <Dialog title={dialogTitle} onSubmit={async () => { }} onClose={onClose}><div className="error">{loadError}</div></Dialog>;
   if (!loaded)
@@ -54,10 +54,10 @@ export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: stri
 
   async function submit() {
     const chosen = folders.map(f => ({ type: f.type, value: f.value }));
-    if (taskId)
-      await api.updateTask({ taskId, title, folders: chosen });
+    if (workspaceId)
+      await api.updateWorkspace({ workspaceId, title, folders: chosen });
     else
-      onAdded?.(await api.addTask({ title, folders: chosen }));
+      onAdded?.(await api.addWorkspace({ title, folders: chosen }));
   }
 
   /** Add a folder after the others. The first one also gives a new workspace its title */
@@ -70,9 +70,9 @@ export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: stri
   }
 
   return (
-    <Dialog title={dialogTitle} okLabel={taskId ? "OK" : "Add"} onClose={onClose} onSubmit={submit}>
+    <Dialog title={dialogTitle} okLabel={workspaceId ? "OK" : "Add"} onClose={onClose} onSubmit={submit}>
       <Field label="Title">
-        <input type="text" value={title} onChange={e => setTitle(e.target.value)} required autoFocus={Boolean(taskId)} />
+        <input type="text" value={title} onChange={e => setTitle(e.target.value)} required autoFocus={Boolean(workspaceId)} />
       </Field>
       <div className="field">
         <span className="field__label">Folders</span>
@@ -80,14 +80,14 @@ export function TaskDialog({ taskId, prefill, onClose, onAdded }: { taskId: stri
           Conversations and terminals start in the primary folder. Claude may also work in the other folders, and
           follows the CLAUDE.md files in them.
         </div>
-        <TaskFolders folders={folders} types={types} onChange={setFolders} onAdd={addFolder} />
+        <WorkspaceFolders folders={folders} types={types} onChange={setFolders} onAdd={addFolder} />
       </div>
     </Dialog>
   );
 }
 
 /** The folders of a workspace: make one primary, remove one, add one */
-function TaskFolders({ folders, types, onChange, onAdd }: {
+function WorkspaceFolders({ folders, types, onChange, onAdd }: {
   folders: FolderInfo[];
   types: WorkFolderTypeInfo[];
   onChange: (folders: FolderInfo[]) => void;

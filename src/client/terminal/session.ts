@@ -36,7 +36,7 @@ function decodeCommand(text: string) {
 }
 
 export class TerminalSession {
-  readonly taskId: string;
+  readonly workspaceId: string;
   readonly convId: string;
   private ui: TerminalElements;
   private term: Terminal;
@@ -62,10 +62,10 @@ export class TerminalSession {
   private resizeObserver: ResizeObserver;
   private cleanup: Array<() => void> = [];
 
-  constructor(ui: TerminalElements, taskId: string, convId: string, archived: boolean) {
+  constructor(ui: TerminalElements, workspaceId: string, convId: string, archived: boolean) {
     this.ui = ui;
     this.archived = archived;
-    this.taskId = taskId;
+    this.workspaceId = workspaceId;
     this.convId = convId;
     this.term = new Terminal({
       scrollback: 100_000,
@@ -115,7 +115,7 @@ export class TerminalSession {
   /** Ask the backend for the output from where we are. Also used to continue after reconnecting */
   private attach() {
     this.attachId = ++lastAttachId;
-    socket.send({ type: "term.attach", terminal: { taskId: this.taskId, convId: this.convId, offset: this.offset, attachId: this.attachId } });
+    socket.send({ type: "term.attach", terminal: { workspaceId: this.workspaceId, convId: this.convId, offset: this.offset, attachId: this.attachId } });
   }
 
   private onMessage(msg: ServerMessage) {

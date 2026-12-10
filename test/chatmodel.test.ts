@@ -33,9 +33,9 @@ function writeTranscript(entries: Array<Record<string, unknown>>) {
 
 /** A background task's notification as Claude Code writes it: in the user's role, marked by its origin */
 const notification = `<task-notification>
-<task-id>bwvh81k2n</task-id>
+<workspace-id>bwvh81k2n</workspace-id>
 <tool-use-id>toolu_1</tool-use-id>
-<output-file>/tmp/tasks/bwvh81k2n.output</output-file>
+<output-file>/tmp/workspaces/bwvh81k2n.output</output-file>
 <status>completed</status>
 <summary>Background command "Wait 5 seconds" completed (exit code 0)</summary>
 </task-notification>`;
@@ -46,7 +46,7 @@ test("Task notifications in the transcript are notices, not user messages", asyn
     { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "sleep 5", run_in_background: true } }] } },
     { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "Command running in background with ID: bwvh81k2n." }] } },
     { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Started the wait." }] } },
-    { type: "user", message: { role: "user", content: notification }, origin: { kind: "task-notification", producer: "session-task" }, promptSource: "system" },
+    { type: "user", message: { role: "user", content: notification }, origin: { kind: "task-notification", producer: "session-workspace" }, promptSource: "system" },
     { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "The 5 seconds are up." }] } }
   ]);
 

@@ -6,7 +6,7 @@
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { getConversation, getTask, readState, updateState, type WorkLocation } from "./state.ts";
+import { getConversation, getWorkspace, readState, updateState, type WorkLocation } from "./state.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -21,11 +21,11 @@ async function git(dir: string, ...args: string[]): Promise<string> {
 }
 
 /** The work locations of a conversation, in the order they were listed. Without a conversation: those of all the
-    task's conversations (each checkout once), which are the ones its changes may be looked at in (see git.ts) */
-export async function listWorkLocations(taskId: string, convId?: string): Promise<WorkLocationInfo[]> {
+    workspace's conversations (each checkout once), which are the ones its changes may be looked at in (see git.ts) */
+export async function listWorkLocations(workspaceId: string, convId?: string): Promise<WorkLocationInfo[]> {
   const state = await readState();
-  const task = getTask(state, taskId);
-  const conversations = convId ? [getConversation(state, taskId, convId)] : task.conversations;
+  const workspace = getWorkspace(state, workspaceId);
+  const conversations = convId ? [getConversation(state, workspaceId, convId)] : workspace.conversations;
   const locations = conversations.flatMap(c => c.workLocations ?? []).filter((l, index, all) => all.findIndex(o => o.path === l.path) === index);
   return await Promise.all(locations.map(async location => ({
     ...location,
@@ -35,7 +35,7 @@ export async function listWorkLocations(taskId: string, convId?: string): Promis
 
 /** List the git checkout that `folder` is in (its top folder, so a subfolder lists the checkout) for a conversation.
     Listing one that is listed already only updates its branch. Returns the top folder */
-export async function addWorkLocation(taskId: string, convId: string, folder: string): Promise<string> {
+export async function addWorkLocation(workspaceId: string, convId: string, folder: string): Promise<string> {
   let top: string;
   try {
     top = await git(folder, "rev-parse", "--show-toplevel");
@@ -44,7 +44,7 @@ export async function addWorkLocation(taskId: string, convId: string, folder: st
   }
   const branch = await git(top, "symbolic-ref", "--short", "-q", "HEAD").catch(() => ""); //fails when detached
   await updateState(state => {
-    const locations = (getConversation(state, taskId, convId).workLocations ??= []);
+    const locations = (getConversation(state, workspaceId, convId).workLocations ??= []);
     const listed = locations.find(location => location.path === top);
     if (listed)
       listed.branch = branch;
@@ -55,9 +55,9 @@ export async function addWorkLocation(taskId: string, convId: string, folder: st
 }
 
 /** Forget a work location. Its folder is kept */
-export async function removeWorkLocation(taskId: string, convId: string, location: string): Promise<void> {
+export async function removeWorkLocation(workspaceId: string, convId: string, location: string): Promise<void> {
   await updateState(state => {
-    const conv = getConversation(state, taskId, convId);
+    const conv = getConversation(state, workspaceId, convId);
     const locations = conv.workLocations ?? [];
     if (!locations.some(l => l.path === location))
       throw new Error(`The conversation doesn't list ${location}`);

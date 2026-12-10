@@ -85,8 +85,8 @@ class Client {
       case "term.attach":
         this.detach();
         if (msg.terminal) {
-          const { taskId, convId, offset, attachId } = msg.terminal;
-          this.attachment = { ref: { taskId, convId }, attachId, closed: false };
+          const { workspaceId, convId, offset, attachId } = msg.terminal;
+          this.attachment = { ref: { workspaceId, convId }, attachId, closed: false };
           void this.pump(this.attachment, Number(offset));
         }
         break;
@@ -112,7 +112,7 @@ class Client {
 
   /** Start (resume) the shell of the attached terminal. Not when it is archived: that is read-only */
   private async openTerminal(attachment: Attachment, cols: number, rows: number) {
-    const conv = getConversation(await readState(), attachment.ref.taskId, attachment.ref.convId);
+    const conv = getConversation(await readState(), attachment.ref.workspaceId, attachment.ref.convId);
     if (conv.archived)
       throw new Error("This terminal is archived: unarchive it to resume it");
     await this.services.terminals.open(attachment.ref, { cols, rows });
@@ -165,9 +165,9 @@ class Client {
   private async findWatchFolders(convId: string) {
     try {
       const state = await readState();
-      const task = state.tasks.find(t => t.conversations.some(c => c.id === convId));
-      const conv = task?.conversations.find(c => c.id === convId);
-      const folders = task && conv ? await getConversationFolders(task, conv) : [];
+      const workspace = state.workspaces.find(t => t.conversations.some(c => c.id === convId));
+      const conv = workspace?.conversations.find(c => c.id === convId);
+      const folders = workspace && conv ? await getConversationFolders(workspace, conv) : [];
       if (this.watching === convId) {
         this.watchFolders = folders;
         if (this.services.conversations.getLive(convId).partial)
@@ -213,15 +213,15 @@ export class PushServer extends EventEmitter implements Viewers {
         client.liveChanged(convId);
     });
     for (const runner of [services.conversations, services.terminals, services.blockers].filter(Boolean) as EventEmitter[])
-      runner.on("attention", (taskId: string, convId: string, attention: Attention) => void this.notify(taskId, convId, attention));
+      runner.on("attention", (workspaceId: string, convId: string, attention: Attention) => void this.notify(workspaceId, convId, attention));
     services.conversations.on("status", () => this.changed());
     services.terminals.on("status", () => this.changed());
     services.blockers?.on("status", () => this.changed()); //a check started or ended
     stateEvents.on("changed", () => this.changed());
     draftEvents.on("changed", () => this.changed());
-    draftEvents.on("set", (taskId: string, convId: string, draft: SavedDraft) => {
+    draftEvents.on("set", (workspaceId: string, convId: string, draft: SavedDraft) => {
       for (const client of this.clients)
-        client.send({ type: "draft", taskId, convId, draft });
+        client.send({ type: "draft", workspaceId, convId, draft });
     });
     settingsEvents.on("changed", (settings: Settings) => {
       for (const client of this.clients)
@@ -259,15 +259,15 @@ export class PushServer extends EventEmitter implements Viewers {
     return [...this.clients].some(client => client.sees(convId));
   }
 
-  /** Tell every browser, with the names of the task and the conversation. Each browser decides whether to show it */
-  private async notify(taskId: string, convId: string, attention: Attention) {
+  /** Tell every browser, with the names of the workspace and the conversation. Each browser decides whether to show it */
+  private async notify(workspaceId: string, convId: string, attention: Attention) {
     try {
       const state = await readState();
-      const task = state.tasks.find(t => t.id === taskId);
-      const conv = task?.conversations.find(c => c.id === convId);
-      if (!task || !conv)
+      const workspace = state.workspaces.find(t => t.id === workspaceId);
+      const conv = workspace?.conversations.find(c => c.id === convId);
+      if (!workspace || !conv)
         return; //removed in the meantime
-      const msg: NotifyMessage = { type: "notify", taskId, convId, kind: attention.kind, title: task.title, body: `${conv.name}: ${attention.text}` };
+      const msg: NotifyMessage = { type: "notify", workspaceId, convId, kind: attention.kind, title: workspace.title, body: `${conv.name}: ${attention.text}` };
       for (const client of this.clients)
         client.send(msg);
     } catch (e) {

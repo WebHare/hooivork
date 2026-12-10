@@ -17,9 +17,9 @@ const key = "selectedFolders";
 const none: SelectedFolder = { folder: "", commit: "", file: "" };
 
 /** The folder and file last selected in a workspace */
-export function getSelectedFolder(taskId: string): SelectedFolder {
+export function getSelectedFolder(workspaceId: string): SelectedFolder {
   const map = readStoredJSON(key);
-  const entry = map && typeof map === "object" ? (map as Record<string, unknown>)[taskId] : undefined;
+  const entry = map && typeof map === "object" ? (map as Record<string, unknown>)[workspaceId] : undefined;
   if (!entry || typeof entry !== "object")
     return none;
   const { folder, commit, file } = entry as Partial<SelectedFolder>;
@@ -31,13 +31,13 @@ export function getSelectedFolder(taskId: string): SelectedFolder {
 }
 
 /** Remember the folder and file selected in a workspace. Storage that isn't available is skipped */
-export function rememberSelectedFolder(taskId: string, selected: SelectedFolder) {
+export function rememberSelectedFolder(workspaceId: string, selected: SelectedFolder) {
   try {
     const stored = readStoredJSON(key);
     const map: Record<string, SelectedFolder> = stored && typeof stored === "object" && !Array.isArray(stored) ? stored as Record<string, SelectedFolder> : {};
-    const current = map[taskId];
+    const current = map[workspaceId];
     if (current?.folder !== selected.folder || current?.commit !== selected.commit || current?.file !== selected.file) {
-      map[taskId] = { folder: selected.folder, commit: selected.commit, file: selected.file };
+      map[workspaceId] = { folder: selected.folder, commit: selected.commit, file: selected.file };
       storeJSON(key, map);
     }
   } catch {

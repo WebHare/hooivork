@@ -2,23 +2,23 @@
    does (and the way while the workspaces column is collapsed). See "Moving a conversation" in doc/ui.md */
 
 import { useState } from "react";
-import { api, type ConversationRow, type TaskRow } from "../api.ts";
+import { api, type ConversationRow, type WorkspaceRow } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
 
-export function MoveConversationDialog({ conversation, tasks, onClose, onMoved }: {
-  conversation: ConversationRow & { taskId: string };
-  tasks: TaskRow[];
+export function MoveConversationDialog({ conversation, workspaces, onClose, onMoved }: {
+  conversation: ConversationRow & { workspaceId: string };
+  workspaces: WorkspaceRow[];
   onClose: () => void;
   /** After the move, with the workspace it went to */
-  onMoved: (taskId: string) => void;
+  onMoved: (workspaceId: string) => void;
 }) {
-  const others = tasks.filter(t => t.id !== conversation.taskId).toSorted((a, b) => a.title.localeCompare(b.title));
+  const others = workspaces.filter(t => t.id !== conversation.workspaceId).toSorted((a, b) => a.title.localeCompare(b.title));
   const [target, setTarget] = useState(others[0]?.id ?? "");
 
   async function move() {
     if (!target)
       throw new Error("Choose a workspace");
-    await api.moveConversation({ taskId: conversation.taskId, convId: conversation.id, targetTaskId: target });
+    await api.moveConversation({ workspaceId: conversation.workspaceId, convId: conversation.id, targetWorkspaceId: target });
     onMoved(target);
   }
 

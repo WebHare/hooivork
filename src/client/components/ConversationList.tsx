@@ -45,7 +45,7 @@ function ConversationListImpl(props: ConversationListProps) {
 
   const columns = useMemo((): GridColumn<ConversationItem>[] => [
     { key: "name", name: "Conversation", width: 200, render: c => `${c.type === "terminal" ? "❯ " : ""}${c.name}`, title: c => c.name, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
-    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: 140, render: (c: ConversationItem) => c.workspace, title: (c: ConversationItem) => c.workspace, sortValue: (c: ConversationItem) => c.workspace }] : [],
+    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: 140, render: (c: ConversationItem) => c.workspaceTitle, title: (c: ConversationItem) => c.workspaceTitle, sortValue: (c: ConversationItem) => c.workspaceTitle }] : [],
     {
       key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`,
       title: c => c.statusDetail ? `${c.statusLabel}: ${c.statusDetail}` : c.statusLabel,
@@ -61,22 +61,22 @@ function ConversationListImpl(props: ConversationListProps) {
       <div className="list">
         <Grid id="conversations" columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect}
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
-          drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ taskId: c.taskId, convId: c.id }) } : {} }) }}
+          drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ workspaceId: c.workspaceId, convId: c.id }) } : {} }) }}
           emptyMenu={() => props.onNew ? [{ label: "New conversation", action: props.onNew }] : []}
           menu={c => isNewRow(c) ? [
-            { label: "Copy link", disabled: !conversationIdOfDraft(c.id), action: () => copyConversationLink({ taskId: c.taskId, convId: conversationIdOfDraft(c.id) }) },
+            { label: "Copy link", disabled: !conversationIdOfDraft(c.id), action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: conversationIdOfDraft(c.id) }) },
             "separator",
             { label: "Discard…", action: () => props.onDiscardNewRow(c) }
           ] : [
-            { label: "Claude in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ taskId: c.taskId, convId: c.id })) },
-            { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ taskId: c.taskId, convId: c.id })) },
-            { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ taskId: c.taskId, convId: c.id })) },
+            { label: "Claude in Terminal", disabled: c.type !== "claude" || Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ workspaceId: c.workspaceId, convId: c.id })) },
+            { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ workspaceId: c.workspaceId, convId: c.id })) },
+            { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id })) },
             { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
             { label: "Unarchive", disabled: !c.archived, action: () => props.onUnarchive(c) },
             "separator",
-            { label: "Copy link", action: () => copyConversationLink({ taskId: c.taskId, convId: c.id }) },
+            { label: "Copy link", action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: c.id }) },
             //Without a log yet (no turn has ended) the error bar says so
-            { label: "Download log", disabled: c.type !== "claude", action: () => void run(() => downloadChatLog(c.taskId, c.id)) },
+            { label: "Download log", disabled: c.type !== "claude", action: () => void run(() => downloadChatLog(c.workspaceId, c.id)) },
             { label: "Settings…", action: props.onSettings },
             { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
             { label: "Remove from workspace…", action: () => props.onRemove(c) }
@@ -84,8 +84,8 @@ function ConversationListImpl(props: ConversationListProps) {
       </div>
       <div className="pane__bar pane__bar--bottom">
         {!props.compact && <div className="buttons">
-          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ taskId: conversation.taskId, convId: conversation.id }))}>Claude in Terminal</button>
-          <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }))}>Stop</button>
+          <button disabled={conversation?.type !== "claude" || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ workspaceId: conversation.workspaceId, convId: conversation.id }))}>Claude in Terminal</button>
+          <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ workspaceId: conversation.workspaceId, convId: conversation.id }))}>Stop</button>
           <button disabled={!conversation} onClick={props.onSettings}>Settings…</button>
           <button disabled={!conversation} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>
         </div>}

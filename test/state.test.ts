@@ -39,34 +39,34 @@ test("tasks.yml and tasks/ are renamed after workspaces, unless the new names ex
   mkdirSync(path.join(dir, "tasks", "x"), { recursive: true });
   writeFileSync(path.join(dir, "tasks.yml"), "tasks: []\n");
   writeFileSync(path.join(dir, "tasks.yml.pre-merge"), "old\n");
-  assert.deepEqual(await config.migrateTaskNames(dir), ["tasks.yml", "tasks.yml.pre-merge", "tasks"]);
+  assert.deepEqual(await config.renameOldTaskFiles(dir), ["tasks.yml", "tasks.yml.pre-merge", "tasks"]);
   assert.equal(readFileSync(path.join(dir, "workspaces.yml"), "utf8"), "tasks: []\n");
   assert.equal(readFileSync(path.join(dir, "workspaces.yml.pre-merge"), "utf8"), "old\n");
   assert.ok(existsSync(path.join(dir, "workspaces", "x")));
   assert.ok(!existsSync(path.join(dir, "tasks")) && !existsSync(path.join(dir, "tasks.yml")));
-  assert.deepEqual(await config.migrateTaskNames(dir), [], "nothing left to rename");
+  assert.deepEqual(await config.renameOldTaskFiles(dir), [], "nothing left to rename");
 
   writeFileSync(path.join(dir, "tasks.yml"), "newer\n");
-  assert.deepEqual(await config.migrateTaskNames(dir), [], "the new name already exists");
+  assert.deepEqual(await config.renameOldTaskFiles(dir), [], "the new name already exists");
   assert.equal(readFileSync(path.join(dir, "workspaces.yml"), "utf8"), "tasks: []\n");
 });
 
 test("ids that become folder names are validated", () => {
-  const taskId = state.newTaskId();
-  assert.equal(config.getTerminalDir(taskId, "abc123"), path.join(home, "workspaces", taskId, "terminals", "abc123"));
-  assert.throws(() => config.getTaskDir("../etc"), /Invalid task id/);
-  assert.throws(() => config.getTerminalDir(taskId, "../x"), /Invalid conversation id/);
+  const workspaceId = state.newWorkspaceId();
+  assert.equal(config.getTerminalDir(workspaceId, "abc123"), path.join(home, "workspaces", workspaceId, "terminals", "abc123"));
+  assert.throws(() => config.getWorkspaceDir("../etc"), /Invalid workspace id/);
+  assert.throws(() => config.getTerminalDir(workspaceId, "../x"), /Invalid conversation id/);
 });
 
 test("state updates run one at a time and survive a failing update", async () => {
-  assert.deepEqual(await state.readState(), { tasks: [] });
+  assert.deepEqual(await state.readState(), { workspaces: [] });
   let changes = 0;
   state.stateEvents.on("changed", () => ++changes);
 
   const add = (title: string) => state.updateState(async s => {
     await new Promise(resolve => setTimeout(resolve, 5)); //give the other updates the chance to interfere
     const now = new Date().toISOString();
-    s.tasks.push({ id: state.newTaskId(), title, started: now, updated: now, folders: [], conversations: [] });
+    s.workspaces.push({ id: state.newWorkspaceId(), title, started: now, updated: now, folders: [], conversations: [] });
   });
   await Promise.all([add("one"), add("two"), add("three")]);
   await assert.rejects(state.updateState(() => {
@@ -74,7 +74,7 @@ test("state updates run one at a time and survive a failing update", async () =>
   }), /nope/);
   await add("four");
 
-  assert.deepEqual((await state.readState()).tasks.map(t => t.title), ["one", "two", "three", "four"]);
+  assert.deepEqual((await state.readState()).workspaces.map(t => t.title), ["one", "two", "three", "four"]);
   assert.equal(changes, 4);
 });
 
@@ -86,12 +86,12 @@ test("working folders", async () => {
   assert.equal(state.describeWorkFolder({ type: "webhare:module", value: "x" }), "webhare:module x");
 });
 
-test("tasks from before they had folders of their own get a copy of their workspace's folders", async () => {
+test("workspaces from before they had folders of their own get a copy of their workspace's folders", async () => {
   const { readFile, writeFile } = await import("node:fs/promises");
   const { existsSync } = await import("node:fs");
-  const saved = await readFile(config.paths.tasksFile, "utf8");
-  const backup = config.paths.tasksFile + ".pre-merge";
-  const task = (id: string, old: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", conversations: [], ...old });
+  const saved = await readFile(config.paths.workspacesFile, "utf8");
+  const backup = config.paths.workspacesFile + ".pre-merge";
+  const workspace = (id: string, old: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", conversations: [], ...old });
   const shared = [{ type: "folder", value: "~/projects/hooivork/" }, { type: "webhare:module", value: "dev" }];
   const old = JSON.stringify({ //JSON is YAML too
     workspaces: [
@@ -99,29 +99,29 @@ test("tasks from before they had folders of their own get a copy of their worksp
       { id: "w2", title: "unused", folders: [{ type: "folder", value: "/unused" }] }
     ],
     tasks: [
-      task("a", { workspace: "w1" }),
-      task("b", { workspace: "w1" }),
-      task("c", { workspace: "gone" }),
-      task("d", { workFolder: { type: "folder", value: "/older" } }) //from before workspaces
+      workspace("a", { workspace: "w1" }),
+      workspace("b", { workspace: "w1" }),
+      workspace("c", { workspace: "gone" }),
+      workspace("d", { workFolder: { type: "folder", value: "/older" } }) //from before workspaces
     ]
   });
-  await writeFile(config.paths.tasksFile, old);
+  await writeFile(config.paths.workspacesFile, old);
 
   const migrated = await state.readState();
-  assert.deepEqual(Object.keys(migrated), ["tasks"], "the workspaces are gone");
-  assert.deepEqual(migrated.tasks.map(t => t.folders), [shared, shared, [], [{ type: "folder", value: "/older" }]]);
-  assert.notEqual(migrated.tasks[0].folders, migrated.tasks[1].folders, "each task has its own copy");
-  assert.ok(migrated.tasks.every(t => !("workspace" in t) && !("workFolder" in t)));
+  assert.deepEqual(Object.keys(migrated), ["workspaces"], "the workspaces are gone");
+  assert.deepEqual(migrated.workspaces.map(t => t.folders), [shared, shared, [], [{ type: "folder", value: "/older" }]]);
+  assert.notEqual(migrated.workspaces[0].folders, migrated.workspaces[1].folders, "each workspace has its own copy");
+  assert.ok(migrated.workspaces.every(t => !("workspace" in t) && !("workFolder" in t)));
   assert.deepEqual(await state.readState(), migrated, "reading it again gives the same");
 
   await state.updateState(() => { });
   assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
   assert.deepEqual(await state.readState(), migrated, "and so does reading what was written");
-  await writeFile(config.paths.tasksFile, old.replace("hooivork", "other"));
+  await writeFile(config.paths.workspacesFile, old.replace("hooivork", "other"));
   await state.updateState(() => { });
   assert.equal(await readFile(backup, "utf8"), old, "an existing backup isn't overwritten");
 
-  await writeFile(config.paths.tasksFile, saved);
+  await writeFile(config.paths.workspacesFile, saved);
   const { rm } = await import("node:fs/promises");
   await rm(backup);
   await state.updateState(() => { });
@@ -131,66 +131,66 @@ test("tasks from before they had folders of their own get a copy of their worksp
 test("workspaces.yml lists the workspaces, their conversations and todos are in the workspace's folder", async () => {
   const { readFile, writeFile, rm } = await import("node:fs/promises");
   const YAML = await import("yaml");
-  const saved = await readFile(config.paths.tasksFile, "utf8");
-  const backup = config.paths.tasksFile + ".pre-split";
-  const id1 = state.newTaskId(), id2 = state.newTaskId();
+  const saved = await readFile(config.paths.workspacesFile, "utf8");
+  const backup = config.paths.workspacesFile + ".pre-split";
+  const id1 = state.newWorkspaceId(), id2 = state.newWorkspaceId();
   const conv = (id: string) => ({ id, sessionId: "", name: id, prompt: "hello", started: "2026-01-01T00:00:00.000Z", startFolder: "/x", cwd: "/x" });
   const todo = { id: "aaaaaaaaaaaa", title: "Write it", created: "2026-01-01T00:00:00.000Z" };
-  const task = (id: string, extra: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z", folders: [], ...extra });
+  const workspace = (id: string, extra: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z", folders: [], ...extra });
   //From before the split: everything under `tasks`
-  const old = YAML.stringify({ tasks: [task(id1, { conversations: [conv("c1"), conv("c2")], todos: [todo] }), task(id2, { conversations: [] })] });
-  await writeFile(config.paths.tasksFile, old);
+  const old = YAML.stringify({ tasks: [workspace(id1, { conversations: [conv("c1"), conv("c2")], todos: [todo] }), workspace(id2, { conversations: [] })] });
+  await writeFile(config.paths.workspacesFile, old);
 
   const before = await state.readState();
-  assert.deepEqual(before.tasks.map(t => t.conversations.map(c => c.id)), [["c1", "c2"], []]);
-  assert.deepEqual(before.tasks[0].todos, [todo]);
+  assert.deepEqual(before.workspaces.map(t => t.conversations.map(c => c.id)), [["c1", "c2"], []]);
+  assert.deepEqual(before.workspaces[0].todos, [todo]);
 
   await state.updateState(() => { });
   assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
-  const main = YAML.parse(await readFile(config.paths.tasksFile, "utf8"));
+  const main = YAML.parse(await readFile(config.paths.workspacesFile, "utf8"));
   assert.deepEqual(Object.keys(main), ["workspaces"]);
-  assert.deepEqual(main.workspaces[0], task(id1, {}), "without its conversations and todos");
-  const partOf = async (id: string, file: string) => YAML.parse(await readFile(path.join(config.getTaskDir(id), file), "utf8"));
+  assert.deepEqual(main.workspaces[0], workspace(id1, {}), "without its conversations and todos");
+  const partOf = async (id: string, file: string) => YAML.parse(await readFile(path.join(config.getWorkspaceDir(id), file), "utf8"));
   assert.deepEqual((await partOf(id1, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c1", "c2"]);
   assert.deepEqual((await partOf(id1, "todos.yml")).todos, [todo]);
   assert.deepEqual(await state.readState(), before, "reading what was written gives the same");
 
   //What readState gives is a copy
-  (await state.readState()).tasks[0].title = "changed";
-  assert.equal((await state.readState()).tasks[0].title, id1);
+  (await state.readState()).workspaces[0].title = "changed";
+  assert.equal((await state.readState()).workspaces[0].title, id1);
 
   //Moving a conversation rewrites both workspaces' conversations, not the todos
-  const todosFile = path.join(config.getTaskDir(id1), "todos.yml");
+  const todosFile = path.join(config.getWorkspaceDir(id1), "todos.yml");
   await writeFile(todosFile, "todos: []\n"); //not read again: the backend is the only writer of these files
   await state.updateState(s => {
-    s.tasks[1].conversations.push(s.tasks[0].conversations.pop()!);
+    s.workspaces[1].conversations.push(s.workspaces[0].conversations.pop()!);
   });
   assert.deepEqual((await partOf(id2, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c2"]);
   assert.deepEqual((await partOf(id1, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c1"]);
   assert.equal(await readFile(todosFile, "utf8"), "todos: []\n", "the todos didn't change, so they weren't written");
 
   //A change of workspaces.yml by someone else is noticed
-  const edited = YAML.parse(await readFile(config.paths.tasksFile, "utf8"));
+  const edited = YAML.parse(await readFile(config.paths.workspacesFile, "utf8"));
   edited.workspaces[0].title = "edited";
-  await writeFile(config.paths.tasksFile, YAML.stringify(edited));
-  assert.equal((await state.readState()).tasks[0].title, "edited");
+  await writeFile(config.paths.workspacesFile, YAML.stringify(edited));
+  assert.equal((await state.readState()).workspaces[0].title, "edited");
 
-  await writeFile(config.paths.tasksFile, saved);
+  await writeFile(config.paths.workspacesFile, saved);
   await rm(backup);
 });
 
 test("the conversation log is self-contained and escapes what isn't rendered HTML", async () => {
   const { renderChatLog } = await import("../src/server/chatlog.ts");
-  const taskId = state.newTaskId();
-  assert.equal(config.getConversationLogPath(taskId, "abc123"), path.join(home, "workspaces", taskId, "conversations", "abc123.html"));
+  const workspaceId = state.newWorkspaceId();
+  assert.equal(config.getConversationLogPath(workspaceId, "abc123"), path.join(home, "workspaces", workspaceId, "conversations", "abc123.html"));
 
   const conv = { id: "abc123", sessionId: "s-1", name: "Fix <b>it</b>", prompt: "", started: "2026-11-27T10:40:42.958Z", startFolder: "/x", cwd: "/x & y" };
-  const html = renderChatLog({ title: "A <task>" }, conv, [
+  const html = renderChatLog({ title: "A <workspace>" }, conv, [
     { key: "1", role: "user", html: "hello" },
     { key: "2", role: "assistant", html: "<p>hi <code>there</code></p>" }
   ], new Date);
   assert.match(html, /<title>Fix &#60;b&#62;it&#60;\/b&#62;<\/title>/);
-  assert.match(html, /<dd>A &#60;task&#62;<\/dd>/);
+  assert.match(html, /<dd>A &#60;workspace&#62;<\/dd>/);
   assert.match(html, /<dd>\/x &#38; y<\/dd>/);
   assert.ok(!html.includes("Model"), "empty facts are left out");
   assert.match(html, /<div class="item user">hello<\/div>/);

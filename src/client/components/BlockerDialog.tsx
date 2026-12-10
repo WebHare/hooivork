@@ -36,7 +36,7 @@ function totalTokens(tokens: CheckRecord["tokens"]) {
 
 export function BlockerDialog({ conversation, blocker, run, onClose }: { conversation: ConversationItem; blocker: BlockerRow; run: Run; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const ids = { taskId: conversation.taskId, convId: conversation.id, blockerId: blocker.id };
+  const ids = { workspaceId: conversation.workspaceId, convId: conversation.id, blockerId: blocker.id };
   const [summary, setSummary] = useState(blocker.summary);
   const [checkPrompt, setCheckPrompt] = useState(blocker.checkPrompt);
   const [interval, setInterval] = useState(String(blocker.firstInterval));

@@ -6,7 +6,7 @@ import { api, type WorkFolderTypeInfo } from "../api.ts";
 import { AddFolder } from "./AddFolder.tsx";
 import { Dialog } from "./Dialog.tsx";
 
-export function AddWorkLocation({ taskId, convId, onClose }: { taskId: string; convId: string; onClose: () => void }) {
+export function AddWorkLocation({ workspaceId, convId, onClose }: { workspaceId: string; convId: string; onClose: () => void }) {
   const [types, setTypes] = useState<WorkFolderTypeInfo[] | null>(null);
   const [loadError, setLoadError] = useState("");
 
@@ -22,7 +22,7 @@ export function AddWorkLocation({ taskId, convId, onClose }: { taskId: string; c
   async function add(folder: { path: string; error: string }) {
     if (folder.error)
       throw new Error(folder.error);
-    await api.addWorkLocation({ taskId, convId, folder: folder.path });
+    await api.addWorkLocation({ workspaceId, convId, folder: folder.path });
     onClose();
   }
 

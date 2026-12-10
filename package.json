@@ -1,6 +1,6 @@
 {
   "name": "hooivork",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Manage workspaces and the Claude Code conversations and terminals working on them, in the browser",
   "keywords": [
     "claude",
@@ -46,6 +46,7 @@
     "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@webhare/cli": "^0.600.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "markdown-it": "^15.0.3",

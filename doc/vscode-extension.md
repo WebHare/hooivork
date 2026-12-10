@@ -33,7 +33,7 @@ The view looks for the workspace of the window, in this order:
 1. The workspace chosen for this window with **Workspace…** (or the command **Hooivork: Choose Workspace…**),
    kept in the window's VS Code workspace state, as long as it still exists.
 2. The workspace whose `.code-workspace` file is open: the plugin writes them in
-   `<data folder>/workspaces/<task id>/vscode/`, so a window opened with "Open in VS Code" is recognised.
+   `<data folder>/workspaces/<workspace id>/vscode/`, so a window opened with "Open in VS Code" is recognised.
 3. The workspace whose folders are exactly the window's folders; else the one whose primary folder is one of the
    window's. Only when exactly one fits.
 
@@ -82,7 +82,7 @@ viewer, and the other items as in the browser.
 
 ## Download log
 
-A webview can't download files, so **Download log** in a conversation's context menu (see "The log in the task's
+A webview can't download files, so **Download log** in a conversation's context menu (see "The log in the workspace's
 folder" in [conversations.md](conversations.md)) goes through the extension: the webview sends `saveChatLog` with
 the workspace and conversation ids, and the extension fetches the log from the backend itself
 (`fetchChatLog` in `backend.ts`, by the ids alone, which it checks: never a URL from the webview), with the access

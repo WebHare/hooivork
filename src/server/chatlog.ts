@@ -1,5 +1,5 @@
-/* Keeps a readable log of every Claude conversation in its task's folder:
-   ~/.hooivork/workspaces/<task id>/conversations/<conversation id>.html
+/* Keeps a readable log of every Claude conversation in its workspace's folder:
+   ~/.hooivork/workspaces/<workspace id>/conversations/<conversation id>.html
 
    It is one self-contained HTML file (styles inline, no scripts, nothing loaded from elsewhere), so it can be opened,
    mailed or archived by itself. It is written again from Claude's transcript after every turn. The transcript in
@@ -9,10 +9,10 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../shared/toolgroups.ts";
 import { escapeHTML, getConversationChatItems, type ChatItem } from "./chatmodel.ts";
-import { getConversationLogPath, getTaskDir } from "./config.ts";
+import { getConversationLogPath, getWorkspaceDir } from "./config.ts";
 import { getConversationFolders } from "./filelinks.ts";
 import { readSettings } from "./settings.ts";
-import { readState, type Conversation, type Task } from "./state.ts";
+import { readState, type Conversation, type Workspace } from "./state.ts";
 
 const style = `
 body { margin: 0; padding: 24px 16px; background: #f7f7f8; color: #1f1f1f; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -99,11 +99,11 @@ function renderGroup(group: ToolGroup<ChatItem>) {
 /** The log as an HTML document. Item HTML is already safe to insert (see chatmodel.ts), everything else is escaped
     here. With `collapseToolCalls`, runs of tool calls are grouped as in the chat. Claude's thinking is only in it
     with `showThinking` */
-export function renderChatLog(task: Pick<Task, "title">, conv: Conversation, items: ChatItem[], generated: Date, { collapseToolCalls = true, showThinking = false } = {}): string {
+export function renderChatLog(workspace: Pick<Workspace, "title">, conv: Conversation, items: ChatItem[], generated: Date, { collapseToolCalls = true, showThinking = false } = {}): string {
   if (!showThinking)
     items = items.filter(item => item.role !== "thinking");
   const facts: Array<[string, string]> = [
-    ["Workspace", task.title],
+    ["Workspace", workspace.title],
     ["Started", new Date(conv.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })],
     ["Working folder", conv.cwd],
     ["Model", conv.model ?? ""],
@@ -136,27 +136,27 @@ ${(collapseToolCalls ? groupToolCalls(items) : items).map(entry => isToolGroup(e
 
 /** Write the log of a conversation again from its transcript. Returns the path, or null if there is nothing to log
     (or the conversation was removed) */
-export async function writeChatLog(taskId: string, convId: string): Promise<string | null> {
+export async function writeChatLog(workspaceId: string, convId: string): Promise<string | null> {
   const state = await readState();
-  const task = state.tasks.find(t => t.id === taskId);
-  const conv = task?.conversations.find(c => c.id === convId);
-  if (!task || !conv || conv.type === "terminal")
+  const workspace = state.workspaces.find(t => t.id === workspaceId);
+  const conv = workspace?.conversations.find(c => c.id === convId);
+  if (!workspace || !conv || conv.type === "terminal")
     return null;
-  const items = await getConversationChatItems(conv, new Set, await getConversationFolders(task, conv));
+  const items = await getConversationChatItems(conv, new Set, await getConversationFolders(workspace, conv));
   if (!items.length)
     return null; //no transcript (yet). Don't replace an earlier log by an empty one
 
-  const file = getConversationLogPath(taskId, convId);
+  const file = getConversationLogPath(workspaceId, convId);
   await mkdir(path.dirname(file), { recursive: true });
   const { collapseToolCalls, showThinking } = await readSettings();
-  await writeFile(file + ".tmp", renderChatLog(task, conv, items, new Date, { collapseToolCalls, showThinking }));
+  await writeFile(file + ".tmp", renderChatLog(workspace, conv, items, new Date, { collapseToolCalls, showThinking }));
   await rename(file + ".tmp", file);
 
-  /* The task or conversation may have been removed while we were writing. deleteTask and removeConversation update
+  /* The workspace or conversation may have been removed while we were writing. deleteWorkspace and removeConversation update
      the state before they delete files, so either they delete our log, or we see here that it's gone */
-  const after = (await readState()).tasks.find(t => t.id === taskId);
+  const after = (await readState()).workspaces.find(t => t.id === workspaceId);
   if (!after) {
-    await rm(getTaskDir(taskId), { recursive: true, force: true });
+    await rm(getWorkspaceDir(workspaceId), { recursive: true, force: true });
     return null;
   }
   if (!after.conversations.some(c => c.id === convId)) {
@@ -166,8 +166,8 @@ export async function writeChatLog(taskId: string, convId: string): Promise<stri
   return file;
 }
 
-export async function removeChatLog(taskId: string, convId: string) {
-  await rm(getConversationLogPath(taskId, convId), { force: true });
+export async function removeChatLog(workspaceId: string, convId: string) {
+  await rm(getConversationLogPath(workspaceId, convId), { force: true });
 }
 
 /** The file name to download a conversation's log as: its name, without what file systems don't take, ending in
@@ -188,11 +188,11 @@ export interface ChatLogDownload {
   html: Buffer;
 }
 
-/** The log of a conversation to download (see "The log in the task's folder" in doc/conversations.md). null if the
-    conversation isn't in that task, or has no log yet (no turn has ended). Throws on invalid ids */
-export async function getChatLogDownload(taskId: string, convId: string): Promise<ChatLogDownload | null> {
-  const file = getConversationLogPath(taskId, convId); //checks the ids
-  const conv = (await readState()).tasks.find(t => t.id === taskId)?.conversations.find(c => c.id === convId);
+/** The log of a conversation to download (see "The log in the workspace's folder" in doc/conversations.md). null if the
+    conversation isn't in that workspace, or has no log yet (no turn has ended). Throws on invalid ids */
+export async function getChatLogDownload(workspaceId: string, convId: string): Promise<ChatLogDownload | null> {
+  const file = getConversationLogPath(workspaceId, convId); //checks the ids
+  const conv = (await readState()).workspaces.find(t => t.id === workspaceId)?.conversations.find(c => c.id === convId);
   if (!conv || conv.type === "terminal")
     return null;
   try {

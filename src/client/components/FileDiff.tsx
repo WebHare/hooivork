@@ -14,8 +14,8 @@ interface Shown {
   diff: string;
 }
 
-export function FileDiff({ taskId, folder, source, file, refreshKey }: {
-  taskId: string;
+export function FileDiff({ workspaceId, folder, source, file, refreshKey }: {
+  workspaceId: string;
   /** The folder's id: a git checkout of the workspace */
   folder: string;
   /** The commit list entry: "unstaged", "staged" or a commit's id ("" for none) */
@@ -51,14 +51,14 @@ export function FileDiff({ taskId, folder, source, file, refreshKey }: {
     };
     //Another file: nothing of the old one is sent as its version
     const knownVersion = shown.key === key ? shown.version : "";
-    api.getChangedFileDiff({ taskId, folder, file, source, version: knownVersion }).then(result => show(previous => ({
+    api.getChangedFileDiff({ workspaceId, folder, file, source, version: knownVersion }).then(result => show(previous => ({
       key,
       version: result.version,
       diff: result.diff ?? (previous.key === key ? previous.diff : "")
     })), (e: Error) => show(() => ({ key, version: "", diff: e.message })));
     // `shown` is read for the version the request was sent with, the effect runs when the file or the refresh key does
     // eslint-disable-next-line
-  }, [taskId, folder, source, file, key, refreshKey]);
+  }, [workspaceId, folder, source, file, key, refreshKey]);
 
   return (
     <div className="pane diff">

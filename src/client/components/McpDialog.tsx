@@ -52,7 +52,7 @@ function ServersDialog({ request }: { request: McpRequest }) {
   function load(refresh: boolean) {
     setLoading(true);
     setError("");
-    api.getMcpServers({ taskId: request.taskId, ...request.convId && { convId: request.convId }, refresh })
+    api.getMcpServers({ workspaceId: request.workspaceId, ...request.convId && { convId: request.convId }, refresh })
       .then(setResult, (e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }
@@ -133,7 +133,7 @@ function SignIn({ request, server, onSignedIn }: { request: McpRequest; server: 
     setBusy(true);
     setError("");
     try {
-      const started = await api.startMcpSignIn({ taskId: request.taskId, ...request.convId && { convId: request.convId }, server, origin: location.origin });
+      const started = await api.startMcpSignIn({ workspaceId: request.workspaceId, ...request.convId && { convId: request.convId }, server, origin: location.origin });
       if (started.done)
         return onSignedIn();
       setFlow(started);

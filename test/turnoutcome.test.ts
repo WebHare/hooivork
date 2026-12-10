@@ -61,11 +61,11 @@ function fakeClassifier(outcomes: Record<string, TurnOutcome>, gate?: Promise<vo
 async function setup(script: Script, classify: Classifier) {
   const runner = new ConversationRunner({ query: fakeClaude(script).query, classify, stopGraceMs: 50 });
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Test", folders: [{ type: "folder", value: home }] });
-  const convId = await api.startConversation({ taskId, prompt: "Go" });
-  const status = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
-  const task = async () => (await api.listTasks()).find(t => t.id === taskId)!;
-  return { runner, api, taskId, convId, status, task };
+  const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: home }] });
+  const convId = await api.startConversation({ workspaceId, prompt: "Go" });
+  const status = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  const workspace = async () => (await api.listWorkspaces()).find(t => t.id === workspaceId)!;
+  return { runner, api, workspaceId, convId, status, workspace };
 }
 
 /** Claude answers each prompt with "Answer to <prompt>" */
@@ -76,15 +76,15 @@ const echo: Script = async function* (turn) {
 
 test("A turn that ends with a question gets the status 'question' until the next turn", async () => {
   const { classify, asked } = fakeClassifier({ "Answer to Go": { kind: "question", summary: "Which branch?" } });
-  const { runner, api, taskId, convId, status, task } = await setup(echo, classify);
+  const { runner, api, workspaceId, convId, status, workspace } = await setup(echo, classify);
 
   await eventually(async () => assert.equal((await status()).status, "question"));
   assert.deepEqual(asked, ["Answer to Go"]);
   assert.equal((await status()).statusLabel, "Has a question");
   assert.equal((await status()).statusDetail, "Which branch?");
-  assert.equal((await task()).status, "question", "it outranks unread");
+  assert.equal((await workspace()).status, "question", "it outranks unread");
 
-  await api.sendMessage({ taskId, convId, text: "main" });
+  await api.sendMessage({ workspaceId, convId, text: "main" });
   assert.equal((await status()).status, "working");
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.deepEqual(asked, ["Answer to Go", "Answer to main"]));
@@ -96,10 +96,10 @@ test("The outcome of an older turn is ignored once the next turn started", async
   let release = () => {};
   const gate = new Promise<void>(resolve => release = resolve);
   const { classify, asked } = fakeClassifier({ "Answer to Go": { kind: "question", summary: "Stale" } }, gate);
-  const { runner, api, taskId, convId, status } = await setup(echo, classify);
+  const { runner, api, workspaceId, convId, status } = await setup(echo, classify);
 
   await eventually(async () => assert.equal(asked.length, 1));
-  await api.sendMessage({ taskId, convId, text: "Next" });
+  await api.sendMessage({ workspaceId, convId, text: "Next" });
   release();
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.equal(asked.length, 2));
@@ -111,7 +111,7 @@ test("Failed and stopped turns aren't classified", async () => {
   const { classify, asked } = fakeClassifier({});
   let release = () => {};
   const gate = new Promise<void>(resolve => release = resolve);
-  const { runner, api, taskId, convId } = await setup(async function* (turn) {
+  const { runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-fail", home);
     if (turn.prompt === "Stop me")
       await gate;
@@ -120,8 +120,8 @@ test("Failed and stopped turns aren't classified", async () => {
 
   await until(runner, convId, l => !l.running);
   assert.equal(runner.getLive(convId).error, "Error");
-  await api.sendMessage({ taskId, convId, text: "Stop me" });
-  await api.stopConversation({ taskId, convId });
+  await api.sendMessage({ workspaceId, convId, text: "Stop me" });
+  await api.stopConversation({ workspaceId, convId });
   release();
   await until(runner, convId, l => !l.running);
   await new Promise(resolve => setTimeout(resolve, 50));

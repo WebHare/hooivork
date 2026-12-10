@@ -53,7 +53,7 @@ and also run `npm run test:live`.
   port: `HOOIVORK_HOME=<some temporary folder> node src/server/main.ts --dev --bypass-lock --port 7799`
   (`--bypass-lock` lets its Vite start next to the one of the backend that is already running). UI changes need no
   restart at all, Vite hot-reloads them.
-- **Never test against `~/.hooivork`.** It holds the user's real tasks and terminal logs. Use `HOOIVORK_HOME`.
+- **Never test against `~/.hooivork`.** It holds the user's real workspaces and terminal logs. Use `HOOIVORK_HOME`.
 - The backend runs TypeScript directly in Node, without a build step. So in `src/server`, `src/shared`,
   `src/plugins`: only type syntax that can be erased (no `enum`, no parameter properties, no
   namespaces), and imports with the `.ts` extension. `tsconfig.json` enforces this (`erasableSyntaxOnly`).
@@ -70,7 +70,8 @@ and also run `npm run test:live`.
   push go over the WebSocket: add the message to `src/shared/protocol.ts`.
 - The terminal (`src/client/terminal/session.ts`) is deliberately plain DOM code around xterm.js. Don't turn its
   rendering into React state.
-- The UI and the names on disk (`workspaces.yml`, `workspaces/<task id>/`) call them **workspaces**, the code
-  calls them **tasks** (`Task`, `taskId`, the contents of `workspaces.yml`). Text the user or Claude sees says
-  "workspace".
+- Everything calls them **workspaces**: the UI, the names on disk (`workspaces.yml`, `workspaces/<workspace id>/`),
+  the API and the code (`Workspace`, `workspaceId`). Don't use "task" for them, not even in new code: older versions
+  did, which is why a few migrations (old files, localStorage keys) still mention tasks. "Task" in the code is only
+  Claude Code's own (background tasks, the Task tool).
 - Write "WebHare" with a capital W and H.

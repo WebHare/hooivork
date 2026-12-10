@@ -63,9 +63,9 @@ async function main() {
   const auth = new Auth(await loadToken(), config.host, port);
   const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new UsageMonitor, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
   await services.terminals.recoverSessions();
-  //Keep the readable log in the task's folder up to date
-  services.conversations.on("turnEnded", (taskId: string, convId: string) => {
-    writeChatLog(taskId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
+  //Keep the readable log in the workspace's folder up to date
+  services.conversations.on("turnEnded", (workspaceId: string, convId: string) => {
+    writeChatLog(workspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
   });
   //A turn used some of Claude's plan limits: fetch them again for the usage meter
   services.conversations.on("turnEnded", () => services.usage?.turnEnded());
@@ -78,7 +78,7 @@ async function main() {
   services.blockers!.start();
   //The time of the last message, shown in the conversation list
   for (const runner of [services.conversations, services.terminals])
-    runner.on("turnEnded", (_taskId: string, convId: string) => {
+    runner.on("turnEnded", (_workspaceId: string, convId: string) => {
       setLastMessage(convId).catch((e: Error) => console.error(`Cannot store the time of the last message: ${e.message}`));
     });
 

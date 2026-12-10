@@ -15,7 +15,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const { conversationHash, conversationIdOfDraft, conversationUrl, draftIdOfConversation, parseConversationHash, parseConversationUrl } = await import("../src/shared/links.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { setBaseUrl } = await import("../src/server/config.ts");
-const { getTask, newConversationId, updateState } = await import("../src/server/state.ts");
+const { getWorkspace, newConversationId, updateState } = await import("../src/server/state.ts");
 const { allowedTools, instructionsFor, workspaceTools } = await import("../src/server/tools.ts");
 const { renderMarkdown } = await import("../src/server/chatmodel.ts");
 const { browserUrl } = await import("../vscode-extension/src/backend.ts");
@@ -25,37 +25,37 @@ const api = createAPI({
   terminals: { isRunning: () => false } as never
 });
 
-const taskA = "0b7a3c52-4e1f-4c3b-9a65-2f8d1e0c9b11";
+const workspaceA = "0b7a3c52-4e1f-4c3b-9a65-2f8d1e0c9b11";
 const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
-/** Add a conversation to a task directly, without running it */
-async function addConversation(taskId: string, fields: { name: string; prompt?: string; sessionId?: string; archived?: string; lastMessage?: string; type?: "terminal" }) {
+/** Add a conversation to a workspace directly, without running it */
+async function addConversation(workspaceId: string, fields: { name: string; prompt?: string; sessionId?: string; archived?: string; lastMessage?: string; type?: "terminal" }) {
   const id = newConversationId();
   await updateState(state => {
-    getTask(state, taskId).conversations.push({ id, sessionId: "", prompt: "", started: "2026-11-01T10:00:00.000Z", startFolder: home, cwd: home, ...fields });
+    getWorkspace(state, workspaceId).conversations.push({ id, sessionId: "", prompt: "", started: "2026-11-01T10:00:00.000Z", startFolder: home, cwd: home, ...fields });
   });
   return id;
 }
 
 test("the hash of a workspace or conversation", () => {
-  assert.equal(conversationHash({ taskId: taskA, convId: "a1b2c3d4e5f6" }), `#!/workspace/${taskA}/conversation/a1b2c3d4e5f6`);
-  assert.equal(conversationHash({ taskId: taskA, convId: "" }), `#!/workspace/${taskA}`);
-  assert.deepEqual(parseConversationHash(`#!/workspace/${taskA}/conversation/a1b2c3d4e5f6`), { taskId: taskA, convId: "a1b2c3d4e5f6" });
-  assert.deepEqual(parseConversationHash(`#!/workspace/${taskA}`), { taskId: taskA, convId: "" });
+  assert.equal(conversationHash({ workspaceId: workspaceA, convId: "a1b2c3d4e5f6" }), `#!/workspace/${workspaceA}/conversation/a1b2c3d4e5f6`);
+  assert.equal(conversationHash({ workspaceId: workspaceA, convId: "" }), `#!/workspace/${workspaceA}`);
+  assert.deepEqual(parseConversationHash(`#!/workspace/${workspaceA}/conversation/a1b2c3d4e5f6`), { workspaceId: workspaceA, convId: "a1b2c3d4e5f6" });
+  assert.deepEqual(parseConversationHash(`#!/workspace/${workspaceA}`), { workspaceId: workspaceA, convId: "" });
   //A spot in the chat: a tool call's id or a chat item's key, its case kept
-  assert.deepEqual(parseConversationHash(`#!/workspace/${taskA}/conversation/a1b2c3d4e5f6/item/toolu_01AbC`), { taskId: taskA, convId: "a1b2c3d4e5f6", anchor: "toolu_01AbC" });
-  assert.equal(conversationHash({ taskId: taskA, convId: "a1b2c3d4e5f6", anchor: "4f1e-2" }), `#!/workspace/${taskA}/conversation/a1b2c3d4e5f6/item/4f1e-2`);
-  assert.equal(conversationHash({ taskId: taskA, convId: "", anchor: "x" }), `#!/workspace/${taskA}`, "no spot without a conversation");
-  assert.equal(parseConversationHash(`#!/workspace/${taskA}/item/x`), null);
-  assert.equal(parseConversationHash(`#!/workspace/${taskA}/conversation/a1b2c3d4e5f6/item/a b`), null);
-  assert.deepEqual(parseConversationHash(`#!/workspace/${taskA.toUpperCase()}/`), { taskId: taskA, convId: "" });
+  assert.deepEqual(parseConversationHash(`#!/workspace/${workspaceA}/conversation/a1b2c3d4e5f6/item/toolu_01AbC`), { workspaceId: workspaceA, convId: "a1b2c3d4e5f6", anchor: "toolu_01AbC" });
+  assert.equal(conversationHash({ workspaceId: workspaceA, convId: "a1b2c3d4e5f6", anchor: "4f1e-2" }), `#!/workspace/${workspaceA}/conversation/a1b2c3d4e5f6/item/4f1e-2`);
+  assert.equal(conversationHash({ workspaceId: workspaceA, convId: "", anchor: "x" }), `#!/workspace/${workspaceA}`, "no spot without a conversation");
+  assert.equal(parseConversationHash(`#!/workspace/${workspaceA}/item/x`), null);
+  assert.equal(parseConversationHash(`#!/workspace/${workspaceA}/conversation/a1b2c3d4e5f6/item/a b`), null);
+  assert.deepEqual(parseConversationHash(`#!/workspace/${workspaceA.toUpperCase()}/`), { workspaceId: workspaceA, convId: "" });
   //Percent-encoded, as VS Code may open it
-  assert.deepEqual(parseConversationHash(`#%21%2Fworkspace%2F${taskA}%2Fconversation%2Fa1b2c3d4e5f6`), { taskId: taskA, convId: "a1b2c3d4e5f6" });
-  for (const bad of ["", "#", "#!/workspace/", "#!/workspace/nope", `#/workspace/${taskA}`, `#!/workspace/${taskA}/conversation/`, `#!/workspace/${taskA}/conversation/../x`, `#!/workspace/${taskA}x`, "#%E0%A4%A"])
+  assert.deepEqual(parseConversationHash(`#%21%2Fworkspace%2F${workspaceA}%2Fconversation%2Fa1b2c3d4e5f6`), { workspaceId: workspaceA, convId: "a1b2c3d4e5f6" });
+  for (const bad of ["", "#", "#!/workspace/", "#!/workspace/nope", `#/workspace/${workspaceA}`, `#!/workspace/${workspaceA}/conversation/`, `#!/workspace/${workspaceA}/conversation/../x`, `#!/workspace/${workspaceA}x`, "#%E0%A4%A"])
     assert.equal(parseConversationHash(bad), null, bad);
 
-  assert.equal(conversationUrl("http://127.0.0.1:7775/", { taskId: taskA, convId: "abc" }), `http://127.0.0.1:7775/#!/workspace/${taskA}/conversation/abc`);
-  assert.equal(conversationUrl("http://[::1]:7799", { taskId: taskA, convId: "" }), `http://[::1]:7799/#!/workspace/${taskA}`);
+  assert.equal(conversationUrl("http://127.0.0.1:7775/", { workspaceId: workspaceA, convId: "abc" }), `http://127.0.0.1:7775/#!/workspace/${workspaceA}/conversation/abc`);
+  assert.equal(conversationUrl("http://[::1]:7799", { workspaceId: workspaceA, convId: "" }), `http://[::1]:7799/#!/workspace/${workspaceA}`);
 
   //A draft for a new conversation has the id of the conversation it becomes
   assert.equal(conversationIdOfDraft("new-0123456789ab"), "0123456789ab");
@@ -66,8 +66,8 @@ test("the hash of a workspace or conversation", () => {
 
 test("a link in the chat is a link to a conversation only if it points at this Hooivork", () => {
   const origin = "http://127.0.0.1:7775";
-  const hash = `#!/workspace/${taskA}/conversation/abc`;
-  const link = { taskId: taskA, convId: "abc" };
+  const hash = `#!/workspace/${workspaceA}/conversation/abc`;
+  const link = { workspaceId: workspaceA, convId: "abc" };
   assert.deepEqual(parseConversationUrl(`http://127.0.0.1:7775/${hash}`, origin), link);
   assert.deepEqual(parseConversationUrl(`http://localhost:7775/${hash}`, origin), link, "another loopback address of the same backend");
   assert.deepEqual(parseConversationUrl(`http://[::1]:7775/${hash}`, origin), link);
@@ -79,39 +79,39 @@ test("a link in the chat is a link to a conversation only if it points at this H
 });
 
 test("a link to a conversation in Claude's text stays a plain link", () => {
-  const url = `http://127.0.0.1:7775/#!/workspace/${taskA}/conversation/abc`;
+  const url = `http://127.0.0.1:7775/#!/workspace/${workspaceA}/conversation/abc`;
   assert.match(renderMarkdown(`See [the login page](${url}).`, [home]), new RegExp(`<a href="${url.replace(/[.?*+^$[\]\\(){}|-]/g, "\\$&")}"[^>]*>the login page</a>`));
   assert.match(renderMarkdown(`See ${url}`, [home]), /<a href="http:\/\/127\.0\.0\.1:7775\/#!\/workspace\//);
-  assert.match(renderMarkdown(`[here](#!/workspace/${taskA})`, [home]), new RegExp(`<a href="#!/workspace/${taskA}">here</a>`));
+  assert.match(renderMarkdown(`[here](#!/workspace/${workspaceA})`, [home]), new RegExp(`<a href="#!/workspace/${workspaceA}">here</a>`));
 });
 
 test("a link leads to its conversation, also when it moved or is archived, and falls back when it's gone", async () => {
-  const first = await api.addTask({ title: "First", folders: [{ type: "folder", value: home }] });
-  const second = await api.addTask({ title: "Second", folders: [{ type: "folder", value: home }] });
+  const first = await api.addWorkspace({ title: "First", folders: [{ type: "folder", value: home }] });
+  const second = await api.addWorkspace({ title: "Second", folders: [{ type: "folder", value: home }] });
   const here = await addConversation(first, { name: "Here" });
   const moved = await addConversation(second, { name: "Moved" });
   const archived = await addConversation(first, { name: "Old", archived: "2026-11-02T10:00:00.000Z" });
 
-  assert.deepEqual(await api.resolveConversationLink({ taskId: first, convId: here }), { taskId: first, convId: here, archived: false, problem: "" });
-  assert.deepEqual(await api.resolveConversationLink({ taskId: first, convId: "" }), { taskId: first, convId: "", archived: false, problem: "" });
-  assert.deepEqual(await api.resolveConversationLink({ taskId: first }), { taskId: first, convId: "", archived: false, problem: "" });
-  assert.deepEqual(await api.resolveConversationLink({ taskId: first, convId: moved }), { taskId: second, convId: moved, archived: false, problem: "" });
-  assert.deepEqual(await api.resolveConversationLink({ taskId: taskA, convId: moved }), { taskId: second, convId: moved, archived: false, problem: "" }, "found without its workspace");
-  assert.deepEqual(await api.resolveConversationLink({ taskId: first, convId: archived }), { taskId: first, convId: archived, archived: true, problem: "" });
+  assert.deepEqual(await api.resolveConversationLink({ workspaceId: first, convId: here }), { workspaceId: first, convId: here, archived: false, problem: "" });
+  assert.deepEqual(await api.resolveConversationLink({ workspaceId: first, convId: "" }), { workspaceId: first, convId: "", archived: false, problem: "" });
+  assert.deepEqual(await api.resolveConversationLink({ workspaceId: first }), { workspaceId: first, convId: "", archived: false, problem: "" });
+  assert.deepEqual(await api.resolveConversationLink({ workspaceId: first, convId: moved }), { workspaceId: second, convId: moved, archived: false, problem: "" });
+  assert.deepEqual(await api.resolveConversationLink({ workspaceId: workspaceA, convId: moved }), { workspaceId: second, convId: moved, archived: false, problem: "" }, "found without its workspace");
+  assert.deepEqual(await api.resolveConversationLink({ workspaceId: first, convId: archived }), { workspaceId: first, convId: archived, archived: true, problem: "" });
 
-  const gone = await api.resolveConversationLink({ taskId: first, convId: "ffffffffffff" });
-  assert.deepEqual({ ...gone, problem: "" }, { taskId: first, convId: "", archived: false, problem: "" });
+  const gone = await api.resolveConversationLink({ workspaceId: first, convId: "ffffffffffff" });
+  assert.deepEqual({ ...gone, problem: "" }, { workspaceId: first, convId: "", archived: false, problem: "" });
   assert.match(gone.problem, /ffffffffffff.*no longer exists in workspace 'First'/);
-  const noWorkspace = await api.resolveConversationLink({ taskId: taskA, convId: "ffffffffffff" });
-  assert.deepEqual({ ...noWorkspace, problem: "" }, { taskId: "", convId: "", archived: false, problem: "" });
+  const noWorkspace = await api.resolveConversationLink({ workspaceId: workspaceA, convId: "ffffffffffff" });
+  assert.deepEqual({ ...noWorkspace, problem: "" }, { workspaceId: "", convId: "", archived: false, problem: "" });
   assert.match(noWorkspace.problem, /workspace of this link .* no longer exists/);
-  assert.match((await api.resolveConversationLink({ taskId: "../etc", convId: "" })).problem, /no longer exists/);
+  assert.match((await api.resolveConversationLink({ workspaceId: "../etc", convId: "" })).problem, /no longer exists/);
 });
 
 test("Claude can find conversations, with their links", async () => {
   setBaseUrl("127.0.0.1", 7781);
-  const own = await api.addTask({ title: "Own", folders: [{ type: "folder", value: home }] });
-  const other = await api.addTask({ title: "Other", folders: [{ type: "folder", value: home }] });
+  const own = await api.addWorkspace({ title: "Own", folders: [{ type: "folder", value: home }] });
+  const other = await api.addWorkspace({ title: "Other", folders: [{ type: "folder", value: home }] });
   const current = await addConversation(own, { name: "Current", prompt: "What are we doing", lastMessage: "2026-11-05T10:00:00.000Z" });
   const login = await addConversation(other, { name: "Login page", prompt: "Fix the login page:\n  the button\tis misaligned", sessionId: "11111111-2222-3333-4444-555555555555", lastMessage: "2026-11-04T10:00:00.000Z" });
   const oldLogin = await addConversation(other, { name: "Old login work", prompt: "Login redesign " + "x".repeat(400), sessionId: "66666666-2222-3333-4444-555555555555", archived: "2026-11-03T10:00:00.000Z" });
@@ -153,7 +153,7 @@ test("Claude can find conversations, with their links", async () => {
 
   //One workspace; an unknown one fails
   assert.doesNotMatch(await list({ workspace_id: own }), /Login page/);
-  const unknown = await listConversations.handler({ workspace_id: taskA, query: undefined, include_archived: undefined, limit: undefined }, undefined);
+  const unknown = await listConversations.handler({ workspace_id: workspaceA, query: undefined, include_archived: undefined, limit: undefined }, undefined);
   assert.equal(unknown.isError, true);
   assert.match(text(unknown), /no workspace with id/);
 
@@ -174,8 +174,8 @@ test("Claude can find conversations, with their links", async () => {
 
 test("the VS Code extension opens a conversation in the browser from its ids only", () => {
   const backend = { origin: "http://127.0.0.1:7775", cookie: "hooivork_token_7775=abc+/=def" };
-  assert.equal(browserUrl(backend, { taskId: taskA, convId: "a1b2c3d4e5f6" }), `http://127.0.0.1:7775/?token=abc%2B%2F%3Ddef#!/workspace/${taskA}/conversation/a1b2c3d4e5f6`);
-  assert.equal(browserUrl(backend, { taskId: taskA, convId: "" }), `http://127.0.0.1:7775/?token=abc%2B%2F%3Ddef#!/workspace/${taskA}`);
-  for (const link of [{ taskId: "nope", convId: "" }, { taskId: taskA, convId: "../x" }, { taskId: taskA, convId: "abc#x" }, { taskId: taskA.toUpperCase(), convId: "" }])
+  assert.equal(browserUrl(backend, { workspaceId: workspaceA, convId: "a1b2c3d4e5f6" }), `http://127.0.0.1:7775/?token=abc%2B%2F%3Ddef#!/workspace/${workspaceA}/conversation/a1b2c3d4e5f6`);
+  assert.equal(browserUrl(backend, { workspaceId: workspaceA, convId: "" }), `http://127.0.0.1:7775/?token=abc%2B%2F%3Ddef#!/workspace/${workspaceA}`);
+  for (const link of [{ workspaceId: "nope", convId: "" }, { workspaceId: workspaceA, convId: "../x" }, { workspaceId: workspaceA, convId: "abc#x" }, { workspaceId: workspaceA.toUpperCase(), convId: "" }])
     assert.equal(browserUrl(backend, link), null, JSON.stringify(link));
 });

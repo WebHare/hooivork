@@ -27,7 +27,7 @@ const { createAPI } = await import("../src/server/api.ts");
 const { getConversationChatItems, messagesToChatItems } = await import("../src/server/chatmodel.ts");
 const { createSummarizer, transcriptToText } = await import("../src/server/summarizer.ts");
 const { addSummaryResume, getAppliedResume, getResumePrompt, parseResumePrompt } = await import("../src/server/summaryresume.ts");
-const { updateState, readState, getTask, getConversation, newConversationId } = await import("../src/server/state.ts");
+const { updateState, readState, getWorkspace, getConversation, newConversationId } = await import("../src/server/state.ts");
 
 const cwd = "/work/project";
 
@@ -147,15 +147,15 @@ async function setup(script: Script, summarize: Summarizer | null) {
   const claude = fakeClaude(script);
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, summarize });
   const api = createAPI({ conversations: runner, terminals: {} as never });
-  const taskId = await api.addTask({ title: "Summary", folders: [{ type: "folder", value: home }] });
+  const workspaceId = await api.addWorkspace({ title: "Summary", folders: [{ type: "folder", value: home }] });
   const sessionId = writeTranscript([user("Fix the bug"), assistant("Fixed it."), user("Now the docs"), assistant("Documented.")]);
   const convId = newConversationId();
   await updateState(state => {
-    getTask(state, taskId).conversations.push({ id: convId, sessionId, name: "Long", prompt: "Fix the bug", started: new Date().toISOString(), startFolder: cwd, cwd, model: "opus" });
+    getWorkspace(state, workspaceId).conversations.push({ id: convId, sessionId, name: "Long", prompt: "Fix the bug", started: new Date().toISOString(), startFolder: cwd, cwd, model: "opus" });
   });
-  const conv = async () => getConversation(await readState(), taskId, convId);
-  const status = async () => (await api.listConversations({ taskId })).find(c => c.id === convId)!;
-  return { claude, runner, api, taskId, convId, sessionId, conv, status };
+  const conv = async () => getConversation(await readState(), workspaceId, convId);
+  const status = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  return { claude, runner, api, workspaceId, convId, sessionId, conv, status };
 }
 
 const fakeSummary: Summary = { text: "## Goal\nFix the bug and document it.", model: "claude-haiku-5-5", usage: usage(0.05) };
@@ -169,25 +169,25 @@ test("/resume-after-summary summarizes the conversation and goes on in a new ses
     return fakeSummary;
   };
   const newSession = crypto.randomUUID();
-  const { claude, runner, api, taskId, convId, sessionId, conv, status } = await setup(async function* (turn) {
+  const { claude, runner, api, workspaceId, convId, sessionId, conv, status } = await setup(async function* (turn) {
     writeTranscript([user(turn.prompt), assistant("We fixed the bug and documented it.\n\nNext: your call.")], newSession);
     yield init(newSession, cwd);
     yield resultMessage(false, "We fixed the bug and documented it.\n\nNext: your call.");
   }, summarize);
 
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "/resume-after-summary", images: [{ mimeType: "image/png", data: "iVBORw0KGgo=" }] }), /can't take images or files/);
-  await assert.rejects(api.startConversation({ taskId, prompt: "/resume-after-summary" }), /has started/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "/resume-after-summary", images: [{ mimeType: "image/png", data: "iVBORw0KGgo=" }] }), /can't take images or files/);
+  await assert.rejects(api.startConversation({ workspaceId, prompt: "/resume-after-summary" }), /has started/);
 
-  await api.sendMessage({ taskId, convId, text: " /resume-after-summary " });
+  await api.sendMessage({ workspaceId, convId, text: " /resume-after-summary " });
   const summarizing = await until(runner, convId, l => l.running, "the summarizing");
   assert.deepEqual([summarizing.activity, summarizing.prompt], ["Summarizing the conversation…", "/resume-after-summary"]);
   assert.equal((await status()).status, "working");
   await eventually(async () => assert.deepEqual(summarized, [4]));
-  let chat = await api.getChat({ taskId, convId });
+  let chat = await api.getChat({ workspaceId, convId });
   assert.deepEqual(chat.items.map(item => item.role), ["user", "assistant", "user", "assistant", "user"], "the conversation so far, and the command");
   assert.equal(chat.items.at(-1)!.html, "/resume-after-summary");
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "And another thing" }), /being summarized/);
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "/resume-after-summary" }), /still working/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "And another thing" }), /being summarized/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "/resume-after-summary" }), /still working/);
   assert.equal(claude.turns.length, 0, "Claude Code doesn't run yet");
 
   release();
@@ -205,7 +205,7 @@ test("/resume-after-summary summarizes the conversation and goes on in a new ses
   assert.ok(resume.before.costUsd > 0);
   assert.deepEqual([resume.model, resume.summary], [fakeSummary.model, fakeSummary.usage]);
 
-  chat = await api.getChat({ taskId, convId });
+  chat = await api.getChat({ workspaceId, convId });
   assert.deepEqual(chat.items.map(item => item.role), ["user", "assistant", "user", "assistant", "summary", "assistant"], "the conversation so far stays in the chat, then the summary as one step");
   assert.deepEqual(chat.items.slice(0, 4).map(item => item.html), ["Fix the bug", "<p>Fixed it.</p>\n", "Now the docs", "<p>Documented.</p>\n"]);
   assert.deepEqual(chat.items.map(item => Boolean(item.messageId)), [false, false, false, false, false, false], "what came before the summary can't be forked from");
@@ -230,20 +230,20 @@ test("Stopping while the summary is written, or a summary that fails, leaves the
     fail = reject;
     signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
   });
-  const { claude, runner, api, taskId, convId, sessionId, conv, status } = await setup(async function* () {
+  const { claude, runner, api, workspaceId, convId, sessionId, conv, status } = await setup(async function* () {
     yield resultMessage();
   }, summarize);
 
-  await api.sendMessage({ taskId, convId, text: "/resume-after-summary" });
+  await api.sendMessage({ workspaceId, convId, text: "/resume-after-summary" });
   await until(runner, convId, l => l.running);
   assert.equal((await status()).canStop, true);
-  await api.stopConversation({ taskId, convId });
+  await api.stopConversation({ workspaceId, convId });
   let live = await until(runner, convId, ended);
   assert.equal(live.error, "", "stopping isn't an error");
   assert.deepEqual([(await conv()).sessionId, (await conv()).summaryResumes], [sessionId, undefined]);
 
   const callsBefore = calls;
-  await api.sendMessage({ taskId, convId, text: "/resume-after-summary" });
+  await api.sendMessage({ workspaceId, convId, text: "/resume-after-summary" });
   await until(runner, convId, l => l.running);
   await eventually(async () => assert.equal(calls, callsBefore + 1));
   fail(new Error("the model didn't answer within 5 minutes"));
@@ -252,20 +252,20 @@ test("Stopping while the summary is written, or a summary that fails, leaves the
   await eventually(async () => assert.equal((await status()).status, "error"));
   assert.equal((await conv()).sessionId, sessionId);
   assert.equal(claude.turns.length, 0);
-  assert.deepEqual((await api.getChat({ taskId, convId })).items.map(item => item.role), ["user", "assistant", "user", "assistant"], "the chat is as it was");
+  assert.deepEqual((await api.getChat({ workspaceId, convId })).items.map(item => item.role), ["user", "assistant", "user", "assistant"], "the chat is as it was");
 });
 
 test("/resume-after-summary needs a summarizer and a conversation that has started", async () => {
-  const { api, taskId, convId } = await setup(async function* () {
+  const { api, workspaceId, convId } = await setup(async function* () {
     yield resultMessage();
   }, null);
-  await assert.rejects(api.sendMessage({ taskId, convId, text: "/resume-after-summary" }), /isn't available/);
+  await assert.rejects(api.sendMessage({ workspaceId, convId, text: "/resume-after-summary" }), /isn't available/);
 
   const started = await setup(async function* () {
     yield resultMessage();
   }, async () => fakeSummary);
   await updateState(state => {
-    getConversation(state, started.taskId, started.convId).sessionId = "";
+    getConversation(state, started.workspaceId, started.convId).sessionId = "";
   });
-  await assert.rejects(started.api.sendMessage({ taskId: started.taskId, convId: started.convId, text: "/resume-after-summary" }), /nothing to summarize/);
+  await assert.rejects(started.api.sendMessage({ workspaceId: started.workspaceId, convId: started.convId, text: "/resume-after-summary" }), /nothing to summarize/);
 });

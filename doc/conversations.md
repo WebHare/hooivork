@@ -27,9 +27,9 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   passed on: `ANTHROPIC_*`, Bedrock/Vertex settings (`CLAUDE_CODE_USE_*`, `AWS_*`, ...), `CLAUDE_CONFIG_DIR`,
   proxies and CA certificates (see `getClaudeEnv` in `claude.ts`).
 - `mcpServers` adds Hooivork's own tools, an in-process MCP server named `hooivork` (`src/server/tools.ts`,
-  created for each Claude Code process, for the task of the conversation):
+  created for each Claude Code process, for the workspace of the conversation):
   - `show_image` shows an image file in the chat (see below).
-  - `add_todo` adds an item to the task's todo list (see "Task todo lists" in [ui.md](ui.md)), `list_todos` lists
+  - `add_todo` adds an item to the workspace's todo list (see "Workspace todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
     completes an item by its id, or makes a completed one to do again (`done` false). `add_todo` and
     `set_todo_done` record the conversation and the id of the tool call with the item, as who added or completed
@@ -52,7 +52,7 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     itself (not started by the launcher): Claude then asks you to restart by hand.
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
-  change the task's todo list, which you see and can change right away, `list_workspaces` and
+  change the workspace's todo list, which you see and can change right away, `list_workspaces` and
   `list_conversations` only read, `add_work_location` only lists a checkout, which you can forget again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, archiving can be
   undone with Unarchive, and `restart_hooivork` only asks: you restart or cancel in its dialog. They are also in the SDK's `allowedTools`:
@@ -266,7 +266,7 @@ its turn while it runs. When the task ends, Claude Code continues by itself in t
 - When the last background task ended while no turn runs, Hooivork waits 60 seconds for Claude Code to continue
   before closing the stream.
 - Stop aborts the whole Claude Code process, including its background tasks. Removing the conversation or deleting
-  its task stops a Claude Code process that only runs for its background tasks.
+  its workspace stops a Claude Code process that only runs for its background tasks.
 - A new process is only started once the previous one has exited, so two never write to one transcript.
 
 A conversation starts in the primary folder of its workspace at that moment (`startFolder`). `cwd` is the folder
@@ -388,7 +388,7 @@ The name of a Claude conversation follows Claude's title for it, unless you gave
   conversation's name, with whitespace collapsed and cut off at 80 characters (`ConversationRunner.followTitle`).
   It reads it after every turn, and while a turn runs every 2 seconds until there is a title, so a new conversation
   gets its name right away instead of only when its first turn is done (`pollTitle`). Until there is a title
-  (`summary` is then the first prompt), the conversation keeps a temporary name: the task's title and a number.
+  (`summary` is then the first prompt), the conversation keeps a temporary name: the workspace's title and a number.
 - A name you enter when starting the conversation, or in its settings, is yours: it is stored with
   `nameSetByUser` and Claude's title doesn't change it anymore.
 - Emptying the name in the settings (the field then shows Claude's title as placeholder) lets it follow Claude's
@@ -510,7 +510,7 @@ The chat shows the sessions of the conversation one after the other (`getConvers
 current one. Used more than once, the command gives one step per time, each where it happened. The step isn't a
 message of yours: it can't be forked from, and neither can the messages above the last step (a fork copies the
 current session's transcript, which doesn't have them). Links to a spot in the chat (a tool call) still find the
-ones before a summary. The readable log (see "The log in the task's folder") has the whole conversation too, with
+ones before a summary. The readable log (see "The log in the workspace's folder") has the whole conversation too, with
 the same steps.
 
 **Usage.** The $ of each turn (see "Usage per turn") is worked out per session, so "so far" starts again at the
@@ -804,10 +804,10 @@ the context meter's, so they survive a restart:
   for sessions without such requests). On a subscription you
   don't pay per token: the popup says so, the turns count toward your plan's usage instead.
 
-## The log in the task's folder
+## The log in the workspace's folder
 
 After every turn (finished, failed or stopped) the conversation is written to
-`~/.hooivork/workspaces/<task id>/conversations/<conversation id>.html` (`src/server/chatlog.ts`).
+`~/.hooivork/workspaces/<workspace id>/conversations/<conversation id>.html` (`src/server/chatlog.ts`).
 
 - It is one self-contained HTML file: the styles are inline, there are no scripts and nothing is loaded from
   elsewhere. So it can be opened, mailed or archived by itself.
@@ -816,18 +816,18 @@ After every turn (finished, failed or stopped) the conversation is written to
   at the moment the log is written), Claude's thinking if the setting `showThinking` is on at that moment, and
   the images shown with
   `show_image` (as data URIs, so the file stays self-contained), below a header with the
-  task, the working folder, the model, the Claude session id and when the log was written.
+  workspace, the working folder, the model, the Claude session id and when the log was written.
 - It is written again completely from Claude's transcript each time, and replaced atomically. The transcript stays
   the source: the log is only for reading, and Hooivork never reads it back to show the chat.
 - If the transcript can't be read (eg. it was deleted from `~/.claude`), the existing log is left as it is.
 - A conversation gets its log at the end of its next turn. There is none yet for a conversation whose first turn
   is still running.
-- Removing the conversation from its task deletes its log, deleting the task deletes all of them.
+- Removing the conversation from its workspace deletes its log, deleting the workspace deletes all of them.
 
 **Download log**, in the context menu of a Claude conversation (also an archived one), saves its log as a file. It is
 disabled for terminals, which have no such log.
 
-- The backend serves it at `GET /conversation-log/<task id>/<conversation id>` (`src/server/http.ts`, the path in
+- The backend serves it at `GET /conversation-log/<workspace id>/<conversation id>` (`src/server/http.ts`, the path in
   `src/shared/chatlog.ts`), behind the same access control as every other request (the access token cookie, the
   Host and Origin checks). Both ids are checked before they become a path: invalid ones get a 400. A conversation
   that isn't in that workspace, a terminal, or a conversation without a log get a 404.
@@ -923,7 +923,7 @@ you. It is available for Has a question, Needs your input, Unblocked and the Res
 not for terminals). For blockers, see "Blockers".
 
 - It clears the question and the stored turn state, and the status becomes Dismissed (`dismissed` in
-  `workspaces.yml`), which is shown separately from Done but counts as Done for the task's status.
+  `workspaces.yml`), which is shown separately from Done but counts as Done for the workspace's status.
 - Dismissing Needs your input stops the turn, as Stop does: its open requests are denied.
 - The next turn clears it, also one Claude starts by itself.
 
@@ -947,17 +947,17 @@ own conversation with the `archive_this_conversation` tool:
   no "Done" notification and doesn't make it unread: you asked for it.
 
 An archived conversation is read-only: the API refuses to send it a message, change its settings, stop or dismiss
-it, or open it in Terminal ("unarchive it first"). It doesn't count for the task's status, and is never unread.
+it, or open it in Terminal ("unarchive it first"). It doesn't count for the workspace's status, and is never unread.
 Unarchiving removes `archived`, and it is Done or Dismissed again.
 
-### A task's status
+### A workspace's status
 
-A task shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
+A workspace shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
 Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Draft (a
 draft for a new conversation, or a conversation with a message started in its message box), Background task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
-Not started, Shell ended. For Blocked and Unblocked the task's status has the blockers' summaries too, eg.
+Not started, Shell ended. For Blocked and Unblocked the workspace's status has the blockers' summaries too, eg.
 "Blocked: wait for #3298".
-Archived conversations and terminals don't count. A task without (other) conversations has no status. The browser tab shows how many conversations
+Archived conversations and terminals don't count. A workspace without (other) conversations has no status. The browser tab shows how many conversations
 and terminals wait for you, see "The waiting count" in [ui.md](ui.md).
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
@@ -1085,7 +1085,7 @@ is a **proposal**: it isn't checked until you accept it. The conversation shows 
 ### Storage
 
 The blockers are stored with their conversation in `workspaces.yml` (`blockers`, see [storage.md](storage.md)), also
-the handled ones. Every check writes a file `<task folder>/conversations/<conversation id>.blockers/<blocker
+the handled ones. Every check writes a file `<workspace folder>/conversations/<conversation id>.blockers/<blocker
 id>/<time>.jsonl`: a first line with when it started, the model and its prompt, every message the SDK sent (but not
 the streaming events), and a last line with the outcome, what it found, the tokens, the cost and the duration.
 Moving the conversation to another workspace moves these along; removing it deletes them.
@@ -1101,10 +1101,10 @@ Has a question aren't Done.
 - While a turn runs, or Claude Code is kept for background tasks, don't continue the same session elsewhere
   (`claude --resume`, "Claude in Terminal"): two processes would write to one transcript.
 - "Claude in Terminal" uses AppleScript and macOS Terminal.
-- Removing a conversation from a task, or deleting the task, keeps Claude's transcript (but deletes the log in
-  the task's folder).
+- Removing a conversation from a workspace, or deleting the workspace, keeps Claude's transcript (but deletes the log in
+  the workspace's folder).
 - A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background
-  tasks). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
+  workspaces). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
   and todo list. See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
 - A blocker check is told to only read, but an MCP tool you opted in to for checks that can change something isn't

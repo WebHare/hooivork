@@ -24,9 +24,9 @@ import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverl
 import { CommandMenu, useCommandMenu } from "./CommandMenu.tsx";
 import type { ContextStats } from "../api.ts";
 
-export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
+export function MessageBox({ workspaceId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
-  taskId: string;
+  workspaceId: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
   /** The selected conversation, if any (a draft for a new conversation isn't one) */
@@ -79,7 +79,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   };
   /** What you typed in the message box, with the images and other files pasted or dropped into it: each conversation has its own,
       and so has each draft for a new conversation (see drafts.ts) */
-  const draft = useDraft(taskId, conversation?.id ?? draftId);
+  const draft = useDraft(workspaceId, conversation?.id ?? draftId);
   const { text: message, attachments } = draft;
   /** The files Claude attached to the selected draft for a new conversation */
   const files = !conversation && draftId ? draft.files ?? [] : [];
@@ -105,17 +105,17 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     return () => clearTimeout(timer);
   }, [focusRequest]); //only when asked
 
-  /** The drafts (`taskId/convId`) whose message is being sent: until the backend has queued it (or refused it), Send
+  /** The drafts (`workspaceId/convId`) whose message is being sent: until the backend has queued it (or refused it), Send
       and the send key do nothing for that draft, so a slow backend doesn't get the same message twice. A ref, so a
       second key press before the rerender is also stopped; the state rerenders Send */
   const sendingRef = useRef(new Set<string>());
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
-  const draftKey = `${taskId}/${conversation?.id ?? draftId}`;
+  const draftKey = `${workspaceId}/${conversation?.id ?? draftId}`;
   const isSending = sending.has(draftKey);
 
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
-    if ((!message.trim() && !attachments.length && !files.length) || !taskId || sendingRef.current.has(draftKey))
+    if ((!message.trim() && !attachments.length && !files.length) || !workspaceId || sendingRef.current.has(draftKey))
       return;
     const key = draftKey;
     sendingRef.current.add(key);
@@ -129,14 +129,14 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   });
 
   const deliverMessage = async () => {
-    const sent = { taskId, convId: conversation?.id ?? draftId };
+    const sent = { workspaceId, convId: conversation?.id ?? draftId };
     //One of Hooivork's commands that runs in the browser (eg. /restart, see hooivork.yaml): instead of sending it.
     //Not with attachments: then it goes to Claude
     const command = attachments.length || files.length ? null : matchCommand(clientCommands.map(c => ({ ...c.definition, run: c.run })), message);
     if (command) {
       await command.command.run({
         args: command.args,
-        taskId,
+        workspaceId,
         ...conversation && { convId: conversation.id },
         clearDraft: async () => {
           draft.clear(sent);
@@ -148,17 +148,17 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
     const images = toPromptImages(attachments);
     const sentFiles = toPromptFiles(attachments);
     if (conversation) {
-      await api.sendMessage({ taskId, convId: conversation.id, text: message, images, files: sentFiles });
+      await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles });
       draft.clear(sent);
     } else {
-      const newConvId = await api.startConversation({ taskId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId } });
+      const newConvId = await api.startConversation({ workspaceId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId } });
       setOneOff({});
       draft.clear(sent);
       onStarted(newConvId);
     }
   };
 
-  const canSend = Boolean(taskId) && (conversation ? conversation.canSend : true) && !cacheExpired.covered && !isSending;
+  const canSend = Boolean(workspaceId) && (conversation ? conversation.canSend : true) && !cacheExpired.covered && !isSending;
 
   /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
      right away, or without a selected conversation the defaults for new conversations */
@@ -166,13 +166,13 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
   const footerSettings = claudeConversation ?? newConversationDefaults;
   const changeFooterSetting = (change: Partial<NewConversationDefaults>) => {
     if (claudeConversation)
-      void run(() => api.updateConversation({ taskId: claudeConversation.taskId, convId: claudeConversation.id, ...change }));
+      void run(() => api.updateConversation({ workspaceId: claudeConversation.workspaceId, convId: claudeConversation.id, ...change }));
     else
       setNewConversationDefaults(change);
   };
   const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
   /** The menu of slash commands while the message is "/" and the start of a name (CommandMenu.tsx) */
-  const commandMenu = useCommandMenu({ taskId, convId: conversation?.id ?? "", message, enabled: hasWorkspace && !cacheExpired.covered, insert: text => {
+  const commandMenu = useCommandMenu({ workspaceId, convId: conversation?.id ?? "", message, enabled: hasWorkspace && !cacheExpired.covered, insert: text => {
     draft.setText(text);
     draft.textareaRef.current?.focus();
   } });
@@ -187,14 +187,14 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
             textareaRef={draft.textareaRef} onChange={text => {
               //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
               if (!conversation && !draftId && text)
-                writeDraft({ taskId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+                writeDraft({ workspaceId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
               else
                 draft.onChange(text);
             }} onSelect={draft.onSelect}
-            fileInputRef={fileInput} files={files} onRemoveFile={file => void run(() => removeDraftFile({ taskId, convId: draftId }, file.name))}
+            fileInputRef={fileInput} files={files} onRemoveFile={file => void run(() => removeDraftFile({ workspaceId, convId: draftId }, file.name))}
             attachments={attachments} onAttachmentsChange={update => {
               if (!conversation && !draftId)
-                writeDraft({ taskId, convId: onNewConversation() }, { attachments: update([]) });
+                writeDraft({ workspaceId, convId: onNewConversation() }, { attachments: update([]) });
               else
                 draft.setAttachments(update);
             }}
@@ -209,7 +209,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
               //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
               if (e.key === "Escape" && conversation?.canStop) {
                 e.preventDefault();
-                void run(() => api.stopConversation({ taskId: conversation.taskId, convId: conversation.id }));
+                void run(() => api.stopConversation({ workspaceId: conversation.workspaceId, convId: conversation.id }));
                 return;
               }
               if (isSendKey(settings.sendKey, e)) {
@@ -226,7 +226,7 @@ export function MessageBox({ taskId, hasWorkspace, conversation, draftId, focusR
           }} onResumeAfterSummary={() => run(async () => {
             //Leaves what you typed in the message box: it's for after the summary
             if (conversation)
-              await api.sendMessage({ taskId, convId: conversation.id, text: "/resume-after-summary", images: [], files: [] });
+              await api.sendMessage({ workspaceId, convId: conversation.id, text: "/resume-after-summary", images: [], files: [] });
           })} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
       </div>
       <div className="message__footer">
