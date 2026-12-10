@@ -1075,6 +1075,183 @@ textarea {
   }
 }
 
+/* The Accounts page of the settings (SettingsDialog.tsx) */
+
+.accounts {
+  width: 100%;
+  border-collapse: collapse;
+
+  & td {
+    padding: 6px 16px 6px 0;
+    vertical-align: middle;
+  }
+
+  /* The title and folder get a fixed width: a long folder wraps */
+  & td:first-child {
+    width: 13em;
+    min-width: 13em;
+    overflow-wrap: anywhere;
+  }
+
+  & td:last-child {
+    padding-right: 0;
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  /* The row of the account being edited */
+  & td.accounts__editing {
+    width: auto;
+    white-space: normal;
+    text-align: left;
+  }
+
+  & td .error {
+    padding: 1px 6px;
+  }
+}
+
+.accounts__status {
+  width: 100%;
+}
+
+/* Not the padding and column of the dialog's own form */
+.dialog form.accounts__form {
+  padding: 0;
+  gap: 4px;
+}
+
+.accounts__ok {
+  color: light-dark(#2e7d32, #6fcf73);
+}
+
+.accounts__actions button + button {
+  margin-left: 4px;
+}
+
+.accounts__add,
+.dialog form.accounts__edit {
+  display: flex;
+  flex-direction: row;
+  padding: 0;
+  gap: 8px;
+
+  & input[type="text"]:first-child {
+    flex: 0 0 11em;
+    min-width: 0;
+  }
+
+  & input[type="text"] {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* An account's session and weekly usage in a line (AccountUsageSummary in UsageMeter.tsx) */
+.accountusage {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.accountusage__text {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+
+  & b {
+    color: var(--text);
+  }
+
+  & b.usage__percent--warning {
+    color: light-dark(#b45309, #f0a050);
+  }
+
+  & b.usage__percent--critical {
+    color: light-dark(#e11d48, #fb7185);
+  }
+}
+
+/* The account selector of a workspace (AccountSelect.tsx): a customizable select where the browser has it, showing
+   each account's folder, login and usage. Elsewhere a plain select with the options' text */
+.accountselect,
+.accountselect::picker(select) {
+  appearance: base-select;
+}
+
+@supports (appearance: base-select) {
+  .accountselect {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 4px 8px;
+
+    & > button {
+      display: flex;
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: none;
+      background: none;
+    }
+
+    & selectedcontent,
+    & option {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    & option {
+      padding: 5px 8px;
+      border-radius: 4px;
+    }
+
+    & option:checked {
+      background: var(--accent);
+      color: #fff;
+
+      & .accountselect__folder,
+      & .accountselect__problem,
+      & .accountusage__text,
+      & .accountusage__text b {
+        color: #fff;
+      }
+    }
+
+    & option::checkmark {
+      order: -1;
+    }
+
+    &::picker(select) {
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--popover);
+      box-shadow: 0 6px 20px rgb(0 0 0 / 18%);
+    }
+  }
+}
+
+.accountselect__folder {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountselect__problem,
+.accountselect .accountusage {
+  margin-left: auto;
+}
+
+.accountselect__problem {
+  color: var(--error);
+}
+
 /* Claude's request to restart the backend */
 
 .restart-request {
@@ -1466,6 +1643,22 @@ textarea {
   color: var(--muted);
   font-size: 11px;
   text-transform: capitalize;
+}
+
+/* With more than one account: the account the meter shows, in the popup and in the pill */
+.usage__account {
+  margin-top: -4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.usage__accounttitle {
+  max-width: 12ch;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .usage__group {

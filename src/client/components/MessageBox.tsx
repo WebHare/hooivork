@@ -24,9 +24,11 @@ import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverl
 import { CommandMenu, useCommandMenu } from "./CommandMenu.tsx";
 import type { ContextStats } from "../api.ts";
 
-export function MessageBox({ workspaceId, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
+export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
   workspaceId: string;
+  /** The id of the workspace's Claude account ("" for the default one): new conversations run with it */
+  workspaceAccount: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
   /** The selected conversation, if any (a draft for a new conversation isn't one) */
@@ -235,7 +237,8 @@ export function MessageBox({ workspaceId, hasWorkspace, conversation, draftId, f
         <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
         {!conversation && <span className="hint">for new conversations</span>}
         {claudeConversation && context && <ContextMeter context={context.stats} running={context.running} />}
-        <UsageMeter />
+        {/* The account the conversation runs with, or a new one would */}
+        <UsageMeter account={claudeConversation ? claudeConversation.account : workspaceAccount} />
         <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length)} onClick={() => void sendMessage()}>Send</button>
       </div>
     </div>

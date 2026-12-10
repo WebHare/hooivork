@@ -474,6 +474,8 @@ interface CheckTarget {
   blocker: Blocker;
   cwd: string;
   additionalDirectories: string[];
+  /** The configuration folder of the conversation's account, see Conversation.claudeConfigDir */
+  claudeConfigDir?: string;
 }
 
 /** Runs the checks of the blockers on their schedule, and when you ask (checkNow).
@@ -617,7 +619,7 @@ export class BlockerRunner extends EventEmitter {
         //left out, as for the conversation itself
       }
     }
-    return { workspaceId, convId, blocker, cwd, additionalDirectories };
+    return { workspaceId, convId, blocker, cwd, additionalDirectories, claudeConfigDir: conv.claudeConfigDir };
   }
 
   /** Run the check's query(), writing every message to the check's file */
@@ -660,7 +662,7 @@ export class BlockerRunner extends EventEmitter {
           settingSources: ["user", "project", "local"],
           persistSession: false,
           maxTurns: checkMaxTurns,
-          env: getClaudeEnv(),
+          env: getClaudeEnv(target.claudeConfigDir),
           abortController: abort
         }
       });

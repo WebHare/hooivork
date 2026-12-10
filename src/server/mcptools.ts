@@ -123,9 +123,10 @@ export class McpToolSource {
   }
 
   /** The MCP servers a conversation in `cwd` with `additionalDirectories` gets, from a Claude Code started for it
-      with the settings a conversation has. `refresh` asks again, also within the minute */
-  getInFolder(cwd: string, additionalDirectories: string[], refresh = false): Promise<McpServerTools[]> {
-    return this.remember(JSON.stringify([cwd, ...additionalDirectories]), refresh, () => this.ask({ cwd, additionalDirectories }).then(toConversationServers));
+      with the settings a conversation has. `configDir`: the configuration folder of its account (see accounts.ts),
+      undefined for the default account. `refresh` asks again, also within the minute */
+  getInFolder(cwd: string, additionalDirectories: string[], refresh = false, configDir?: string): Promise<McpServerTools[]> {
+    return this.remember(JSON.stringify([configDir ?? "", cwd, ...additionalDirectories]), refresh, () => this.ask({ cwd, additionalDirectories }, configDir).then(toConversationServers));
   }
 
   /** The MCP servers of a running Claude Code, through its `status` (its mcpServerStatus()). Not remembered: it is
@@ -153,7 +154,7 @@ export class McpToolSource {
     return servers;
   }
 
-  private async ask(options: Pick<Options, "cwd" | "additionalDirectories" | "settingSources">): Promise<McpServerStatus[]> {
+  private async ask(options: Pick<Options, "cwd" | "additionalDirectories" | "settingSources">, configDir?: string): Promise<McpServerStatus[]> {
     const abort = new AbortController;
     //Claude Code waits for a first message that never comes, and is stopped once it has answered
     const prompt: AsyncIterable<SDKUserMessage> = {
@@ -168,7 +169,7 @@ export class McpToolSource {
         options: {
           ...options,
           abortController: abort,
-          env: getClaudeEnv(),
+          env: getClaudeEnv(configDir),
           persistSession: false
         }
       }) as StatusQuery;

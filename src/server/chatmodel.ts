@@ -1,6 +1,7 @@
 /* Converts a Claude session transcript into chat items for the chat pane */
 
-import { getSessionMessages, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionMessages } from "./accounts.ts";
 import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
 import { addFileLinkRules, resolveFileRef, type FileLinkEnv } from "./filelinks.ts";
@@ -251,8 +252,8 @@ export function renderSummaryStep(summary: string, { resume, contextBefore, cont
 /** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form.
     `folders`: the conversation's work folders, for links to files in them (see renderMarkdown).
     `step`: what is known of the summary the session started from, if any (see sessionsToChatItems) */
-export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd], step?: SummaryStep): Promise<ChatItem[]> {
-  return messagesToChatItems(await readTranscript(sessionId, cwd), pending, folders, step);
+export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd], step?: SummaryStep, configDir?: string): Promise<ChatItem[]> {
+  return messagesToChatItems(await readTranscript(sessionId, cwd, configDir), pending, folders, step);
 }
 
 /** The chat items of a whole conversation, from the transcripts of its sessions (oldest first, see
@@ -272,18 +273,19 @@ export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession 
 }
 
 /** The chat items of a whole conversation, read from its transcripts. See sessionsToChatItems */
-export async function getConversationChatItems(conv: { sessionId: string; cwd: string; summaryResumes?: SummaryResume[] }, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [conv.cwd]): Promise<ChatItem[]> {
+export async function getConversationChatItems(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [conv.cwd]): Promise<ChatItem[]> {
   await loadModels();
-  const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({ ...session, messages: await readTranscript(session.sessionId, conv.cwd) })));
+  const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({ ...session, messages: await readTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir) })));
   return sessionsToChatItems(sessions, pending, folders);
 }
 
-/** The messages of a session's transcript, none if there is no session (or transcript) yet */
-export async function readTranscript(sessionId: string, cwd: string): Promise<Array<TranscriptMessage & { timestamp?: string }>> {
+/** The messages of a session's transcript, none if there is no session (or transcript) yet. `configDir`: the
+    configuration folder of the conversation's account (Conversation.claudeConfigDir), undefined for the default one */
+export async function readTranscript(sessionId: string, cwd: string, configDir?: string): Promise<Array<TranscriptMessage & { timestamp?: string }>> {
   if (!sessionId)
     return [];
   try {
-    const [messages, patches] = await Promise.all([getSessionMessages(sessionId, { dir: cwd }), readEditPatches(sessionId, cwd)]);
+    const [messages, patches] = await Promise.all([getSessionMessages(sessionId, { dir: cwd }, configDir), readEditPatches(sessionId, cwd, configDir)]);
     return patches.size ? messages.map(msg => patches.has(msg.uuid) ? { ...msg, editPatches: patches.get(msg.uuid) } : msg) : messages;
   } catch {
     return []; //transcript not written yet
@@ -398,8 +400,8 @@ function getUserText(msg: SessionMessage) {
 /** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`,
     and the id of the transcript entry just before it (`previousId`, null if it is the first message: the fork then
     starts without history). Throws if it isn't a message you typed in the session's current history */
-export async function findForkPoint(sessionId: string, cwd: string, messageId: string): Promise<{ text: string; previousId: string | null }> {
-  const messages = (await getSessionMessages(sessionId, { dir: cwd })).filter(msg => !msg.parent_tool_use_id);
+export async function findForkPoint(sessionId: string, cwd: string, messageId: string, configDir?: string): Promise<{ text: string; previousId: string | null }> {
+  const messages = (await getSessionMessages(sessionId, { dir: cwd }, configDir)).filter(msg => !msg.parent_tool_use_id);
   const idx = messages.findIndex(msg => msg.uuid === messageId);
   const msg = messages[idx];
   if (!msg || msg.type !== "user" || isNotFromUser(msg))

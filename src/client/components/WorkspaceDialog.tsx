@@ -1,9 +1,13 @@
-/* A workspace's properties: its title and its folders. Also used to add a workspace. Nothing is stored until OK. See "Workspaces" in doc/ui.md */
+/* A workspace's properties: its title, its Claude account (only with more than one) and its folders. Also used to add
+   a workspace. Nothing is stored until OK. See "Workspaces" in doc/ui.md */
 
 import { useEffect, useState } from "react";
 import { api, type FolderInfo, type WorkFolderTypeInfo } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
 import { AddFolder } from "./AddFolder.tsx";
+import { AccountSelect } from "./AccountSelect.tsx";
+import { useSettings } from "../settings.ts";
+import { defaultAccountId } from "../../shared/settings.ts";
 
 /** A new workspace's title and folders to start the dialog with */
 export interface NewWorkspacePrefill {
@@ -16,6 +20,8 @@ export interface NewWorkspacePrefill {
 export function WorkspaceDialog({ workspaceId, prefill, onClose, onAdded }: { workspaceId: string; prefill?: NewWorkspacePrefill; onClose: () => void; onAdded?: (workspaceId: string) => void }) {
   const [loaded, setLoaded] = useState(!workspaceId && !prefill);
   const [title, setTitle] = useState("");
+  const [account, setAccount] = useState(defaultAccountId);
+  const settings = useSettings();
   /** The primary folder first, with what they resolve to */
   const [folders, setFolders] = useState<FolderInfo[]>([]);
   const [types, setTypes] = useState<WorkFolderTypeInfo[]>([]);
@@ -33,6 +39,7 @@ export function WorkspaceDialog({ workspaceId, prefill, onClose, onAdded }: { wo
       setTypes(loadedTypes);
       if (workspace) {
         setTitle(workspace.title);
+        setAccount(workspace.account);
         setFolders(workspace.folders);
       } else if (prefill && prefilledFolders) {
         setTitle(prefill.title);
@@ -52,12 +59,17 @@ export function WorkspaceDialog({ workspaceId, prefill, onClose, onAdded }: { wo
   if (!loaded)
     return null;
 
+  /** Only with other accounts than the default one (or a workspace that has another one) */
+  const showAccount = settings.accounts.length > 0 || account !== defaultAccountId;
+
   async function submit() {
     const chosen = folders.map(f => ({ type: f.type, value: f.value }));
+    //Without the selector the account stays as it is
+    const chosenAccount = showAccount ? { account } : {};
     if (workspaceId)
-      await api.updateWorkspace({ workspaceId, title, folders: chosen });
+      await api.updateWorkspace({ workspaceId, title, folders: chosen, ...chosenAccount });
     else
-      onAdded?.(await api.addWorkspace({ title, folders: chosen }));
+      onAdded?.(await api.addWorkspace({ title, folders: chosen, ...chosenAccount }));
   }
 
   /** Add a folder after the others. The first one also gives a new workspace its title */
@@ -74,6 +86,15 @@ export function WorkspaceDialog({ workspaceId, prefill, onClose, onAdded }: { wo
       <Field label="Title">
         <input type="text" value={title} onChange={e => setTitle(e.target.value)} required autoFocus={Boolean(workspaceId)} />
       </Field>
+      {showAccount && <div className="field">
+        <label className="field__label" htmlFor="workspace-account">Claude account</label>
+        <AccountSelect id="workspace-account" value={account} onChange={setAccount} />
+        <div className="hint">
+          New conversations in this workspace run with this account: its login, usage limits, settings, skills and
+          MCP servers. Conversations that already exist stay with the account they started with, because their history
+          is in that account's folder.
+        </div>
+      </div>}
       <div className="field">
         <span className="field__label">Folders</span>
         <div className="hint">

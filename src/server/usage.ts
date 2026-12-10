@@ -7,13 +7,18 @@
 
    It needs no conversation: fetchPlanUsage starts Claude Code without a prompt (no tokens are used), asks, and stops
    it. That takes under a second. The UsageMonitor does this when the backend starts, every few minutes, shortly after
-   a turn ends, and when a browser asks (opening the popup). */
+   a turn ends, and when a browser asks (opening the popup).
+
+   Each Claude account (see accounts.ts) has limits of its own: AccountUsage keeps a UsageMonitor per account. */
 
 import { query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { EventEmitter } from "node:events";
 import * as os from "node:os";
 import { severityOf, type UsageReport, type UsageSeverity, type UsageWindow } from "../shared/usage.ts";
 import { getClaudeEnv } from "./claude.ts";
+import { getAccountConfigDir } from "./accounts.ts";
+import { readSettings, settingsEvents, type Settings } from "./settings.ts";
+import { defaultAccountId } from "../shared/settings.ts";
 
 /** Gets the raw answer of the SDK's usage request (the `get_usage` control reply). A fake one in the tests */
 export type UsageFetcher = () => Promise<unknown>;
@@ -21,8 +26,9 @@ export type UsageFetcher = () => Promise<unknown>;
 const fetchTimeoutMs = 30_000;
 
 /** Ask a Claude Code started just for this, without a prompt, for the plan usage. Uses the SDK's experimental
-    usage method; throws if it isn't there (anymore) */
-export async function fetchPlanUsage(): Promise<unknown> {
+    usage method; throws if it isn't there (anymore). `env`: Claude Code's environment, for the account (see
+    getClaudeEnv); defaults to the default account's */
+export async function fetchPlanUsage(env: Record<string, string> = getClaudeEnv()): Promise<unknown> {
   const abort = new AbortController;
   //Claude Code waits for a first message that never comes, and is stopped once it has answered
   const prompt: AsyncIterable<SDKUserMessage> = {
@@ -34,7 +40,7 @@ export async function fetchPlanUsage(): Promise<unknown> {
   try {
     const claude = query({
       prompt,
-      options: { abortController: abort, cwd: os.tmpdir(), env: getClaudeEnv(), persistSession: false, settingSources: [] }
+      options: { abortController: abort, cwd: os.tmpdir(), env, persistSession: false, settingSources: [] }
     });
     const ask = (claude as unknown as Record<string, unknown>).usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET;
     if (typeof ask !== "function")
@@ -215,5 +221,84 @@ export class UsageMonitor extends EventEmitter {
       void this.refresh();
     }, Math.max(delayMs, 0));
     this.timer.unref();
+  }
+}
+
+export interface AccountUsageOptions {
+  /** Fetches the usage with an account's configuration folder (undefined: the default account's). The tests pass a
+      fake one */
+  fetchFor?: (configDir: string | undefined) => Promise<unknown>;
+  monitor?: Omit<UsageMonitorOptions, "fetch">;
+}
+
+/** The usage of every Claude account: a UsageMonitor per account (the default one has id ""), kept in step with the
+    accounts in the settings. Emits "changed" (accountId, UsageReport) when an account's usage was fetched again */
+export class AccountUsage extends EventEmitter {
+  private monitors = new Map<string, { monitor: UsageMonitor; configDir: string | undefined }>();
+  private stopped = false;
+  private onSettings = (settings: Settings) => this.sync(settings);
+  private options: AccountUsageOptions;
+
+  constructor(options: AccountUsageOptions = {}) {
+    super();
+    this.options = options;
+  }
+
+  async start() {
+    settingsEvents.on("changed", this.onSettings);
+    this.sync(await readSettings());
+  }
+
+  stop() {
+    this.stopped = true;
+    settingsEvents.off("changed", this.onSettings);
+    for (const { monitor } of this.monitors.values())
+      monitor.stop();
+  }
+
+  /** Start a monitor for each new account, stop those of removed accounts, fetch again for an account whose folder
+      changed */
+  private sync(settings: Settings) {
+    if (this.stopped)
+      return;
+    const accounts = new Map<string, string | undefined>([[defaultAccountId, undefined]]);
+    for (const account of settings.accounts)
+      accounts.set(account.id, getAccountConfigDir(settings, account.id));
+    for (const [id, entry] of this.monitors)
+      if (!accounts.has(id)) {
+        entry.monitor.stop();
+        this.monitors.delete(id);
+      }
+    for (const [id, configDir] of accounts) {
+      const existing = this.monitors.get(id);
+      if (existing) {
+        if (existing.configDir !== configDir) {
+          existing.configDir = configDir;
+          void existing.monitor.refresh();
+        }
+        continue;
+      }
+      const entry = { configDir, monitor: null as unknown as UsageMonitor };
+      const fetchFor = this.options.fetchFor ?? (dir => fetchPlanUsage(getClaudeEnv(dir)));
+      entry.monitor = new UsageMonitor({ ...this.options.monitor, fetch: () => fetchFor(entry.configDir) });
+      entry.monitor.on("changed", (report: UsageReport) => this.emit("changed", id, report));
+      this.monitors.set(id, entry);
+      entry.monitor.start();
+    }
+  }
+
+  /** The latest report of every account, by account id. null for an account whose first fetch didn't finish yet */
+  current(): Record<string, UsageReport | null> {
+    return Object.fromEntries([...this.monitors].map(([id, { monitor }]) => [id, monitor.current]));
+  }
+
+  /** Fetch an account's usage now. Null for an unknown account */
+  async refresh(accountId: string): Promise<UsageReport | null> {
+    return await this.monitors.get(accountId)?.monitor.refresh() ?? null;
+  }
+
+  /** A turn of a conversation of this account ended: fetch its usage again shortly */
+  turnEnded(accountId: string) {
+    this.monitors.get(accountId)?.monitor.turnEnded();
   }
 }

@@ -17,8 +17,8 @@ const extraPaths = ["/opt/homebrew/bin", "/usr/local/bin", `${home}/.local/bin`,
 /** Variables Claude gets from the environment that started Hooivork */
 const claudeEnvKeys = new Set([
   "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "SSH_AUTH_SOCK",
-  //authentication and providers
-  "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+  //authentication and providers. CLAUDE_CONFIG_DIR is set per account, see getClaudeEnv
+  "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
   "CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_OAUTH_TOKEN", "CLOUD_ML_REGION",
   "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT",
   //network
@@ -27,11 +27,25 @@ const claudeEnvKeys = new Set([
 ]);
 const claudeEnvPrefixes = ["ANTHROPIC_", "AWS_", "VERTEX_REGION_"];
 
+/** The Claude Code configuration folder Hooivork was started with (CLAUDE_CONFIG_DIR), undefined for Claude Code's
+    own default (~/.claude): the folder of the default account. Taken at startup: process.env.CLAUDE_CONFIG_DIR
+    changes while the SDK reads the transcripts of another account (see inConfigDir in accounts.ts) */
+export const startupConfigDir: string | undefined = process.env.CLAUDE_CONFIG_DIR || undefined;
+
+/** The configuration folder of the default account as a path */
+export function getDefaultConfigDir() {
+  return startupConfigDir ?? path.join(home, ".claude");
+}
+
 /** A clean environment for Claude: whatever happened to be set in the shell that started Hooivork (NODE_*, the
     variables of some project's tooling, ...) shouldn't leak into its sessions. But what Claude needs to log in and
-    reach the API (API keys, Bedrock/Vertex settings, proxies, CA certificates) must */
-export function getClaudeEnv(): Record<string, string> {
+    reach the API (API keys, Bedrock/Vertex settings, proxies, CA certificates) must.
+    `configDir`: the configuration folder of the account (see accounts.ts); undefined for the default account */
+export function getClaudeEnv(configDir?: string): Record<string, string> {
   const env: Record<string, string> = {};
+  const dir = configDir ?? startupConfigDir;
+  if (dir)
+    env.CLAUDE_CONFIG_DIR = dir;
   for (const [key, value] of Object.entries(process.env))
     if (value && (claudeEnvKeys.has(key) || claudeEnvPrefixes.some(prefix => key.startsWith(prefix))))
       env[key] = value;
@@ -41,16 +55,19 @@ export function getClaudeEnv(): Record<string, string> {
   return env;
 }
 
-function shellQuote(str: string) {
+/** Quote a string for bash */
+export function shellQuote(str: string) {
   return `'${str.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The command to continue a conversation interactively in a terminal, with the other folders of its workspace */
-export function getResumeCommand(conv: { sessionId: string; cwd: string }, additionalDirectories: string[] = []) {
+/** The command to continue a conversation interactively in a terminal, with the other folders of its workspace.
+    A conversation of another account than the default one gets its configuration folder */
+export function getResumeCommand(conv: { sessionId: string; cwd: string; claudeConfigDir?: string }, additionalDirectories: string[] = []) {
   if (!conv.sessionId)
     return "";
   const addDirs = additionalDirectories.map(dir => ` --add-dir ${shellQuote(dir)}`).join("");
-  const env = additionalDirectories.length ? "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 " : "";
+  const env = (conv.claudeConfigDir ? `CLAUDE_CONFIG_DIR=${shellQuote(conv.claudeConfigDir)} ` : "")
+    + (additionalDirectories.length ? "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 " : "");
   return `cd ${shellQuote(conv.cwd)} && ${env}claude --resume ${conv.sessionId}${addDirs}`;
 }
 
@@ -96,6 +113,42 @@ export interface ClaudeCheck {
   /** Whether a `claude` command is on the PATH Claude and the terminals get: without it you can't continue a
       conversation in a terminal, or run `claude` to log in */
   cliOnPath: boolean;
+}
+
+/** What Claude Code reports with `claude auth status`: whether it is logged in, and as whom */
+export interface AuthStatus {
+  loggedIn: boolean;
+  /** "claude.ai", "console", "none", ... */
+  authMethod: string;
+  email: string;
+  orgName: string;
+  /** The claude.ai subscription, eg. "pro", "max" or "team". "" if unknown or not logged in with a subscription */
+  subscription: string;
+}
+
+/** Ask Claude Code whether it is logged in with the configuration folder `configDir` (undefined: the default
+    account's). Throws if it can't be started or doesn't answer */
+export async function getAuthStatus(configDir?: string): Promise<AuthStatus> {
+  const exe = findClaudeExecutable();
+  if (!exe)
+    throw new Error(`Claude Code isn't installed for this system (${process.platform}-${process.arch})`);
+  let output: string;
+  try {
+    output = (await execFileAsync(exe, ["auth", "status", "--json"], { env: getClaudeEnv(configDir), timeout: 30_000 })).stdout;
+  } catch (e) {
+    //Not logged in also exits with an error, but still prints the status
+    output = (e as { stdout?: string }).stdout ?? "";
+    if (!output.trim())
+      throw new Error(`Claude Code (${exe}) can't be started: ${(e as Error).message}`);
+  }
+  let status: Record<string, unknown>;
+  try {
+    status = JSON.parse(output) as Record<string, unknown>;
+  } catch {
+    throw new Error(`Claude Code (${exe}) didn't report whether it is logged in`);
+  }
+  const str = (value: unknown) => typeof value === "string" ? value : "";
+  return { loggedIn: status.loggedIn === true, authMethod: str(status.authMethod), email: str(status.email), orgName: str(status.orgName), subscription: str(status.subscriptionType) };
 }
 
 /** Check whether Claude conversations can start: the Agent SDK's Claude Code is there, runs, and is logged in */

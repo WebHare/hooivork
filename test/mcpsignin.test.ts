@@ -172,3 +172,12 @@ test("With the cookie, the callback hands the address on to the sign-in", async 
   assert.match(await denied.text(), /The provider says: Nope/);
   assert.equal(submitted.length, 2, "a refused sign-in isn't handed on");
 });
+
+test("Signing in for a conversation of another Claude account: Claude Code gets that account's folder", async () => {
+  const fake = fakeSignIn(() => ({ authUrl: "https://auth.example.com/authorize", requiresUserAction: true, callbackExpected: true, redirectScheme: "custom", state: "s1" }));
+  const signIns = new McpSignIns(fake.query);
+  await signIns.start({ ...folders, configDir: "/accounts/work", server: "portal", redirectUri });
+  assert.equal(fake.calls.started[0].env?.CLAUDE_CONFIG_DIR, "/accounts/work", "the credentials go to the account's folder");
+  await signIns.start({ ...folders, server: "portal", redirectUri });
+  assert.equal(fake.calls.started[1].env?.CLAUDE_CONFIG_DIR, process.env.CLAUDE_CONFIG_DIR, "the default account: as Hooivork was started");
+});

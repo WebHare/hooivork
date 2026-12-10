@@ -247,6 +247,9 @@ export class TerminalRunner extends EventEmitter {
   private starting = new Map<string, Promise<void>>();
   /** Readers waiting for output, per terminal key */
   private waiters = new Map<string, Set<() => void>>();
+  /** More environment variables for a shell that starts, eg. CLAUDE_CONFIG_DIR for its workspace's Claude account
+      (set by main.ts, see accounts.ts) */
+  extraEnv: ((ref: TerminalRef) => Promise<Record<string, string>>) | null = null;
 
   /** Mark sessions whose shell was running when Hooivork stopped (eg. it crashed) as ended */
   async recoverSessions() {
@@ -351,13 +354,14 @@ export class TerminalRunner extends EventEmitter {
     const wantedCwd = path.resolve(options.cwd || meta.cwd || home); //no trailing slash, or bash's \W is empty
     const cwd = existsSync(wantedCwd) ? wantedCwd : home;
 
+    const extraEnv = await this.extraEnv?.(ref).catch(() => ({})) ?? {};
     ensureSpawnHelper();
     const shell = pty.spawn("/bin/bash", ["--rcfile", rcFile, "-i"], {
       name: "xterm-256color",
       cols: Math.max(options.cols || 120, 20),
       rows: Math.max(options.rows || 30, 5),
       cwd,
-      env: getShellEnv(dir, ref.convId)
+      env: { ...getShellEnv(dir, ref.convId), ...extraEnv }
     });
 
     const session: LiveSession = { key, ref: { workspaceId: ref.workspaceId, convId: ref.convId }, dir, pty: shell, logFd: openSync(path.join(dir, "output.log"), "a"), meta: { running: true, cwd }, carry: "", stopReason: "", altScreen: false, tracker: new ShellTracker };

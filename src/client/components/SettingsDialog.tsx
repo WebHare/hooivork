@@ -14,6 +14,10 @@ import { saveSettings, useSettings } from "../settings.ts";
 import { askToRestart, describeRestartImpact, useRestartImpact, waitForNewBackend } from "../restart.ts";
 import { askConfirm } from "../confirm.ts";
 import { getMacroError, macroUsesText, maxMacroNameLength, type Macro } from "../../shared/macros.ts";
+import { useAccountInfo } from "./AccountSelect.tsx";
+import { AccountUsageSummary } from "./UsageMeter.tsx";
+import { useAllUsage } from "../usage.ts";
+import { defaultAccountTitle } from "../../shared/settings.ts";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -35,11 +39,12 @@ interface Page {
   render: () => ReactNode;
 }
 
-/** The pages of the dialog, in the order of its sidebar: General, Blockers, Plugins, Listeners, Macros, a page for each enabled plugin
-    that has settings, and About */
+/** The pages of the dialog, in the order of its sidebar: General, Accounts, Blockers, Plugins, Listeners, Macros, a page
+    for each enabled plugin that has settings, and About */
 function getPages(plugins: PluginInfo[]): Page[] {
   return [
     { key: "general", title: "General", render: () => <GeneralSettings /> },
+    { key: "accounts", title: "Accounts", render: () => <AccountsSettings /> },
     { key: "blockers", title: "Blockers", render: () => <BlockerSettings /> },
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
     { key: "listeners", title: "Listeners", render: () => <ListenersSettings /> },
@@ -195,6 +200,140 @@ function GeneralSettings() {
       }}>Send a test notification</button></div>}
       {testResult && <div className="hint">{testResult}</div>}
     </fieldset>
+    {error && <div className="error">{error}</div>}
+  </>;
+}
+
+const subscriptionTitles: Record<string, string> = { pro: "Pro", max: "Max", team: "Team", enterprise: "Enterprise" };
+
+/** The Claude accounts (see "Accounts" in doc/settings.md): the default one, and the ones you add. A change applies
+    right away. The login statuses are asked again when you come back to the window (eg. after logging in in
+    Terminal) */
+function AccountsSettings() {
+  const settings = useSettings();
+  const usage = useAllUsage();
+  const { accounts: infos, error: loadError, reload } = useAccountInfo();
+  const [editing, setEditing] = useState("");
+  const [editTitle, setEditTitle] = useState("");
+  const [editDir, setEditDir] = useState("");
+  const [title, setTitle] = useState("");
+  const [configDir, setConfigDir] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [loginCommand, setLoginCommand] = useState("");
+
+  useEffect(() => {
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, []);
+
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function add() {
+    if (await act(() => api.addAccount({ title, configDir }))) {
+      setTitle("");
+      setConfigDir("");
+    }
+  }
+
+  async function login(id: string) {
+    setLoginCommand("");
+    await act(async () => {
+      const result = await api.loginAccount({ id });
+      if (!result.opened)
+        setLoginCommand(result.command);
+    });
+  }
+
+  const rows = [{ id: "", title: defaultAccountTitle, configDir: "" }, ...settings.accounts];
+
+  return <>
+    <div className="hint">Each account is a Claude Code configuration folder, with its own login, settings, skills, plugins, MCP servers and conversation history. A workspace chooses its account in its properties; a workspace without a choice uses the default account, the folder Hooivork was started with.</div>
+    <div className="field">
+      <div className="field__label">Accounts</div>
+      <table className="accounts">
+        <tbody>
+          {rows.map(account => {
+            const info = infos?.find(i => i.id === account.id);
+            const status = info?.status;
+            if (editing && editing === account.id)
+              return (
+                <tr key={account.id}>
+                  <td colSpan={3} className="accounts__editing">
+                    <form className="accounts__edit" onSubmit={e => {
+                      e.preventDefault();
+                      void act(() => api.updateAccount({ id: account.id, title: editTitle, configDir: editDir })).then(ok => ok && setEditing(""));
+                    }}>
+                      <input type="text" aria-label="Title" value={editTitle} onChange={e => setEditTitle(e.target.value)} autoFocus />
+                      <input type="text" aria-label="Configuration folder" value={editDir} spellCheck={false} onChange={e => setEditDir(e.target.value)} />
+                      <button type="submit" disabled={busy}>Save</button>
+                      <button type="button" onClick={() => setEditing("")}>Cancel</button>
+                    </form>
+                    <div className="hint">The workspaces that use this account start their new conversations in the new folder; the conversations they have stay with the old one.</div>
+                  </td>
+                </tr>
+              );
+            return (
+              <tr key={account.id}>
+                <td>
+                  <strong>{account.title}</strong>
+                  <div className="hint"><code>{info?.path ?? account.configDir}</code></div>
+                </td>
+                <td className="accounts__status">
+                  <div>
+                    {!info ? <span className="hint">{loadError || "Checking the login…"}</span>
+                      : status?.loggedIn
+                        ? <span className="accounts__ok">Logged in{status.email ? ` as ${status.email}` : ""}{subscriptionTitles[status.subscription] ? ` · ${subscriptionTitles[status.subscription]}` : status.subscription ? ` · ${status.subscription}` : ""}</span>
+                        : <span className="error">{info.statusError ? `Cannot check the login: ${info.statusError}` : "Not logged in"}</span>}
+                    {info && <span className="hint"> · {info.workspaces === 0 ? "not used" : info.workspaces === 1 ? "1 workspace" : `${info.workspaces} workspaces`}</span>}
+                  </div>
+                  {status?.loggedIn && <AccountUsageSummary usage={usage[account.id] ?? null} />}
+                </td>
+                <td className="accounts__actions">
+                  {info && !status?.loggedIn && <button type="button" disabled={busy} onClick={() => void login(account.id)}>Log in…</button>}
+                  {account.id && <>
+                    <button type="button" disabled={busy} onClick={() => {
+                      setEditing(account.id);
+                      setEditTitle(account.title);
+                      setEditDir(account.configDir);
+                    }}>Edit</button>
+                    <button type="button" disabled={busy || Boolean(info?.workspaces)} title={info?.workspaces ? "Choose another account for the workspaces that use it first" : undefined}
+                      onClick={() => void act(() => api.removeAccount({ id: account.id }))}>Remove</button>
+                  </>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="hint">Log in… opens Terminal running <code>claude auth login</code> with the account's folder. The login is checked again when you come back to this window. Removing an account doesn't remove its folder; its conversations stay with it.</div>
+      {loginCommand && <div className="hint">Run this in a terminal to log in: <code>{loginCommand}</code></div>}
+    </div>
+    <form className="field accounts__form" onSubmit={e => {
+      e.preventDefault();
+      void add();
+    }}>
+      <div className="field__label">Add an account</div>
+      <div className="accounts__add">
+        <input type="text" aria-label="Title" placeholder="Title, eg. Work" value={title} onChange={e => setTitle(e.target.value)} />
+        <input type="text" aria-label="Configuration folder" placeholder="Configuration folder, eg. ~/.claude-work" value={configDir} spellCheck={false} autoComplete="off"
+          onChange={e => setConfigDir(e.target.value)} />
+        <button type="submit" disabled={busy || !title.trim() || !configDir.trim()}>Add</button>
+      </div>
+      <div className="hint">A folder that doesn't exist yet is created; log in to it afterwards. Copy your settings.json and skills into it if the account should have them too.</div>
+    </form>
     {error && <div className="error">{error}</div>}
   </>;
 }

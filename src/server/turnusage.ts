@@ -5,7 +5,7 @@
    (contextstats.ts), but this also counts the responses of subagents: they have transcripts of their own, and each
    of their responses counts for the turn that ran when it came in. The costs come from models.ts */
 
-import { getSubagentMessages, listSubagents } from "@anthropic-ai/claude-agent-sdk";
+import { getSubagentMessages, listSubagents } from "./accounts.ts";
 import { isNotFromUser } from "./chatmodel.ts";
 import { emptyCounts, toCounts, type TokenCounts, type Usage, type UsageMessage } from "./contextstats.ts";
 import { getResponseCost } from "./models.ts";
@@ -149,13 +149,14 @@ export function getTurnUsage(messages: ReadonlyArray<UsageMessage & { uuid?: str
   });
 }
 
-/** The messages of each subagent of a session, none if it has none (or no transcript yet) */
-export async function readSubagentTranscripts(sessionId: string, cwd: string): Promise<UsageMessage[][]> {
+/** The messages of each subagent of a session, none if it has none (or no transcript yet). `configDir`: see
+    readTranscript */
+export async function readSubagentTranscripts(sessionId: string, cwd: string, configDir?: string): Promise<UsageMessage[][]> {
   if (!sessionId)
     return [];
   try {
-    const agents = await listSubagents(sessionId, { dir: cwd });
-    return await Promise.all(agents.map(agentId => getSubagentMessages(sessionId, agentId, { dir: cwd }).catch(() => [])));
+    const agents = await listSubagents(sessionId, { dir: cwd }, configDir);
+    return await Promise.all(agents.map(agentId => getSubagentMessages(sessionId, agentId, { dir: cwd }, configDir).catch(() => [])));
   } catch {
     return [];
   }

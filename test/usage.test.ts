@@ -106,7 +106,7 @@ test("The monitor fetches once at a time, keeps the last windows when fetching f
 test("The API reports no usage without a monitor", async () => {
   const { createAPI } = await import("../src/server/api.ts");
   const api = createAPI({ conversations: {} as never, terminals: {} as never });
-  assert.equal(await api.getUsage(), null);
+  assert.deepEqual(await api.getUsage(), {});
   assert.equal(await api.refreshUsage(), null);
 });
 

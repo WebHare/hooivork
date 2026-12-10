@@ -34,6 +34,19 @@ export interface Settings {
   listeners: Listener[];
   /** Named prompts that `hooivork run <name>` starts a conversation with. See "Macros" in doc/settings.md */
   macros: Macro[];
+  /** Claude accounts next to the default one (the Claude Code configuration folder Hooivork itself was started with).
+      A workspace chooses one of them. See "Accounts" in doc/settings.md */
+  accounts: ClaudeAccount[];
+}
+
+/** A Claude account: a Claude Code configuration folder (CLAUDE_CONFIG_DIR) with its own login, settings, skills,
+    plugins, MCP servers and transcripts */
+export interface ClaudeAccount {
+  /** Random hex (see accountIdPattern). The default account, which isn't stored, has id "" */
+  id: string;
+  title: string;
+  /** The configuration folder: an absolute path, or one starting with "~/" */
+  configDir: string;
 }
 
 /** An extra address to listen on: a host name or IP address (IPv6 without brackets), and a port */
@@ -54,7 +67,8 @@ export const defaultSettings: Settings = {
   newConversationPermissionMode: "last",
   newConversationModel: "last",
   listeners: [],
-  macros: []
+  macros: [],
+  accounts: []
 };
 
 export const sendKeys: ReadonlyArray<Settings["sendKey"]> = ["mod-enter", "enter"];
@@ -119,4 +133,31 @@ export function getListenerError(listener: Listener): string {
 /** The Host header (also an Origin's host) that a browser sends for this listener */
 export function getListenerHostHeader({ host, port }: Listener) {
   return `${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
+
+/** The id of the default account: the Claude Code configuration folder Hooivork was started with */
+export const defaultAccountId = "";
+
+/** The title of the default account */
+export const defaultAccountTitle = "Default";
+
+/** The form of a stored account's id */
+export const accountIdPattern = /^[0-9a-f]{8,32}$/;
+
+/** Longest title of an account */
+export const maxAccountTitleLength = 60;
+
+/** Why this account can't be stored, or "" if it can. Doesn't check whether its folder or id is used twice */
+export function getAccountError(account: ClaudeAccount): string {
+  if (typeof account?.id !== "string" || !accountIdPattern.test(account.id))
+    return "Invalid account id";
+  if (typeof account.title !== "string" || !account.title.trim())
+    return "An account needs a title";
+  if (account.title !== account.title.trim() || account.title.length > maxAccountTitleLength || /[\x00-\x1f]/.test(account.title))
+    return `The title of an account must be at most ${maxAccountTitleLength} characters, without spaces around it`;
+  if (typeof account.configDir !== "string" || !account.configDir)
+    return "An account needs a configuration folder";
+  if (!(account.configDir.startsWith("/") || account.configDir.startsWith("~/")) || /[\x00-\x1f]/.test(account.configDir))
+    return "The configuration folder must be an absolute path, or start with ~/";
+  return "";
 }

@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
-import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getListenerError, mcpToolNamePattern, getListenerHostHeader, isNewConversationModel, isNewConversationPermissionMode, normalizeListenerHost, sendKeys, type Listener, type Settings } from "../shared/settings.ts";
+import { blockerMaxChecksRange, blockerMaxIntervalRange, blockerModels, defaultSettings, editorIdPattern, getAccountError, getListenerError, mcpToolNamePattern, getListenerHostHeader, isNewConversationModel, isNewConversationPermissionMode, normalizeListenerHost, sendKeys, type ClaudeAccount, type Listener, type Settings } from "../shared/settings.ts";
 import { paths } from "./config.ts";
 import { getMacroError, getMacrosError, type Macro } from "../shared/macros.ts";
 
@@ -37,7 +37,8 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     newConversationPermissionMode: isNewConversationPermissionMode(input.newConversationPermissionMode) ? input.newConversationPermissionMode : defaultSettings.newConversationPermissionMode,
     newConversationModel: isNewConversationModel(input.newConversationModel) ? input.newConversationModel : defaultSettings.newConversationModel,
     listeners: validListeners(input.listeners),
-    macros: validMacros(input.macros)
+    macros: validMacros(input.macros),
+    accounts: validAccounts(input.accounts)
   };
 }
 
@@ -69,6 +70,20 @@ function validMacros(value: unknown): Macro[] {
     const macro = { name: item?.name, workspaceId: item?.workspaceId, prompt: item?.prompt } as Macro;
     if (!getMacroError(macro, result))
       result.push(macro);
+  }
+  return result;
+}
+
+/** The valid accounts, each id and folder once. Anything else is left out */
+function validAccounts(value: unknown): ClaudeAccount[] {
+  if (!Array.isArray(value))
+    return [];
+  const result: ClaudeAccount[] = [];
+  for (const item of value as Array<Partial<ClaudeAccount> | null>) {
+    const account = { id: item?.id, title: item?.title, configDir: item?.configDir } as ClaudeAccount;
+    if (getAccountError(account) || result.some(other => other.id === account.id || other.configDir === account.configDir))
+      continue;
+    result.push(account);
   }
   return result;
 }

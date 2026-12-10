@@ -24,8 +24,9 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   Claude would briefly carry on with that error. How a stopped turn ends doesn't count as an error.
 - Claude runs with a minimal environment (HOME, USER, PATH with homebrew and similar, ...), so whatever was set
   in the shell that started Hooivork doesn't leak into its sessions. What it needs to log in and reach the API is
-  passed on: `ANTHROPIC_*`, Bedrock/Vertex settings (`CLAUDE_CODE_USE_*`, `AWS_*`, ...), `CLAUDE_CONFIG_DIR`,
-  proxies and CA certificates (see `getClaudeEnv` in `claude.ts`).
+  passed on: `ANTHROPIC_*`, Bedrock/Vertex settings (`CLAUDE_CODE_USE_*`, `AWS_*`, ...), proxies and CA
+  certificates (see `getClaudeEnv` in `claude.ts`). `CLAUDE_CONFIG_DIR` is the folder of the conversation's Claude
+  account (see "Accounts" in [settings.md](settings.md)): for the default account the one Hooivork was started with.
 - `mcpServers` adds Hooivork's own tools, an in-process MCP server named `hooivork` (`src/server/tools.ts`,
   created for each Claude Code process, for the workspace of the conversation):
   - `show_image` shows an image file in the chat (see below).
@@ -202,15 +203,17 @@ go to Claude, and the message box is emptied.
 - **Where they're asked.** While Claude Code runs for the conversation (a turn, or kept for background tasks), from
   that Claude Code (`mcpServerStatus()`): what it has now, including a server that dropped during the session.
   Otherwise from a Claude Code started just for this, without a prompt (`mcptools.ts`), in the conversation's folder
-  with the workspace's other folders and the settings a conversation loads: what the next turn connects to. For a
-  new conversation, in the folders it would start in. The dialog says which of the two it shows. Servers that are
+  with the workspace's other folders and the settings a conversation loads, and with the conversation's Claude
+  account (see "Accounts" in [settings.md](settings.md)): what the next turn connects to. For a new conversation, in
+  the folders it would start in, with the workspace's account. The dialog says which of the two it shows. Servers that are
   still connecting are asked again, for at most 20 seconds; any still connecting then are shown as such.
 - **Per server**: its name, its status (connected, needs sign-in, failed, disabled, still connecting), where it is
   configured, and its number of tools. Opened, it shows how Claude Code talks to it (stdio, http, sse, claude.ai
   connector) and the address of an http or sse server, the error, and its tools: each with its name, whether its
   server marks it read-only or destructive, and the first line of its description (when Claude Code reports one). A
   server that needs sign-in has a **Sign in** button, see below.
-- **Refresh** asks again. A list from a started Claude Code is otherwise remembered a minute per set of folders.
+- **Refresh** asks again. A list from a started Claude Code is otherwise remembered a minute per account and set of
+  folders.
 - **`/mcp <server>`** opens that server and scrolls to it. The name may also be written as in the tools' names (eg.
   `claude_ai_Gmail`), in any case. An unknown name gets a note in the dialog, above the full list.
 
@@ -218,7 +221,8 @@ Besides signing in, the dialog changes nothing. Reconnecting, enabling or disabl
 for later.
 
 **Signing in.** Sign in (`startMcpSignIn`, `mcpsignin.ts`) has Claude Code do the OAuth flow, as its own `/mcp`
-does: Hooivork starts a Claude Code just for it, without a prompt, in the folders the list was asked in, and calls
+does: Hooivork starts a Claude Code just for it, without a prompt, in the folders and with the account the list was
+asked with (so the credentials end up in that account's configuration folder), and calls
 `mcpAuthenticate()` (a method of the SDK's Query that its types don't list). It answers with the page to sign in on;
 the dialog opens it in a new tab (if the browser allows that: it is no longer the click that started it) and links
 to it. How the answer gets back to Claude Code depends on the server:
