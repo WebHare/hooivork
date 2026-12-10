@@ -52,3 +52,20 @@ export interface WebviewSetup {
       set when it can't be reached */
   origin?: string;
 }
+
+/** Whether a `message` event in the webview comes from the extension. VS Code's webview host (the frame around the
+    webview's page, of the same origin) passes the extension's messages on with
+    `activeFrame.contentWindow.postMessage(message, window.origin)`. It also sets `window.parent` (and `top`) of the
+    page to the page itself, so the host's window can't be compared with. Instead: the message must have the page's own
+    origin, and not come from the page itself or a frame in it. Anything else that can post to the page, eg. a page
+    framed in the chat (always of another origin), must not be taken for the extension: it could pass off fake answers
+    of the backend, with HTML that the chat inserts as is. `page` is the page's window: its child frames are
+    page[0…length-1] */
+export function isFromExtension(event: { source: unknown; origin: string }, page: { origin: string; length: number; readonly [index: number]: unknown }): boolean {
+  if (event.origin !== page.origin || !event.source || event.source === page)
+    return false;
+  for (let i = 0; i < page.length; i++)
+    if (page[i] === event.source)
+      return false;
+  return true;
+}

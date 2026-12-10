@@ -48,6 +48,13 @@ itself: its transport (`src/client/vscode/transport.ts`, see "The transport" in 
 and WebSocket message to the extension with `postMessage`, and the extension, running in Node, relays them
 (`vscode-extension/src/backend.ts`). The messages are defined in `src/shared/webview.ts`.
 
+- The view takes a `message` event for one of the extension's only if it comes from the extension (`isFromExtension`):
+  with the page's own origin (VS Code's webview host, which passes the extension's messages on, has it), and not from
+  the page itself or a frame in it. Its parent window can't be checked: VS Code sets `window.parent` of the page to
+  the page itself. Other windows can post to the page too, eg. a page framed in the chat, which always has another
+  origin. Taken for the extension's, such a message could pass off a fake answer of the backend, with HTML that the
+  chat inserts as is. Messages from anywhere else are ignored.
+
 - The extension finds the backend through Hooivork's data folder: the setting `hooivork.home`, else
   `$HOOIVORK_HOME`, else `~/.hooivork`. It takes the port from `config.yml` (default 7775) and sends the access
   token from `token` as the cookie the browser would have. A backend started with `--port` on another port than
