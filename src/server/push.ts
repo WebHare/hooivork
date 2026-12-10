@@ -10,7 +10,7 @@ import { getConversationFolders } from "./filelinks.ts";
 import type { Services } from "./api.ts";
 import { pluginEvents } from "./plugins.ts";
 import { settingsEvents, type Settings } from "./settings.ts";
-import { getConversation, readState, stateEvents } from "./state.ts";
+import { getConversation, getWorkspace, readState, stateEvents } from "./state.ts";
 import { draftEvents } from "./drafts.ts";
 import type { TerminalRef } from "./terminals.ts";
 import type { Viewers } from "./unread.ts";
@@ -110,9 +110,12 @@ class Client {
     }
   }
 
-  /** Start (resume) the shell of the attached terminal. Not when it is archived: that is read-only */
+  /** Start (resume) the shell of the attached terminal. Not when it, or its workspace, is archived: that is read-only */
   private async openTerminal(attachment: Attachment, cols: number, rows: number) {
-    const conv = getConversation(await readState(), attachment.ref.workspaceId, attachment.ref.convId);
+    const state = await readState();
+    const conv = getConversation(state, attachment.ref.workspaceId, attachment.ref.convId);
+    if (getWorkspace(state, attachment.ref.workspaceId).archived)
+      throw new Error("This workspace is archived: unarchive it to resume the terminal");
     if (conv.archived)
       throw new Error("This terminal is archived: unarchive it to resume it");
     await this.services.terminals.open(attachment.ref, { cols, rows });

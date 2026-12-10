@@ -456,6 +456,8 @@ code.
   workspace can't exist without a folder.
 - **Properties** (the toolbar, the menu, Enter or a double click on the row) opens the same dialog for the selected
   workspace. Nothing is stored until OK, Cancel or Esc leaves everything as it was.
+- **Archive** in the workspace's menu puts it away, like a conversation: it is then read-only and hidden. See
+  "Archiving workspaces" below.
 - **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
   of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation and its open todos. The workspace
@@ -463,7 +465,8 @@ code.
   Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
   conversation that is Done, Dismissed or Not started), Background task,
   Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
-  isn't in the count on the browser tab or the app icon).
+  isn't in the count on the browser tab or the app icon). An archived workspace is listed as Archived, and only
+  when **Show archived workspaces** below the list is ticked.
 
 The dialog has the title and the folders. A title is required. Nothing is stored until OK.
 
@@ -580,6 +583,30 @@ but its chat or terminal log stays, and you can get it back.
 - It no longer counts for the workspace's status, and archiving marks it read.
 - **A link** to an archived conversation (see "Links to conversations" above) opens it read-only, listed while it
   is selected even when archived ones are hidden.
+
+### Archiving workspaces
+
+Archiving puts away a workspace you're done with, the way a conversation is archived (see above): it disappears from
+the workspaces list, and it is read-only along with everything in it. It is stored as `archived` (the date) on the
+workspace in `workspaces.yml`.
+
+- **Archive** in the workspace's menu archives it. That needs each of its conversations to be Done, Dismissed or a
+  terminal whose shell has ended (conversations archived on their own don't count), and no drafts for new
+  conversations waiting. Otherwise the item is greyed out, and the API refuses and says why.
+- **Hidden.** Archived workspaces are left out of the workspaces list, unless **Show archived workspaces** below the
+  list is ticked (its label tells how many there are). Ticked, they are listed greyed out, with the status Archived.
+  The choice is remembered in the browser. It applies to the All workspaces list and to the workspace pulldown of a
+  collapsed list too, where an archived workspace is marked "(archived)". A selected archived workspace (opened through
+  a link) stays listed. Archiving the selected one while archived ones are hidden clears the selection.
+- **Read-only.** Nothing in an archived workspace can change: not its title, folders or todo list, no new
+  conversation or terminal, nothing sent to its conversations, and their settings, stop, dismiss, fork, blockers and
+  Claude in Terminal are refused as well. Its conversations show as archived, and their banner says the workspace is
+  archived, with an **Unarchive workspace** button. Conversations can't be moved into or out of it, nor removed from it;
+  Claude can't add a draft to it or register a blocker there. Deleting it is still possible.
+- **Unarchive** (in the menu, or the banner of a conversation in it) makes it normal again. Its conversations are as they
+  were: those archived on their own stay archived.
+- It no longer counts for the browser tab's waiting count, and archiving marks its conversations read. Claude's
+  `list_workspaces` leaves archived ones out unless it is asked for them.
 
 ## Workspace todo lists
 

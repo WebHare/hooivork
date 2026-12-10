@@ -25,7 +25,7 @@ export function ConversationDialog({ workspaceId, conversation, onClose }: { wor
           : <input type="text" value={name} onChange={e => setName(e.target.value)} required readOnly={Boolean(conversation.archived)} autoFocus />}
       </Field>
       {conversation.archived
-        ? <div className="hint">This {claude ? "conversation" : "terminal"} is archived, and read-only. Unarchive it to change it.</div>
+        ? <div className="hint">{conversation.workspaceArchived ? "This workspace is archived, and read-only. Unarchive the workspace to change it." : `This ${claude ? "conversation" : "terminal"} is archived, and read-only. Unarchive it to change it.`}</div>
         : claude && <div className="hint">Leave the name empty to use Claude's title for the conversation.</div>}
     </Dialog>
   );

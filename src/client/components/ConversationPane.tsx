@@ -110,8 +110,8 @@ export function ConversationPane({ workspaceId, hasWorkspace, changesShown = tru
       {conversation && <QuestionBar conversation={conversation} run={run} />}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">
-          <span>This conversation is archived, and read-only.</span>
-          <button onClick={() => onUnarchive(conversation)}>Unarchive</button>
+          <span>{conversation.workspaceArchived ? "This workspace is archived, and read-only." : "This conversation is archived, and read-only."}</span>
+          <button onClick={() => onUnarchive(conversation)}>{conversation.workspaceArchived ? "Unarchive workspace" : "Unarchive"}</button>
         </div>
         : <MessageBox workspaceId={workspaceId} hasWorkspace={hasWorkspace} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
           handledFocusRequest={handledFocusRequest} suggestion={suggestion} context={context} onNewConversation={onNewConversation} onStarted={onStarted} onArchive={onArchive} run={run} />}

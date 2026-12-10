@@ -1,7 +1,7 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
    - show_image puts an image file in the chat (imagetool.ts)
    - add_todo, list_todos and set_todo_done work on the workspace's todo list, the user's todos and reminders (todos.ts)
-   - list_workspaces lists all workspaces, list_conversations finds conversations (with a link to each, see
+   - list_workspaces lists the workspaces (not the archived ones unless asked), list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
      for the user to send (or not): Claude can't start a conversation itself (drafts.ts)
    - add_work_location lists a git checkout Claude made for the conversation's work (worklocations.ts)
@@ -51,7 +51,7 @@ Before you end your turn, reread your reply. If it tells the user to do somethin
 
 Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace. Use set_todo_done to tick an item off when the user says they have done it, or to make a completed item to do again when they ask: list_todos shows the id of each item.
 
-Hooivork has other workspaces too. list_workspaces lists them all.
+Hooivork has other workspaces too. list_workspaces lists them all, except the archived ones unless asked for.
 
 To find a conversation (eg. "my earlier conversation about X"), call list_conversations with a query: it searches the names and first prompts of the conversations, in all workspaces or one. A Claude session id (eg. the name of a transcript file in ~/.claude/projects that you found with grep) also finds its conversation. Each conversation and workspace comes with a link that opens it in Hooivork, and draft_new_conversation gives the link of the draft it adds (which becomes the conversation's when the user sends it), so you can link it right away. When you refer to a conversation or workspace, write a Markdown link with exactly that link, eg. [the conversation about the login page](http://127.0.0.1:7775/#!/workspace/<id>/conversation/<id>): never build such a link yourself. To hand work to a new conversation in a workspace (this one or another), call draft_new_conversation with its prompt: that doesn't start the conversation, it puts the prompt in a draft the user sees in the workspace's conversation list, and the user decides whether to send it. Write the prompt so it stands on its own: the new conversation doesn't see this one.
 
@@ -165,12 +165,12 @@ function describeConversation(workspace: Workspace, conv: Conversation, own: { w
 export function workspaceTools(workspaceId: string, convId = "") {
   return {
     listWorkspaces: tool("list_workspaces",
-      "List all workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and how many drafts for new conversations wait for the user.",
-      {},
-      async () => {
+      "List the workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and how many drafts for new conversations wait for the user. Archived workspaces are left out unless include_archived is set.",
+      { include_archived: z.boolean().describe("Also list archived workspaces (default: no)").optional() },
+      async ({ include_archived }) => {
         try {
           const { workspaces } = await readState();
-          const lines = await Promise.all(workspaces.map(async workspace => {
+          const lines = await Promise.all(workspaces.filter(workspace => include_archived || !workspace.archived).map(async workspace => {
             const folders = workspace.folders.map(describeWorkFolder).join(", ");
             const conversations = workspace.conversations.filter(conv => !conv.archived).length;
             return [
@@ -179,6 +179,7 @@ export function workspaceTools(workspaceId: string, convId = "") {
               `  link: ${linkTo(workspace.id)}`,
               `  folders: ${folders || "none"}`,
               `  conversations: ${conversations}`,
+              ...workspace.archived ? [`  archived: ${workspace.archived}`] : [],
               ...await countNewConversationDrafts(workspace.id).then(count => count ? [`  drafts for new conversations: ${count}`] : [])
             ].join("\n");
           }));
@@ -207,7 +208,7 @@ export function workspaceTools(workspaceId: string, convId = "") {
           const isExactId = (conv: Conversation) => words.length === 1 && (conv.id === words[0] || conv.sessionId === words[0]);
           const found = workspaces.filter(workspace => !target || workspace.id === target)
             .flatMap(workspace => workspace.conversations.map(conv => ({ workspace, conv })))
-            .filter(({ conv }) => conv.type !== "terminal" && (include_archived || !conv.archived || isExactId(conv)) && matchesQuery(conv, words))
+            .filter(({ workspace, conv }) => conv.type !== "terminal" && (include_archived || (!conv.archived && !workspace.archived) || isExactId(conv)) && matchesQuery(conv, words))
             .sort((a, b) => (b.conv.lastMessage ?? b.conv.started).localeCompare(a.conv.lastMessage ?? a.conv.started));
           const max = limit ?? defaultConversationLimit;
           const shown = found.slice(0, max).map(({ workspace, conv }) => describeConversation(workspace, conv, { workspaceId, convId }));
@@ -233,6 +234,8 @@ export function workspaceTools(workspaceId: string, convId = "") {
           const workspace = (await readState()).workspaces.find(t => t.id === target);
           if (!workspace)
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
+          if (workspace.archived)
+            throw new Error(`Workspace '${workspace.title}' is archived, so no draft can be added to it: the user has to unarchive it`);
           const { id, number, files } = await addNewConversationDraft(workspace.id, prompt, attachments);
           const attached = files.length ? ` with ${files.length === 1 ? "1 attached file" : `${files.length} attached files`}` : "";
           return { content: [{ type: "text", text: `The prompt is in Draft #${number}${attached}, a draft for a new conversation in workspace '${workspace.title}' (${linkTo(workspace.id)}). The user decides whether to send it. Its link, which opens the draft now and the conversation once the user sends it: ${linkTo(workspace.id, conversationIdOfDraft(id))}` }] };
