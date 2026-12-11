@@ -2,7 +2,7 @@
    what the extension put in the page */
 
 import { vscode } from "./transport.ts"; //first: see there
-import type { ExtensionMessage, WebviewSetup } from "../../shared/webview.ts";
+import { isFromExtension, type ExtensionMessage, type WebviewSetup } from "../../shared/webview.ts";
 import type { ConversationLink } from "../../shared/links.ts";
 import { setFileOpener } from "../editor.ts";
 import { setConfirmer } from "../confirm.ts";
@@ -16,6 +16,8 @@ const pendingSaves = new Map<number, (error: string) => void>();
 let nextConfirmId = 1;
 
 window.addEventListener("message", (event: MessageEvent<ExtensionMessage>) => {
+  if (!isFromExtension(event, window))
+    return;
   const msg = event.data;
   if (msg.type === "select")
     for (const listener of selectListeners)

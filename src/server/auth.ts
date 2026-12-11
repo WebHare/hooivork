@@ -86,6 +86,11 @@ export class Auth {
     return this.token;
   }
 
+  /** The Host headers we answer to, lower case */
+  getHosts() {
+    return [...this.allowedHosts, ...this.extraHosts].map(host => host.toLowerCase());
+  }
+
   getCookieHeader() {
     return `${this.cookieName}=${this.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`;
   }

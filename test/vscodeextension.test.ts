@@ -13,6 +13,7 @@ import { WebSocketServer } from "ws";
 import { Auth } from "../src/server/auth.ts";
 import { callBackend, connectBackend, findBackend, getHomeDir } from "../vscode-extension/src/backend.ts";
 import { matchWorkspaces, workspaceIdFromWorkspaceFile } from "../vscode-extension/src/workspace.ts";
+import { isFromExtension } from "../src/shared/webview.ts";
 
 const token = "x".repeat(40);
 let home: string;
@@ -158,11 +159,27 @@ test("the webview installs its transport before anything can open the socket", (
   //reach the backend from the webview (the view stays "Disconnected")
   const source = readFileSync(new URL("../src/client/vscode/transport.ts", import.meta.url), "utf8");
   const imports = [...source.matchAll(/^import\s+(?!type\s)[^;]*?from\s+"([^"]+)"|^import\s+"([^"]+)"/gm)].map(m => m[1] ?? m[2]);
-  assert.deepEqual(imports, ["../transport.ts"]);
-  const transport = readFileSync(new URL("../src/client/transport.ts", import.meta.url), "utf8");
-  assert.deepEqual([...transport.matchAll(/^import\s+(?!type\s)/gm)], []);
+  assert.deepEqual(imports.sort(), ["../../shared/webview.ts", "../transport.ts"]);
+  //which import nothing themselves
+  for (const file of ["../src/client/transport.ts", "../src/shared/webview.ts"])
+    assert.deepEqual([...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/^import\s+(?!type\s)/gm)], [], file);
   //and the entry point imports it first
   const main = readFileSync(new URL("../src/client/vscode/main.tsx", import.meta.url), "utf8");
   assert.match(main, /^import\s[^;]*;/m);
   assert.equal(main.match(/^import\s+[^;]*;/m)![0], 'import "./transport.ts";');
+});
+
+test("the webview takes only the extension's messages for the extension's", () => {
+  const host = {}, child = {}, framed = {};
+  //The page's window: its child frames by index, as in a browser
+  const page: { origin: string; length: number; [index: number]: unknown } = { origin: "vscode-webview://abc", length: 1, 0: child };
+  //VS Code's webview host posts with its own origin, which is the page's
+  assert.equal(isFromExtension({ source: host, origin: "vscode-webview://abc" }, page), true);
+  //A page framed in the chat posts with its own origin
+  assert.equal(isFromExtension({ source: framed, origin: "https://example.com" }, page), false);
+  assert.equal(isFromExtension({ source: child, origin: "https://example.com" }, page), false);
+  //A frame in the page with the page's origin (eg. about:blank), the page itself, or no window at all
+  assert.equal(isFromExtension({ source: child, origin: "vscode-webview://abc" }, page), false);
+  assert.equal(isFromExtension({ source: page, origin: "vscode-webview://abc" }, page), false);
+  assert.equal(isFromExtension({ source: null, origin: "vscode-webview://abc" }, page), false);
 });

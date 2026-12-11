@@ -77,6 +77,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chat-image img { display: block; max-width: 100%; border-radius: 8px; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
 .chat-image img + img { margin-top: 8px; }
 .chat-image figcaption { margin-top: 4px; font-size: 12px; color: #666; }
+.chat-page-card { padding: 8px 10px; border: 1px solid #ddd; border-radius: 8px; }
+.chat-page-card__origin { font-size: 12px; color: #666; }
 pre { background: #f2f2f2; border-radius: 6px; padding: 8px 10px; overflow-x: auto; font-size: 12.5px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; background: #f2f2f2; border-radius: 4px; padding: 1px 4px; }
 pre code, .tool code { background: none; padding: 0; }

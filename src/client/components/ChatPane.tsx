@@ -19,10 +19,11 @@ import { socket } from "../socket.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 import { RequestCard } from "./RequestCard.tsx";
 import { TurnUsageBadge } from "./TurnUsageBadge.tsx";
+import { PageFrame } from "../chat/PageFrame.tsx";
 
-/** The transcript id of the message a chat item comes from: its key is "<id>-<block index>" or "<id>-images" */
+/** The transcript id of the message a chat item comes from: its key is "<id>-<block index>", "<id>-images" or "<id>-page<block index>" */
 function getMessageId(entry: ChatItem | ToolGroup<ChatItem>) {
-  return isToolGroup(entry) ? "" : entry.key.replace(/-(\d+|images)$/, "");
+  return isToolGroup(entry) ? "" : entry.key.replace(/-(\d+|images|page\d+)$/, "");
 }
 
 /** What Claude does now: the tool it uses, or what the backend says as it is (ending in "…", eg. "Thinking…") */
@@ -66,6 +67,8 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
   /** The open inline viewer of a file reference. Kept across renders: when React replaces a message's HTML, the
       viewer is put back at the same reference */
   const viewer = useRef<FileViewer | null>(null);
+  /** The keys of the items the chat opened with. A page (show_page) among them isn't new: it doesn't load by itself */
+  const initialKeys = useRef<ReadonlySet<string>>(new Set);
 
   useEffect(() => {
     setItems([]);
@@ -81,12 +84,17 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
     viewer.current?.dispose();
     viewer.current = null;
 
+    let first = true;
     const fetcher = createVersionedFetcher({
       fetch: async () => {
         const chat = await api.getChat({ workspaceId, convId });
         return { version: chat.transcriptVersion, items: chat.items, context: chat.context, turns: chat.turns };
       },
       onResult: chat => {
+        if (first) {
+          initialKeys.current = new Set(chat.items.map(item => item.key));
+          first = false;
+        }
         setItems(chat.items);
         setLoadedFor(convId);
         setContext(chat.context);
@@ -340,6 +348,11 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
   }
 
   function renderItem(item: ChatItem) {
+    //A page is drawn by React, not as HTML: replacing the HTML would reload it
+    if (item.role === "page" && item.page && item.toolUseId)
+      return <div key={item.key} data-key={item.key} className={`chat__item chat__item--page${item.key === highlighted ? " chat__item--highlighted" : ""}`}>
+        <PageFrame workspaceId={workspaceId} convId={convId} id={item.toolUseId} page={item.page} autoLoad={!initialKeys.current.has(item.key)} />
+      </div>;
     return <div key={item.key} data-key={item.key} className={`chat__item chat__item--${item.role}${item.key === highlighted ? " chat__item--highlighted" : ""}`} dangerouslySetInnerHTML={{ __html: item.html }}
       onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />;
   }

@@ -113,11 +113,12 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp` |
 | `mcpsignin.ts` | Signs in to an MCP server from the `/mcp` dialog: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `archive_this_conversation`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
 | `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
 | `imagetool.ts` | `show_image`: loading the image |
+| `pagetool.ts` | `show_page`: checking the address (`src/shared/pages.ts`). The chat draws the page from the call (`src/client/chat/PageFrame.tsx`) |
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
 | `todos.ts` | A workspace's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
@@ -180,6 +181,7 @@ entrypoints (see [commands.md](commands.md)).
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `chat/bottomup.ts` | Which entries of a chat are drawn: from the bottom up, more as you scroll up (see "Showing it" in conversations.md) |
+| `chat/PageFrame.tsx` | A web page Claude embedded with `show_page`: the frame, its title bar, resizing and the page's messages (see "Web pages in the chat" in conversations.md) |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, the `/restart` command, and what a restart would interrupt (see "Restarting the backend") |
 | `components/McpDialog.tsx`, `mcp.ts` | The `/mcp` command and its dialog with the MCP servers of a conversation (see "MCP servers" in [conversations.md](conversations.md)) |
@@ -333,5 +335,9 @@ Whoever can reach Hooivork gets a shell as the user who runs it. So:
 - The `Host` header must be an address Hooivork listens on (the main one or an extra listener's, compared without
   regard to case), and an `Origin` header, if present, must be too. That
   keeps pages of other sites from reaching it through your browser (DNS rebinding, cross-site requests).
+- Nothing may frame Hooivork: every response, also a refusal, has `Content-Security-Policy: frame-ancestors 'none'`
+  and `X-Frame-Options: DENY`. That stops clickjacking, and a page shown with `show_page` (which gets
+  `allow-same-origin`) can never be Hooivork itself, also not by redirecting there (see "Web pages in the chat" in
+  [conversations.md](conversations.md)).
 
 There are no users or roles: it is a tool for one person on their own machine.

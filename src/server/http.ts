@@ -114,6 +114,10 @@ export interface RequestHandlerOptions {
 
 export function createRequestHandler({ auth, api, mcpSignInCallback, fallback }: RequestHandlerOptions): http.RequestListener {
   return (req, res) => {
+    //Nothing may frame Hooivork: not to click things in it unseen, and a page shown with show_page (which gets
+    //allow-same-origin) may never be Hooivork itself, also not by redirecting there
+    res.setHeader("content-security-policy", "frame-ancestors 'none'");
+    res.setHeader("x-frame-options", "DENY");
     void (async () => {
       const url = new URL(req.url ?? "/", "http://localhost");
       if (!auth.isOurs(req))

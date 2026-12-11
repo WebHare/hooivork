@@ -327,6 +327,9 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
       `script-src 'nonce-${nonce}'`,
       `style-src ${webview.cspSource} 'unsafe-inline'`,
       `img-src ${webview.cspSource} data: blob:`,
+      //Pages Claude embeds in the chat with show_page: https:, and http: only on this machine (see shared/pages.ts; CSP
+      //can't name an IPv6 address, so not [::1])
+      "frame-src https: http://127.0.0.1:* http://localhost:* http://*.localhost:*",
       `font-src ${webview.cspSource}`
     ].join("; ");
     return `<!doctype html>

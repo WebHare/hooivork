@@ -337,6 +337,138 @@
   max-width: 100%;
 }
 
+/* A web page Claude embedded (show_page, chat/PageFrame.tsx): the full width of the chat, a title bar, the page and a
+   handle below it to drag its height */
+.chat__item--page {
+  align-self: stretch;
+}
+
+.page-frame {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid light-dark(#ddd, #404045);
+  border-radius: 8px;
+  overflow: hidden;
+  background: light-dark(#fff, #1e1e20);
+
+  iframe {
+    display: block;
+    width: 100%;
+    border: none;
+    background: #fff;
+  }
+}
+
+/* Maximized: over the whole window. The iframe isn't moved (that would reload the page), only positioned */
+.page-frame--maximized {
+  position: fixed;
+  inset: 12px;
+  z-index: 1000;
+  box-shadow: 0 8px 32px rgb(0 0 0 / 35%);
+
+  iframe {
+    flex: 1;
+  }
+}
+
+.page-frame__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  background: light-dark(#f2f2f2, #2c2c30);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.page-frame__title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Which site this really is */
+.page-frame__origin {
+  flex: 1;
+  color: light-dark(#666, #a0a0a6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-frame__buttons {
+  display: flex;
+  gap: 2px;
+
+  button, a {
+    min-width: 24px;
+    padding: 0 4px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: light-dark(#555, #aaaab0);
+    font: inherit;
+    font-size: 14px;
+    line-height: 22px;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+      background: light-dark(#e2e2e4, #3a3a40);
+      color: var(--text);
+    }
+  }
+}
+
+.page-frame__note, .page-frame__login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+
+  code {
+    overflow-wrap: anywhere;
+  }
+}
+
+.page-frame__login {
+  background: light-dark(#fff6db, #3a3218);
+}
+
+.page-frame__actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.page-frame__handle {
+  height: 8px;
+  cursor: ns-resize;
+  touch-action: none;
+  background: light-dark(#f2f2f2, #2c2c30);
+  border-top: 1px solid light-dark(#e4e4e4, #38383d);
+
+  &:hover {
+    background: light-dark(#e2e2e4, #3a3a40);
+  }
+}
+
+/* Where no frame is shown (the log, the blocker dialog): a link to the page */
+.chat-page-card {
+  padding: 8px 10px;
+  border: 1px solid light-dark(#ddd, #404045);
+  border-radius: 8px;
+}
+
+.chat-page-card__origin {
+  color: light-dark(#666, #a0a0a6);
+  font-size: 12px;
+}
+
 /* Images the user sent along with a message: smaller, next to each other, on the user's side */
 .chat__item--userimage {
   align-self: flex-end;

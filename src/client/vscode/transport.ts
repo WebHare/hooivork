@@ -1,11 +1,11 @@
 /* The transport of the UI in a VS Code webview: API calls and the WebSocket go to the extension (see
    shared/webview.ts), which relays them to the backend. Imported first by main.tsx (and host.ts).
 
-   It must not import anything that talks to the backend (only ../transport.ts and types): ES modules run their
-   imports first, so such a module would open the socket with the browser's transport before this one is installed,
-   and the view would stay "Disconnected" (socket.ts connects as soon as it is loaded) */
+   It must not import anything that talks to the backend (only ../transport.ts, ../../shared/webview.ts and types):
+   ES modules run their imports first, so such a module would open the socket with the browser's transport before
+   this one is installed, and the view would stay "Disconnected" (socket.ts connects as soon as it is loaded) */
 
-import type { ExtensionMessage, WebviewMessage } from "../../shared/webview.ts";
+import { isFromExtension, type ExtensionMessage, type WebviewMessage } from "../../shared/webview.ts";
 import { setTransport, type TransportResponse, type TransportSocketHandlers } from "../transport.ts";
 
 interface VsCodeApi {
@@ -27,6 +27,8 @@ let nextId = 1;
 const callTimeoutMs = 2.5 * 60_000;
 
 window.addEventListener("message", (event: MessageEvent<ExtensionMessage>) => {
+  if (!isFromExtension(event, window))
+    return;
   const msg = event.data;
   switch (msg.type) {
     case "result": {

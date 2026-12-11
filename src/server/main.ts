@@ -23,7 +23,7 @@ import { WebSocketServer } from "ws";
 import { createAPI, type Services } from "./api.ts";
 import { Auth, loadToken } from "./auth.ts";
 import { writeChatLog } from "./chatlog.ts";
-import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl } from "./config.ts";
+import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl, setOwnHostsSource } from "./config.ts";
 import { Listeners } from "./listeners.ts";
 import { readSettings, settingsEvents, type Settings } from "./settings.ts";
 import { ConversationRunner } from "./conversations.ts";
@@ -62,6 +62,7 @@ async function main() {
   await loadPlugins(config);
 
   const auth = new Auth(await loadToken(), config.host, port);
+  setOwnHostsSource(() => auth.getHosts());
   const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
   await services.terminals.recoverSessions();
   //Keep the readable log in the workspace's folder up to date

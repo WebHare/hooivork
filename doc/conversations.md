@@ -29,7 +29,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   account (see "Accounts" in [settings.md](settings.md)): for the default account the one Hooivork was started with.
 - `mcpServers` adds Hooivork's own tools, an in-process MCP server named `hooivork` (`src/server/tools.ts`,
   created for each Claude Code process, for the workspace of the conversation):
-  - `show_image` shows an image file in the chat (see below).
+  - `show_image` shows an image file in the chat (see below), `show_page` embeds a web page in it (see "Web pages in
+    the chat").
   - `add_todo` adds an item to the workspace's todo list (see "Workspace todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
     completes an item by its id, or makes a completed one to do again (`done` false). `add_todo` and
@@ -53,7 +54,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     did), Cancel makes it return that you cancelled, so Claude can go on. It refuses when the backend can't restart
     itself (not started by the launcher): Claude then asks you to restart by hand.
 
-  `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, the todo tools only
+  `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, `show_page` only shows a
+  page, in which you decide what to do, the todo tools only
   change the workspace's todo list, which you see and can change right away, `list_workspaces` and
   `list_conversations` only read, `add_work_location` only lists a checkout, which you can forget again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, archiving can be
@@ -808,6 +810,191 @@ the context meter's, so they survive a restart:
   compared with the cost Claude Code reports itself for the same run, the estimate came out 2–5% lower (and equal
   for sessions without such requests). On a subscription you
   don't pay per token: the popup says so, the turns count toward your plan's usage instead.
+
+## Web pages in the chat
+
+`show_page` lets Claude embed a web page in the chat, as `show_image` does with an image. The first use is WebHare's
+launch links (a backend URL `https://<backend>/#launch/<id>` that starts a Tollium application or dialog for the user,
+see the metaplan [arnoldhendriks/plans#51](https://gitlab.webhare.com/arnoldhendriks/plans/-/work_items/51)), but the
+tool is generic: it takes any URL, and knows nothing about WebHare. Parts of the design aren't built yet: they are
+under "Not yet" at the end.
+
+### The tool
+
+`show_page({ url, title?, height?, reloadable? })`, in Hooivork's own MCP server (`src/server/pagetool.ts`), allowed
+without asking and not deferred behind ToolSearch, like `show_image`. The server instructions say: to show the user a
+page or app inline, to look at or work in (eg. a WebHare launch link), call `show_page` with its address.
+
+- `url`: `https:`, or `http:` only for loopback hosts (`127.0.0.1`, `[::1]`, `localhost`, `*.localhost`). No other
+  schemes (`javascript:`, `data:`, `blob:`, `file:`, `about:`…), no user name or password in the URL, and never one of
+  Hooivork's own hosts (those `auth.ts` accepts, including the extra listeners). The check is `checkPageUrl` in
+  `src/shared/pages.ts`.
+- `title`: shown in the frame's title bar. Defaults to the URL's host.
+- `height`: the starting height in CSS pixels, 200 to 1500, default 500. Only used if no height is remembered (see
+  below).
+- `reloadable`: default true. False for a single-use link: the chat then never loads it by itself once this browser
+  opened it, and offers no reload.
+
+Claude doesn't see the page. The result says so: "Shown in the chat as an embedded page (<origin>). The user can
+resize it, reload it, open it in their browser or close it. You can't see its contents." An address it refuses is a
+failed call, with what is wrong.
+
+### How the chat shows it
+
+- The frame appears as soon as Claude makes the call: it is drawn from the call's input, not from its result.
+  `chatmodel.ts` makes a `page` item for it, right after the call's line: a role of its own that splits runs of tool
+  calls (like `image`), with a structured field `page: { url, origin, title, height, reloadable }` and the call's id.
+  The URL is checked again there, as the transcript is data like anything else. A call that failed, or whose address
+  can't be shown, has no page.
+- The item's `html` is a static card (the title as a link to the URL, and the origin). The log in the workspace's
+  folder and the blocker dialog show that card. The chat shows `PageFrame` (`src/client/chat/PageFrame.tsx`) instead,
+  drawn by React with the item's key: an iframe can't be part of the HTML that is inserted as is, as replacing that
+  HTML would reload the page.
+- **Title bar:** the title and the origin (in grey, so it's clear which site this really is), then reload (only if
+  `reloadable`), maximize, open in browser (a new tab, in VS Code the browser) and close.
+  - Maximize shows the frame over the whole window (Esc or the button restores it). It changes the frame's position
+    (`position: fixed`), it doesn't move it, as moving an iframe reloads its page.
+  - Close unloads the page and leaves the closed state (see below).
+- **Resizing:** a drag handle below the frame. The iframe ignores the pointer while you drag (`pointer-events: none`),
+  otherwise it swallows the events when the pointer moves over it; the drag follows the pointer on the whole window
+  and also ends when the pointer capture is lost. CSS `resize` isn't used: its corner is small and stutters over an
+  iframe. The height is 150 pixels at least and 85% of the chat's height at most. The width is always that of the chat.
+- **Remembered height:** per page (by the call's id) and per origin, in localStorage (`hooivork.pages`,
+  `hooivork.pageOriginHeights`, the 200 most recent of each). A new page of an origin starts at the height last
+  dragged to for that origin. Claude's `height` only counts when neither is known.
+
+### Loading it, and the placeholder
+
+What this browser remembers of a page (in `hooivork.pages`): whether it opened it, and whether it was closed, with
+its result.
+
+| Situation | The chat shows |
+|---|---|
+| New: the call came in while the chat was shown | The page loads by itself |
+| The chat opened with it (switching conversations, reloading Hooivork), `reloadable` | A placeholder with "Load page": opening an old conversation doesn't load a dozen pages by itself |
+| Same, not `reloadable`, never opened in this browser | "A single-use link: it can be opened once", with "Open it here" |
+| Same, not `reloadable`, opened before | "This single-use link was already opened. It may still work in the browser (↗)" |
+| Closed | "Closed", what the page reported as its result, "Open again" (if `reloadable`) and "Send to Claude" |
+
+A page stays loaded as long as its chat is shown: it is unloaded when you switch to another conversation, and shows
+the placeholder when you come back.
+
+### Security
+
+- The framed page must never be Hooivork's own origin, as it gets `allow-scripts allow-same-origin`: a same-origin
+  page with those could reach Hooivork's DOM, remove its own sandbox and use the API. Checking the URL isn't enough,
+  as the page can redirect itself. So Hooivork refuses to be framed itself: every response gets
+  `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (`http.ts`). Nothing frames
+  Hooivork's UI (the VS Code webview loads its own bundle), and it also stops clickjacking.
+- The iframe:
+  ```html
+  <iframe src="…" title="…" referrerpolicy="no-referrer"
+    sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox
+             allow-downloads allow-storage-access-by-user-activation"
+    allow="clipboard-write; fullscreen; storage-access"></iframe>
+  ```
+  - Without `allow-top-navigation*`: the page can't move Hooivork away.
+  - Without `allow-modals`, and nothing for camera, microphone, geolocation, payment and the like.
+  - Popups may leave the sandbox, so that "open in a new window" and logging in in a popup work as usual. As the
+    page is cross-origin anyway, that gives it nothing more.
+- Hooivork's browser UI sets no CSP of its own, so nothing stops the frame. If it gets one, it needs `frame-src https:
+  http://127.0.0.1:* http://localhost:* http://*.localhost:*`. The VS Code webview's CSP has that `frame-src` (CSP
+  can't name an IPv6 address, so `[::1]` can't be shown there).
+- In the VS Code webview, the listeners for the extension's messages take only messages with the page's own origin,
+  not from the page itself or a frame in it (see "How it reaches the backend" in [vscode-extension.md](vscode-extension.md)):
+  a framed page can't pass off answers of the backend.
+
+### Logging in in the frame
+
+Hooivork (`http://127.0.0.1:7775`) and a page like a WebHare backend are different sites, so the frame is a
+third-party context: `SameSite=Lax` and `Strict` cookies are never sent there, not even with the Storage Access API,
+and Safari (and users who chose to) block third-party cookies altogether. So the site has to allow it:
+
+- **The site:**
+  - allows Hooivork as a frame ancestor (`frame-ancestors`), only for what is meant to be embedded;
+  - has a login that works in a third-party context: a `SameSite=None; Secure; Partitioned` (CHIPS) cookie set by
+    logging in inside the frame (then you log in once per top-level site, so once for Hooivork), or a short-lived
+    login bound to the one launch;
+  - doesn't use up a single-use link before the app has really started (not on its login page);
+  - tells Hooivork when it is stuck on its login page (`needs-login`, see below): a cross-origin frame's location
+    can't be read.
+- **Hooivork:**
+  - lets the page ask for storage access (`allow-storage-access-by-user-activation`, `storage-access`). That only
+    helps for `SameSite=None` cookies;
+  - always offers "Open in browser" in the title bar: a first-party visit, which always works, and is also what Safari
+    and Firefox require before they grant storage access;
+  - on `needs-login` shows a bar: "Not logged in here? Log in with Open in browser (↗), then Reload".
+
+### Messages from the page
+
+A page can tell Hooivork things with `postMessage` to its parent. Hooivork uses the messages of MCP Apps (JSON-RPC 2.0,
+spec 2026-01-26) that a view sends to its host, so a page doesn't need anything of Hooivork's own:
+
+| Message | Hooivork |
+|---|---|
+| `ui/notifications/size-changed {height}` | Sets the frame's height (within the limits above), until the user dragged it |
+| `ui/open-link {url}` | Opens the URL in a new tab (`http:` and `https:` only) |
+| `ui/request-display-mode {mode}` | `fullscreen` maximizes the frame, anything else restores it; answered with the mode |
+| `ui/notifications/closed {result?}` (Hooivork's own) | The closed state, with the result |
+| `ui/notifications/needs-login` (Hooivork's own) | The login bar (see above) |
+
+- Also understood: WebHare's `{ type: "webhare:launch", state: "closed", result? }`, as a closed message. Better still,
+  WebHare sends the message above, and this exception can go.
+- A request (with an `id`) for anything else is answered with an error (`-32601`). Answers go to the page's own window
+  and origin.
+- Only messages whose `event.source` is the frame's own window count, only these, and at most 4 kB (as JSON). The
+  origin isn't compared with that of the URL, as the page may have moved on (eg. after logging in). The title bar
+  shows the origin. A result is kept up to 2 kB.
+- These messages only change what the chat shows. Nothing is sent to Claude by itself, as a turn that starts by
+  itself costs money and surprises the user: the closed state has a "Send to Claude" button that puts "<title> was
+  closed: <result>" in the message box. `ui/message`, `ui/update-model-context` and `tools/call` are refused.
+
+### MCP Apps
+
+MCP Apps (UI resources of other MCP servers' tools) are a feature of their own, for later. They don't make
+`show_page` unnecessary:
+
+- An MCP App is inline HTML that the host reads from the server (`resources/read` of the tool's
+  `_meta.ui.resourceUri`). It can't be an external URL, and a launch link is exactly that.
+- A web host has to put it behind a sandbox proxy on an origin other than its own, and act as the bridge for its
+  messages (also `tools/call` to its server).
+- Hooivork doesn't talk to MCP servers itself. The SDK can read a resource (`readMcpResource` on the Query), but
+  whether the tools' `_meta` reaches Hooivork is unknown.
+
+`PageFrame` (frame, resizing, messages) is meant to be reused for them. For hosts that do support MCP Apps (Claude
+desktop, VS Code), WebHare can offer an MCP App next to the plain URL.
+
+### Not yet
+
+The design has more than the first version builds:
+
+- **`wait`:** a parameter that holds the call until the page is closed (or a timeout), and returns how it ended ("The
+  user closed the page", "The page closed with result: <JSON>", or that it timed out and whether any browser had the
+  chat open). Needs the state below, and an answer to how Claude Code treats an in-process MCP tool that runs for half
+  an hour (`MCP_TOOL_TIMEOUT`).
+- **Which browser loads it:** the backend keeps a small state per page in the conversation's state (which client
+  opened it, whether it was closed, with its result), pushed over the WebSocket (`page.state`). A browser claims a new
+  page before it loads it (`claimPage`), so two open tabs don't both use up a single-use link; the others show
+  "Opened in another window". Now each browser decides for itself.
+- **Keeping it loaded across conversations:** where the browser has `Element.moveBefore()` (Chrome 133+, Firefox 144+,
+  not Safari yet), an iframe can move without reloading. The iframes would then be created by a registry outside
+  React, moved into `PageFrame`'s slot, and when a slot goes away (switching conversations, showing or hiding the
+  Changes panel) moved to a parking container that is always in the document (off screen, `visibility: hidden`, not
+  `display: none`), at most 5 pages at a time. Unproven: whether `moveBefore()` keeps a cross-origin page, and whether
+  React runs a layout effect's cleanup before it removes the slot's DOM.
+- **Logging in in a popup:** a "Log in in a window" button that opens the page's origin in a popup and reloads the
+  frame when it closes, also offered when a page that speaks the protocol hasn't said anything 10 seconds after it
+  loaded.
+
+Open questions:
+
+- Logging in, which decides whether embedding works at all: a partitioned (CHIPS) login in the frame, or a login bound
+  to the launch? Does WebHare's login (including SSO redirects to other domains) work in a partitioned frame, and how
+  far does Safari support partitioned cookies?
+- Which origins does a WebHare backend accept as frame ancestors: only configured Hooivork addresses, or any loopback
+  address? The VS Code webview too (`vscode-webview:`)?
+- Does Tollium need `allow-modals` (`beforeunload`, printing)?
+- Local files (eg. an HTML report from the working folder) would need a route of the backend on another origin.
 
 ## The log in the workspace's folder
 

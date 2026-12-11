@@ -106,3 +106,10 @@ test("the VS Code extension fetches the log by its ids", async () => {
   await assert.rejects(fetchChatLog(backend, "../x", "withlog"), /Invalid/);
   await assert.rejects(fetchChatLog(backend, workspaceId, ""), /Invalid/);
 });
+
+test("nothing may frame Hooivork: every response says so, also refusals and the UI", async () => {
+  for (const response of [await get(chatLogPath(workspaceId, "withlog")), await get("/", {}), await get("/some/page")]) {
+    assert.equal(response.headers.get("content-security-policy"), "frame-ancestors 'none'");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+  }
+});
