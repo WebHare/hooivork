@@ -777,6 +777,7 @@ At the end of each turn the chat shows a small **$** (`components/TurnUsageBadge
 it with the keyboard) shows a popup with:
 
 - the estimated cost of **this turn** and of **all turns so far** (up to and including this one);
+- a rough estimate of the **water** used for this turn and so far (see below);
 - a table of the responses and tokens (input, cache read, cache write, output) of this turn and so far;
 - when the turn used more than one model or subagents: the cost per model, and how much of it went to subagents;
 - a warning naming the models whose prices aren't known: their tokens count, their cost doesn't (the cost then
@@ -810,6 +811,15 @@ the context meter's, so they survive a restart:
   compared with the cost Claude Code reports itself for the same run, the estimate came out 2–5% lower (and equal
   for sessions without such requests). On a subscription you
   don't pay per token: the popup says so, the turns count toward your plan's usage instead.
+- The water is estimated from that cost, at 0.1 litre per dollar (`waterLitresPerUsd` in `TurnUsageBadge.tsx`),
+  shown as "~120 mL" or "~1.2 L". Anthropic publishes no energy or water figures, so the cost stands in for the
+  compute: it already weighs the kinds of tokens (a cache read costs a tenth of fresh input, output five times as
+  much) and the size of the model. The factor comes from about 0.3 Wh for a response of a few hundred tokens of a
+  large model (~$0.01; Epoch AI's estimate, in line with Google's 0.24 Wh for a median Gemini prompt) and about
+  3.5 mL of water per Wh: ~0.5 L/kWh evaporated cooling the data centre plus ~3 L/kWh for generating the
+  electricity (Li et al., "Making AI Less Thirsty"). Making the hardware and training the model aren't counted. It
+  is a rough guess, it could well be several times lower or higher, and the popup says so. Models whose prices
+  aren't known count for no water either.
 
 ## Web pages in the chat
 

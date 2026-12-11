@@ -1,5 +1,5 @@
-/* The $ at the end of each turn in the chat: hovering it (or focusing it) shows the tokens and estimated cost of
-   that turn and of all turns up to it. See server/turnusage.ts and "Usage per turn" in doc/conversations.md */
+/* The $ at the end of each turn in the chat: hovering it (or focusing it) shows the tokens, estimated cost and
+   estimated water use of that turn and of all turns up to it. See server/turnusage.ts and "Usage per turn" in doc/conversations.md */
 
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import type { TurnUsage } from "../api.ts";
@@ -8,6 +8,19 @@ import { formatTokens } from "./ContextMeter.tsx";
 /** "$0.0123" under a dollar, "$1.23" from a dollar on */
 export function formatCost(usd: number) {
   return `$${usd.toFixed(usd < 1 ? 4 : 2)}`;
+}
+
+/** Roughly how many litres of water a dollar of API usage takes: the cost stands in for the compute (it weighs the
+    kinds of tokens and the size of the model), and the compute for energy and water. Calibrated on about 0.3 Wh for
+    a response of a few hundred tokens (~$0.01) and about 3.5 mL per Wh: cooling in the data centre (~0.5 L/kWh)
+    plus generating the electricity (~3 L/kWh). See "Usage per turn" in doc/conversations.md. A rough guess: it could
+    well be several times lower or higher */
+export const waterLitresPerUsd = 0.1;
+
+/** "120 mL" under a litre, "1.2 L" from a litre on. Of the cost in dollars */
+export function formatWater(usd: number) {
+  const litres = usd * waterLitresPerUsd;
+  return litres < 1 ? `${Math.round(litres * 1000)} mL` : `${litres.toFixed(litres < 10 ? 1 : 0)} L`;
 }
 
 type Amount = TurnUsage["turn"];
@@ -31,6 +44,10 @@ function UsagePopup({ usage, style }: { usage: TurnUsage; style: React.CSSProper
         <div className="usage__rowhead">
           <strong>So far</strong>
           <span className="usage__percent">{describeCost(total)}</span>
+        </div>
+        <div className="usage__rowhead" title="A rough estimate from the cost: cooling the data centre and generating its electricity">
+          <span>Water, this turn / so far</span>
+          <span className="usage__percent">~{formatWater(turn.costUsd)} / ~{formatWater(total.costUsd)}</span>
         </div>
       </div>
       <dl className="context__table">
@@ -62,7 +79,7 @@ function UsagePopup({ usage, style }: { usage: TurnUsage; style: React.CSSProper
         </div>}
       </div>}
       {unpriced.length > 0 && <div className="usage__warning">Not in the cost: {unpriced.join(", ")} (prices unknown)</div>}
-      <div className="hint">Estimated at API prices from the transcript (since the last compaction), subagents included. On a subscription it counts toward your plan's usage instead</div>
+      <div className="hint">Estimated at API prices from the transcript (since the last compaction), subagents included. On a subscription it counts toward your plan's usage instead. The water is a rough guess from the cost (cooling and electricity), it could be several times lower or higher</div>
     </div>
   );
 }
@@ -88,7 +105,7 @@ export function TurnUsageBadge({ usage }: { usage: TurnUsage }) {
     setStyle({ position: "fixed", left, width: popupWidth, bottom: "auto", right: "auto", top: above ? rect.top - height - 6 : rect.bottom + 6 });
   }, [open]);
 
-  const label = `This turn ${describeCost(usage.turn)}, so far ${describeCost(usage.total)}`;
+  const label = `This turn ${describeCost(usage.turn)}, so far ${describeCost(usage.total)}; water about ${formatWater(usage.turn.costUsd)} this turn, ${formatWater(usage.total.costUsd)} so far`;
   return (
     <div className="turnusage">
       <button type="button" ref={button} className="turnusage__button" aria-label={label}
