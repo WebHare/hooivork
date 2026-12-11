@@ -76,7 +76,14 @@ const echo: Script = async function* (turn) {
 
 test("A turn that ends with a question gets the status 'question' until the next turn", async () => {
   const { classify, asked } = fakeClassifier({ "Answer to Go": { kind: "question", summary: "Which branch?" } });
-  const { runner, api, workspaceId, convId, status, workspace } = await setup(echo, classify);
+  let release = () => {};
+  const gate = new Promise<void>(resolve => release = resolve);
+  //The next turn waits, so it still runs when its status is read
+  const { runner, api, workspaceId, convId, status, workspace } = await setup(async function* (turn) {
+    if (turn.prompt !== "Go")
+      await gate;
+    yield* echo(turn);
+  }, classify);
 
   await eventually(async () => assert.equal((await status()).status, "question"));
   assert.deepEqual(asked, ["Answer to Go"]);
@@ -86,6 +93,7 @@ test("A turn that ends with a question gets the status 'question' until the next
 
   await api.sendMessage({ workspaceId, convId, text: "main" });
   assert.equal((await status()).status, "working");
+  release();
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.deepEqual(asked, ["Answer to Go", "Answer to main"]));
   await eventually(async () => assert.equal((await status()).status, "done"));

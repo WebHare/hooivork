@@ -642,11 +642,14 @@ test("A message Claude has read can't be cancelled", async () => {
 test("Cancelling the only message a result left unanswered ends the turn", async () => {
   let release = () => {};
   const go = new Promise<void>(resolve => release = resolve);
+  /** The runner has handled the result: it asks for the next message only once it's done with one */
+  let resultHandled = false;
   const { claude, runner, api, workspaceId, convId } = await setup(async function* (turn) {
     yield init("fake-session-cancel3", home);
     if (turn.prompt === "Go") {
       await turn.messageArrived(); //only writes text: the message waits for the next turn
       yield resultMessage(false, "Answer to Go");
+      resultHandled = true;
       await go; //the result is in, but Claude Code hasn't started the next message yet
     } else {
       yield resultMessage(false, `Answer to ${turn.prompt}`);
@@ -655,8 +658,8 @@ test("Cancelling the only message a result left unanswered ends the turn", async
   await until(runner, convId, l => l.running, "the turn");
   await api.sendMessage({ workspaceId, convId, text: "Never mind" });
   const [message] = runner.getLive(convId).queued;
-  await eventually(async () => assert.equal(claude.turns.length, 1)); //the result came in, leaving the message
-  await new Promise(resolve => setTimeout(resolve, 20));
+  //Cancel only after that: the fake's script runs no further than the runner has read, so it would never see the message
+  await eventually(async () => assert.ok(resultHandled)); //the result came in, leaving the message
   assert.equal(runner.getLive(convId).running, true, "waits for the message");
   assert.deepEqual(await api.cancelQueuedMessage({ workspaceId, convId, messageId: message.id }), { text: "Never mind", images: [], files: [] });
   const live = await until(runner, convId, ended, "the end of the turn");
