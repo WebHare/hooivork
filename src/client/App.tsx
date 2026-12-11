@@ -412,7 +412,6 @@ export function App() {
   const workspaceMenu = useStableCallback((t: WorkspaceRow) => [
     { label: "New conversation", disabled: Boolean(t.archived), action: () => newConversation(t.id) },
     { label: "New terminal", disabled: Boolean(t.archived), action: () => void run(async () => setConvId(await api.startTerminal({ workspaceId: t.id }))) },
-    { label: "Open in Terminal", action: () => void run(() => api.openWorkspaceInTerminal({ workspaceId: t.id })) },
     ...workspaceActions.length ? ["separator" as const] : [],
     ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ workspaceId: t.id, actionId: a.id })) })),
     "separator" as const,
@@ -540,7 +539,6 @@ export function App() {
         }}>New workspace</button>
         <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => newConversation(workspaceId)}>New conversation</button>
         <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => void newTerminal()}>New terminal</button>
-        <button disabled={!workspace} onClick={() => void run(() => api.openWorkspaceInTerminal({ workspaceId }))}>Open in Terminal</button>
         {workspaceActions.filter(a => a.toolbar).map(a => <button key={a.id} disabled={!workspace} onClick={() => void run(() => api.runWorkspaceAction({ workspaceId, actionId: a.id }))}>{a.title}</button>)}
         <button disabled={!workspace} onClick={() => setDialog("workspace")}>Properties</button>
         <button disabled={!workspace} onClick={() => void deleteWorkspace(workspace)}>Delete</button>

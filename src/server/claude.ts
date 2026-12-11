@@ -82,13 +82,6 @@ end tell`;
   await execFileAsync("osascript", ["-e", script], { timeout: 15_000 });
 }
 
-/** Open a new macOS Terminal window in a folder */
-export async function openFolderInTerminal(folder: string) {
-  if (process.platform !== "darwin")
-    throw new Error("Opening a terminal is only supported on macOS");
-  await execFileAsync("open", ["-a", "Terminal", folder], { timeout: 15_000 });
-}
-
 /** The Claude Code executable the Agent SDK starts: the native binary in its package for this platform. Looked up
     like the SDK does it (on Linux both the glibc and the musl build), null if none is installed */
 export function findClaudeExecutable(): string | null {

@@ -60,7 +60,7 @@ the plugin is enabled again or another folder is made primary; a secondary one i
 
 An action (`WorkspaceAction`) has an `id` (unique within the plugin, the UI knows it as `<plugin>:<id>`), a `title`
 (the menu item), `run(context)` and optionally `toolbar`. The items of all enabled plugins are in the workspace's
-context menu, between Open in Terminal and Properties…, in the order of the plugins. With `toolbar: true` the action
+context menu, before Properties…, in the order of the plugins. With `toolbar: true` the action
 is also a button in the toolbar, while a workspace is selected. Choosing one runs it in the backend; an error it
 throws is shown in the UI's error bar.
 

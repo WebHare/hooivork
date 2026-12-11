@@ -213,13 +213,6 @@ test("the VS Code plugin's settings page has a button that installs its extensio
   assert.deepEqual((await plugins.listPlugins()).find(p => p.name === "vscode")!.settingsActions, []);
 });
 
-test("Open in Terminal needs a primary folder that resolves (the folder itself is not opened in a test)", async () => {
-  await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/nonexistent/wh"] } });
-  const gone = await api.addWorkspace({ title: "Gone", folders: [{ type: "webhare:module", value: "gone" }] });
-  await assert.rejects(api.openWorkspaceInTerminal({ workspaceId: gone }), /'wh getmoduledir gone' failed/);
-  await plugins.updatePlugin("webhare", { enabled: false });
-});
-
 test("the YAML settings of a VS Code workspace are merged into its file, and only valid YAML is applied", async () => {
   const { parseSettingsYaml } = await import("../src/shared/settingsyaml.ts");
   assert.deepEqual(parseSettingsYaml("editor.tabSize: 2\nfiles.autoSave: afterDelay"), { settings: { "editor.tabSize": 2, "files.autoSave": "afterDelay" } });

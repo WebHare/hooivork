@@ -322,8 +322,7 @@ For a Claude conversation, the right column shows, above the chat, a section wit
   show there too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
   so. A folder of the workspace that isn't a git checkout itself but has checkouts directly inside it (eg. a folder of
   modules that are each a repository) is listed as those checkouts instead, in alphabetical order; only one level deep
-  is looked at, and hidden folders are skipped. The **context menu** of a folder has **Open in Terminal**, which opens macOS Terminal in that folder (not for a
-  folder with an error), **Add folder…** (see "Work locations"), and for a worktree **Forget**. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
+  is looked at, and hidden folders are skipped. The **context menu** of a folder has **Add folder…** (see "Work locations"), and for a worktree **Forget**. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
   is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 
@@ -431,12 +430,10 @@ when it started, until its next message.
 The menu of a draft for a new conversation: Discard… (removes the row and the message started in it, after asking if
 there is one).
 
-The workspace's menu: New conversation, New terminal, Open in Terminal, the items the enabled plugins add (eg. Open in
+The workspace's menu: New conversation, New terminal, the items the enabled plugins add (eg. Open in
 VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
 
-**Open in Terminal** (the menu, or the toolbar) opens a new macOS Terminal window in the workspace's primary folder (the
-first one), with `open -a Terminal <folder>`. If that folder can't be resolved (eg. its plugin is disabled), the error bar says why.
-The toolbar also has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
+The toolbar has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
 is selected.
 
 The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in

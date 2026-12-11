@@ -20,7 +20,7 @@ import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
 import { getTurnUsage, readSubagentTranscripts, type TurnUsage } from "./turnusage.ts";
-import { checkClaude, findClaudeExecutable, getAuthStatus, getDefaultConfigDir, getResumeCommand, openFolderInTerminal, openInTerminal, shellQuote, type AuthStatus } from "./claude.ts";
+import { checkClaude, findClaudeExecutable, getAuthStatus, getDefaultConfigDir, getResumeCommand, openInTerminal, shellQuote, type AuthStatus } from "./claude.ts";
 import { findAccountOfConfigDir, forkSession, getAccountConfigDir, getWorkspaceConfigDir, resolveConfigDir } from "./accounts.ts";
 import { randomBytes } from "node:crypto";
 import { checkPromptImages } from "./imagetool.ts";
@@ -611,24 +611,6 @@ export function createAPI(services: Services) {
     async runSettingsAction({ actionId }: { actionId: string }): Promise<{ message: string }> {
       const { action } = getSettingsAction(actionId);
       return { message: await action.run() };
-    },
-
-    /** Open macOS Terminal in the primary folder of a workspace. Fails if it has none, or it can't be resolved */
-    async openWorkspaceInTerminal({ workspaceId }: { workspaceId: string }) {
-      const workspace = getWorkspace(await readState(), workspaceId);
-      if (!workspace.folders.length)
-        throw new Error(`Workspace '${workspace.title}' has no folders`);
-      await openFolderInTerminal(await resolveWorkFolder(workspace.folders[0]));
-    },
-
-    /** Open macOS Terminal in one of the folders of the folder list (see listFolders): only those, not any path */
-    async openFolderInTerminal({ workspaceId, folder }: { workspaceId: string; folder: string }) {
-      const row = (await listFolders(workspaceId)).find(f => f.id === folder);
-      if (!row)
-        throw new Error("Unknown folder");
-      if (row.error)
-        throw new Error(row.error);
-      await openFolderInTerminal(row.id);
     },
 
     /** Run a workspace action of a plugin (see getWorkspaceActions) for a workspace */

@@ -120,7 +120,7 @@ and removes its transcript afterwards.
 
 ## Known limitations
 
-- macOS is what it was developed and tested on. The shell is `/bin/bash`, and "Claude in Terminal" and "Open in Terminal" need macOS.
+- macOS is what it was developed and tested on. The shell is `/bin/bash`, and "Claude in Terminal" needs macOS.
 - One user, one machine. No accounts, and two browser windows typing in the same terminal just both type.
 - A terminal's log only grows. There is no size limit; attaching replays at most the last 4 MB.
 - See also the limitations in [conversations.md](conversations.md).
