@@ -9,7 +9,8 @@ import type { PromptImage } from "../shared/images.ts";
 import type { SentFile } from "../shared/files.ts";
 import { withSentFiles } from "./promptfiles.ts";
 import { readSettings } from "./settings.ts";
-import { getClaudeEnv } from "./claude.ts";
+import { defaultSettings } from "../shared/settings.ts";
+import { getClaudeEnv, getPromptSuggestionEnv } from "./claude.ts";
 import { getSessionInfo } from "./accounts.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
@@ -829,14 +830,14 @@ export class ConversationRunner extends EventEmitter {
           additionalDirectories: options.additionalDirectories ?? [],
           resume: options.sessionId || undefined,
           includePartialMessages: true,
-          promptSuggestions: true,
+          promptSuggestions: settings?.promptSuggestions ?? defaultSettings.promptSuggestions,
           abortController: proc.abort,
           canUseTool: this.canUseTool(proc),
           /* Hooivork's own tools need no permission (see allowedTools). canUseTool alone isn't enough: in auto mode
              Claude Code's classifier decides before it would be asked, and can refuse them. Allow rules come first */
           allowedTools: [...allowedTools],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
-          env: { ...getClaudeEnv(options.claudeConfigDir), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          env: { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries

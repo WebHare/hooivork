@@ -24,7 +24,7 @@ process.env.CLAUDE_CONFIG_DIR = defaultDir; //the default account's folder, befo
 const { createAPI } = await import("../src/server/api.ts");
 const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { inConfigDir } = await import("../src/server/accounts.ts");
-const { getClaudeEnv } = await import("../src/server/claude.ts");
+const { getClaudeEnv, getPromptSuggestionEnv } = await import("../src/server/claude.ts");
 const { readSettings, updateSettings } = await import("../src/server/settings.ts");
 const { readState, getConversation, getWorkspace } = await import("../src/server/state.ts");
 const { AccountUsage } = await import("../src/server/usage.ts");
@@ -176,4 +176,27 @@ test("the usage is kept per account, following the accounts in the settings", as
   await eventually(async () => assert.equal(usage.current()[second], undefined));
   assert.ok(changed.includes(id));
   usage.stop();
+});
+
+test("Prompt suggestions are turned on for Claude Code, unless the account's settings turn them off", () => {
+  const saved = process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  delete process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  try {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "hooivork-suggest-"));
+    assert.deepEqual(getPromptSuggestionEnv(dir), { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" }, "no settings.json");
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ promptSuggestionEnabled: true }));
+    assert.deepEqual(getPromptSuggestionEnv(dir), { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" });
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ promptSuggestionEnabled: false }));
+    assert.deepEqual(getPromptSuggestionEnv(dir), {}, "turned off in the settings");
+    writeFileSync(path.join(dir, "settings.json"), "{ not json");
+    assert.deepEqual(getPromptSuggestionEnv(dir), { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" }, "unreadable settings");
+    process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = "false";
+    assert.deepEqual(getPromptSuggestionEnv(dir), { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "false" }, "the user's own variable is passed on");
+    rmSync(dir, { recursive: true, force: true });
+  } finally {
+    if (saved === undefined)
+      delete process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+    else
+      process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = saved;
+  }
 });

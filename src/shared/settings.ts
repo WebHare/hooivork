@@ -11,6 +11,8 @@ export interface Settings {
   collapseToolCalls: boolean;
   /** Whether conversations ask for a summary of Claude's thinking and the chat shows it. See doc/settings.md */
   showThinking: boolean;
+  /** Whether the message box suggests the next prompt (Claude Code's prompt suggestions). See doc/settings.md */
+  promptSuggestions: boolean;
   /** How many times a blocker is checked before it stops (since it was accepted or last resumed). Also how many
       checks of a blocker keep their full history */
   blockerMaxChecks: number;
@@ -59,6 +61,7 @@ export const defaultSettings: Settings = {
   sendKey: "mod-enter",
   collapseToolCalls: true,
   showThinking: false,
+  promptSuggestions: true,
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
   blockerModel: "haiku",

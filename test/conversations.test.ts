@@ -373,6 +373,31 @@ test("Claude Code's suggestion for the next prompt is kept until the next turn s
   assert.equal((await until(runner, convId, ended, "the end of the second turn")).suggestion, "");
 });
 
+test("Conversations ask for prompt suggestions, forced on, only with the setting promptSuggestions", async () => {
+  const { updateSettings } = await import("../src/server/settings.ts");
+  const saved = process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  delete process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
+    yield init("fake-session-suggest", home);
+    yield resultMessage(false, "Done");
+  });
+  try {
+    await until(runner, convId, ended, "the end of the first turn");
+    assert.equal(claude.turns[0].options.promptSuggestions, true, "on by default");
+    assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, "true");
+
+    await updateSettings({ promptSuggestions: false });
+    await api.sendMessage({ workspaceId, convId, text: "Again" });
+    await until(runner, convId, ended, "the end of the second turn");
+    assert.equal(claude.turns.at(-1)!.options.promptSuggestions, false);
+    assert.equal(claude.turns.at(-1)!.options.env?.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, undefined);
+  } finally {
+    await updateSettings({ promptSuggestions: true });
+    if (saved !== undefined)
+      process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = saved;
+  }
+});
+
 test("Conversations ask for summaries of Claude's thinking only with the setting showThinking, from their next turn on", async () => {
   const { updateSettings } = await import("../src/server/settings.ts");
   const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
