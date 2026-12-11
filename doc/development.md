@@ -114,7 +114,7 @@ and removes its transcript afterwards.
 
 ## Known limitations
 
-- macOS is what it was developed and tested on. "Claude in Terminal" needs macOS.
+- macOS is what it was developed and tested on. Logging in to an account from Settings opens macOS Terminal.
 - One user, one machine.
 - See also the limitations in [conversations.md](conversations.md).
 

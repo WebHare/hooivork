@@ -24,7 +24,7 @@ process.env.CLAUDE_CONFIG_DIR = defaultDir; //the default account's folder, befo
 const { createAPI } = await import("../src/server/api.ts");
 const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { inConfigDir } = await import("../src/server/accounts.ts");
-const { getClaudeEnv, getResumeCommand } = await import("../src/server/claude.ts");
+const { getClaudeEnv } = await import("../src/server/claude.ts");
 const { readSettings, updateSettings } = await import("../src/server/settings.ts");
 const { readState, getConversation, getWorkspace } = await import("../src/server/state.ts");
 const { AccountUsage } = await import("../src/server/usage.ts");
@@ -101,10 +101,6 @@ test("a conversation runs with its workspace's account, and stays with that fold
   await eventually(async () => assert.equal(runner.getLive(other).running, false));
   assert.equal(claude.turns.at(-1)!.options.env?.CLAUDE_CONFIG_DIR, defaultDir, "the default account's folder, as Hooivork was started with");
   assert.equal(getConversation(await readState(), workspaceId, other).claudeConfigDir, undefined);
-
-  //Continuing it in a terminal uses its folder too
-  assert.match(getResumeCommand({ sessionId: "abc", cwd, claudeConfigDir: workDir }), new RegExp(`CLAUDE_CONFIG_DIR='${workDir}' claude --resume abc`));
-  assert.doesNotMatch(getResumeCommand({ sessionId: "abc", cwd }), /CLAUDE_CONFIG_DIR/);
 });
 
 test("the chat of a conversation is read from its account's folder, also while another account's is read", async () => {

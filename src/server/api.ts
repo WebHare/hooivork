@@ -20,7 +20,7 @@ import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
 import { getTurnUsage, readSubagentTranscripts, type TurnUsage } from "./turnusage.ts";
-import { checkClaude, findClaudeExecutable, getAuthStatus, getDefaultConfigDir, getResumeCommand, openInTerminal, shellQuote, type AuthStatus } from "./claude.ts";
+import { checkClaude, findClaudeExecutable, getAuthStatus, getDefaultConfigDir, openInTerminal, shellQuote, type AuthStatus } from "./claude.ts";
 import { findAccountOfConfigDir, forkSession, getAccountConfigDir, getWorkspaceConfigDir, resolveConfigDir } from "./accounts.ts";
 import { randomBytes } from "node:crypto";
 import { checkPromptImages } from "./imagetool.ts";
@@ -1188,15 +1188,6 @@ export function createAPI(services: Services) {
         delete getWorkspace(state, workspaceId).archived;
       });
       await notifyWorkspaceChanged(workspaceId);
-    },
-
-    /** Continue a Claude conversation in macOS Terminal with `claude --resume` */
-    async openConversationInTerminal({ workspaceId, convId }: { workspaceId: string; convId: string }) {
-      const conv = getChangeableConversation(await readState(), workspaceId, convId); //it would continue the conversation
-      const command = getResumeCommand(conv, await getAdditionalFolders(workspaceId, convId, conv.cwd));
-      if (!command)
-        throw new Error("This conversation hasn't started yet");
-      await openInTerminal(command);
     },
 
     /** Remove a conversation from the workspace. Its transcript stays in ~/.claude, its log in the workspace's folder

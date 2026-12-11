@@ -1214,7 +1214,6 @@ test("Only a Done or Dismissed conversation can be archived; then it is read-onl
   //Read-only
   await assert.rejects(api.sendMessage({ workspaceId, convId: done, text: "more" }), /archived: unarchive it first/);
   await assert.rejects(api.updateConversation({ workspaceId, convId: done, name: "New name" }), /archived/);
-  await assert.rejects(api.openConversationInTerminal({ workspaceId, convId: done }), /archived/);
   await assert.rejects(api.stopConversation({ workspaceId, convId: done }), /archived/);
 
   //Archived ones don't count for the workspace's status

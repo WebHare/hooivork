@@ -68,7 +68,6 @@ function ConversationListImpl(props: ConversationListProps) {
             "separator",
             { label: "Discard…", action: () => props.onDiscardNewRow(c) }
           ] : [
-            { label: "Claude in Terminal", disabled: Boolean(c.archived), action: () => void run(() => api.openConversationInTerminal({ workspaceId: c.workspaceId, convId: c.id })) },
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ workspaceId: c.workspaceId, convId: c.id })) },
             { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id })) },
             { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
@@ -84,7 +83,6 @@ function ConversationListImpl(props: ConversationListProps) {
       </div>
       <div className="pane__bar pane__bar--bottom">
         {!props.compact && <div className="buttons">
-          <button disabled={!conversation || Boolean(conversation.archived)} onClick={() => conversation && void run(() => api.openConversationInTerminal({ workspaceId: conversation.workspaceId, convId: conversation.id }))}>Claude in Terminal</button>
           <button disabled={!conversation?.canStop} onClick={() => conversation && void run(() => api.stopConversation({ workspaceId: conversation.workspaceId, convId: conversation.id }))}>Stop</button>
           <button disabled={!conversation} onClick={props.onSettings}>Settings…</button>
           <button disabled={!conversation || conversation.workspaceArchived} onClick={() => conversation && props.onRemove(conversation)}>Remove from workspace</button>

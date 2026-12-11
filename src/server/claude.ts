@@ -60,17 +60,6 @@ export function shellQuote(str: string) {
   return `'${str.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The command to continue a conversation interactively in a terminal, with the other folders of its workspace.
-    A conversation of another account than the default one gets its configuration folder */
-export function getResumeCommand(conv: { sessionId: string; cwd: string; claudeConfigDir?: string }, additionalDirectories: string[] = []) {
-  if (!conv.sessionId)
-    return "";
-  const addDirs = additionalDirectories.map(dir => ` --add-dir ${shellQuote(dir)}`).join("");
-  const env = (conv.claudeConfigDir ? `CLAUDE_CONFIG_DIR=${shellQuote(conv.claudeConfigDir)} ` : "")
-    + (additionalDirectories.length ? "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 " : "");
-  return `cd ${shellQuote(conv.cwd)} && ${env}claude --resume ${conv.sessionId}${addDirs}`;
-}
-
 /** Open macOS Terminal running the command */
 export async function openInTerminal(command: string) {
   if (process.platform !== "darwin")
@@ -103,9 +92,6 @@ export function findClaudeExecutable(): string | null {
 export interface ClaudeCheck {
   /** Why Claude conversations probably won't start, "" if they look fine */
   problem: string;
-  /** Whether a `claude` command is on the PATH Claude gets: without it you can't continue a
-      conversation in a terminal, or run `claude` to log in */
-  cliOnPath: boolean;
 }
 
 /** What Claude Code reports with `claude auth status`: whether it is logged in, and as whom */
@@ -147,10 +133,9 @@ export async function getAuthStatus(configDir?: string): Promise<AuthStatus> {
 /** Check whether Claude conversations can start: the Agent SDK's Claude Code is there, runs, and is logged in */
 export async function checkClaude(): Promise<ClaudeCheck> {
   const env = getClaudeEnv();
-  const cliOnPath = env.PATH.split(":").some(dir => existsSync(path.join(dir, "claude")));
   const exe = findClaudeExecutable();
   if (!exe)
-    return { cliOnPath, problem: `Claude Code isn't installed for this system (${process.platform}-${process.arch}): the Agent SDK has no package with its executable. Install Hooivork's dependencies again (npm install).` };
+    return { problem: `Claude Code isn't installed for this system (${process.platform}-${process.arch}): the Agent SDK has no package with its executable. Install Hooivork's dependencies again (npm install).` };
 
   let output: string;
   try {
@@ -159,15 +144,15 @@ export async function checkClaude(): Promise<ClaudeCheck> {
     //Not logged in also exits with an error, but still prints the status
     output = (e as { stdout?: string }).stdout ?? "";
     if (!output.trim())
-      return { cliOnPath, problem: `Claude Code (${exe}) can't be started: ${(e as Error).message}` };
+      return { problem: `Claude Code (${exe}) can't be started: ${(e as Error).message}` };
   }
   let status: { loggedIn?: boolean };
   try {
     status = JSON.parse(output) as { loggedIn?: boolean };
   } catch {
-    return { cliOnPath, problem: `Claude Code (${exe}) didn't report whether it is logged in` };
+    return { problem: `Claude Code (${exe}) didn't report whether it is logged in` };
   }
   if (!status.loggedIn)
-    return { cliOnPath, problem: "Claude Code isn't logged in. Run 'claude' in a terminal and log in with /login, or set ANTHROPIC_API_KEY in the environment that starts Hooivork." };
-  return { cliOnPath, problem: "" };
+    return { problem: "Claude Code isn't logged in. Run 'claude' in a terminal and log in with /login, or set ANTHROPIC_API_KEY in the environment that starts Hooivork." };
+  return { problem: "" };
 }

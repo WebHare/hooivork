@@ -31,10 +31,6 @@ export function WelcomePane({ onOpenPlugins, onNewWorkspace }: {
         {welcome?.claude.problem && <div className="error welcome__claude" role="alert">
           <strong>Claude can probably not be started.</strong> {welcome.claude.problem}
         </div>}
-        {welcome && !welcome.claude.problem && !welcome.claude.cliOnPath && <div className="hint welcome__claude">
-          The <code>claude</code> command isn't installed (or not on the PATH), so you can't continue a conversation in a
-          terminal. Conversations in Hooivork work without it.
-        </div>}
         {error && <div className="error welcome__claude">{error}</div>}
         <ul>
           <li>

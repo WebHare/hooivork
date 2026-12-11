@@ -11,7 +11,6 @@ process.env.HOOIVORK_HOME = home; //before config.ts is loaded
 after(() => rmSync(home, { recursive: true, force: true }));
 
 const { createAPI } = await import("../src/server/api.ts");
-const { getResumeCommand } = await import("../src/server/claude.ts");
 
 const api = createAPI({ conversations: {} as never });
 
@@ -56,8 +55,3 @@ test("folders that aren't stored yet can be resolved", async () => {
   await assert.rejects(api.resolveFolders({ folders: [folder("")] }), /Folder is required/);
 });
 
-test("the command to continue a conversation in a terminal gets the other folders", () => {
-  assert.equal(getResumeCommand({ sessionId: "s1", cwd: "/a" }), "cd '/a' && claude --resume s1");
-  assert.equal(getResumeCommand({ sessionId: "s1", cwd: "/a" }, ["/b", "/it's"]),
-    `cd '/a' && CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 claude --resume s1 --add-dir '/b' --add-dir '/it'\\''s'`);
-});

@@ -22,7 +22,7 @@ export interface WorkFolder {
 export interface Conversation {
   /** Our own id for the conversation (known before Claude assigns a session id) */
   id: string;
-  /** Claude session id (used for resuming, and for `claude --resume` in a terminal). Empty until the first turn starts */
+  /** Claude session id (used for resuming). Empty until the first turn starts */
   sessionId: string;
   /** For a Claude conversation: Claude's title for its session, unless you gave it a name (`nameSetByUser`) */
   name: string;

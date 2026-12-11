@@ -41,8 +41,7 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
 - **Workspaces** with their own folders, conversations and todo list, and a git view of their commits,
   changes and diffs, including the worktrees Claude makes.
 - **A chat for Claude** with questions and permission requests ("Always allow" included), messages while Claude
-  works, model and permission mode, forking from any of your messages, and "Claude in Terminal" to continue in
-  the `claude` command line.
+  works, model and permission mode, and forking from any of your messages.
 - **Drafts**: every conversation keeps its unsent message, and Claude can draft a new conversation for you, in any
   workspace, that you send when you like.
 - **Todo lists**: Claude puts the things you have to do yourself on the workspace's list.

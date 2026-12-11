@@ -126,7 +126,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |
 | `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its workspace's folder, and reads it back to download (see "The log in the workspace's folder" in conversations.md) |
-| `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
+| `claude.ts` | The environment for Claude, checking that it can start, opening macOS Terminal to log in |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |

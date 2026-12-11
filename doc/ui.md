@@ -434,7 +434,7 @@ VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
 The toolbar has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
 is selected.
 
-The conversation's menu: Claude in Terminal, Stop, Dismiss (see "Dismissing" in
+The conversation's menu: Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations" below),
 Copy link, Download log (see "The log in the workspace's folder" in conversations.md), Settings…,
 Move to workspace…, Remove from workspace…
@@ -485,15 +485,14 @@ page instead of "Select a workspace". It goes away as soon as a workspace exists
 - **A warning when Claude probably can't start.** The backend (`getWelcome`, `checkClaude` in `claude.ts`) looks
   for the Claude Code executable the Agent SDK starts (the native binary in its package for this platform), runs
   its `auth status` with the environment conversations get, and warns when it is missing, can't be started, or
-  isn't logged in, with what to do about it. Without a warning, it notes when there is no `claude` command on the
-  PATH (needed to continue a conversation in a terminal, not for Hooivork's own conversations).
+  isn't logged in, with what to do about it.
 
 ### Folders
 
 - **The primary folder** is the first one, marked Primary. Claude conversations of the workspace start in it.
 - **The other folders** are given to Claude as additional directories (`--add-dir`, the SDK's
   `additionalDirectories`), and Claude also reads the `CLAUDE.md` files in them (Hooivork sets
-  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Claude in Terminal" passes them along too.
+  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code).
 - A folder is a plain folder (a path, `~` is the home folder) or a folder type a plugin adds, eg. "WebHare module"
   (see [plugins.md](plugins.md)). Each shows the path it resolves to, or why it can't be resolved.
 - **Add folder…** opens the folder picker; its Add folder button (or Enter) adds the folder after the others. A
@@ -576,7 +575,7 @@ stays, and you can get it back.
   the All workspaces list too. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** An archived conversation shows its chat, but instead of the message box there is a line saying
   it is archived, with an Unarchive button. Nothing can be sent to it, its name, permission mode and model can't
-  change (the settings dialog shows them read-only), and Stop, Dismiss and Claude in Terminal are greyed out. The
+  change (the settings dialog shows them read-only), and Stop and Dismiss are greyed out. The
   backend refuses all of these too, with "unarchive it first". It can still be moved to another workspace or removed.
 - **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done or Dismissed,
   as it was.
@@ -599,8 +598,8 @@ workspace in `workspaces.yml`.
   collapsed list too, where an archived workspace is marked "(archived)". A selected archived workspace (opened through
   a link) stays listed. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** Nothing in an archived workspace can change: not its title, folders or todo list, no new
-  conversation, nothing sent to its conversations, and their settings, stop, dismiss, fork, blockers and
-  Claude in Terminal are refused as well. Its conversations show as archived, and their banner says the workspace is
+  conversation, nothing sent to its conversations, and their settings, stop, dismiss, fork and blockers
+  are refused as well. Its conversations show as archived, and their banner says the workspace is
   archived, with an **Unarchive workspace** button. Conversations can't be moved into or out of it, nor removed from it;
   Claude can't add a draft to it or register a blocker there. Deleting it is still possible.
 - **Unarchive** (in the menu, or the banner of a conversation in it) makes it normal again. Its conversations are as they
