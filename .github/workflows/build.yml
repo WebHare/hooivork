@@ -1,6 +1,6 @@
 name: Build
 
-# Builds and tests every push and pull request, like .gitlab-ci.yml: the checks themselves are in test.sh.
+# Builds and tests every push and pull request: the checks themselves are in test.sh.
 # Pushing a tag v<version> also publishes that version to npm, through npm's trusted publishing (OIDC, no token)
 # with a provenance attestation. See "Publishing to npm" in doc/development.md.
 on:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux as in GitLab CI, and macOS, where Hooivork is developed and used
+        # Linux, and macOS, where Hooivork is developed and used
         runner: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20

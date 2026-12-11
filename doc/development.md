@@ -51,8 +51,8 @@ npm run test:live  # the live tests with the real Claude, see below
 
 `./test.sh` runs the checks every change must pass, in order: `npm run check`, `npm test` and `npm run build`. It
 expects the dependencies to be installed already. GitHub Actions (`.github/workflows/build.yml`, on Linux and macOS)
-and GitLab CI (`.gitlab-ci.yml`, in a `node:24` container on Linux) run `npm ci` and then `./test.sh`, so a check
-that should run in CI goes into `test.sh`, not into the CI files. The live tests need a Claude login, so CI doesn't
+runs `npm ci` and then `./test.sh`, so a check that should run in CI goes into `test.sh`, not into the CI file. The
+live tests need a Claude login, so CI doesn't
 run them.
 
 `npm test` covers what needs no browser or real Claude: the state file, working folders, ids, access control,
