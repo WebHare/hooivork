@@ -1,7 +1,7 @@
 /* Helpers around Claude Code that don't need the Agent SDK */
 
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
 import path from "node:path";
@@ -155,4 +155,24 @@ export async function checkClaude(): Promise<ClaudeCheck> {
   if (!status.loggedIn)
     return { problem: "Claude Code isn't logged in. Run 'claude' in a terminal and log in with /login, or set ANTHROPIC_API_KEY in the environment that starts Hooivork." };
   return { problem: "" };
+}
+
+/** Claude Code's prompt suggestions (the SDK's promptSuggestions option) stay off in Hooivork's sessions without
+    this, for reasons inside Claude Code (its back-offs, see "Suggested next prompt" in doc/conversations.md).
+    CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true turns them on, unless the user turned them off: with that variable
+    themselves (then theirs is passed on) or with promptSuggestionEnabled: false in the account's settings.json
+    (the variable would win over it). `configDir`: as for getClaudeEnv */
+export function getPromptSuggestionEnv(configDir?: string): Record<string, string> {
+  const own = process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  if (own)
+    return { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: own };
+  const dir = configDir ?? startupConfigDir ?? path.join(home, ".claude");
+  try {
+    const settings = JSON.parse(readFileSync(path.join(dir, "settings.json"), "utf8")) as { promptSuggestionEnabled?: unknown };
+    if (settings.promptSuggestionEnabled === false)
+      return {};
+  } catch {
+    //no settings, or not readable: nothing turned them off
+  }
+  return { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true" };
 }

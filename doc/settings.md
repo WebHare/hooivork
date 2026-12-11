@@ -165,6 +165,21 @@ Whether the chat shows Claude's thinking, as a line you can expand (see "Thinkin
   summaries starts with a conversation's next turn. A conversation's log follows the setting the next time it's
   written.
 
+## Suggesting the next prompt (`promptSuggestions`)
+
+Whether the message box suggests what you'll send next, as its placeholder (see "Suggested next prompt" in
+[conversations.md](conversations.md)).
+
+| Value | Effect |
+|---|---|
+| `true` (default) | Conversations ask Claude Code for a suggestion after each turn, and start it with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` so its own back-offs don't hold them back. Not if you turned them off in Claude Code itself: with that variable, or `promptSuggestionEnabled: false` in the account's `settings.json` |
+| `false` | Conversations don't ask Claude Code for suggestions |
+
+- It's the third checkbox under **Chat** on the General page, with a hint that it applies from a conversation's
+  next turn on.
+- It applies when a conversation starts Claude Code: from its next turn on, not to a turn that is running or that
+  background tasks keep going. A suggestion that is already shown stays until the next turn.
+
 ## Accounts (`accounts`)
 
 Hooivork can work with more than one Claude account, eg. one of your employer and a personal one. Each account is

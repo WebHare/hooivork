@@ -9,7 +9,7 @@ Each message starts Claude Code through the Agent SDK's `query()` (`src/server/c
 Code still runs for the conversation (see background tasks below):
 
 ```ts
-query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessages: true, promptSuggestions: true, abortController, canUseTool, env, mcpServers, model?, permissionMode? } })
+query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessages: true, promptSuggestions, abortController, canUseTool, env, mcpServers, model?, permissionMode? } })
 ```
 
 - `ConversationRunner` keeps per conversation: `running`, the `partial` text of the assistant message that is
@@ -555,9 +555,15 @@ suggestion into it, so you can send it as is or edit it first.
 - It comes from the SDK's `promptSuggestions` option: Claude Code asks a small model after the turn, reusing the
   turn's prompt cache, and sends a `prompt_suggestion` message after the `result`. The stream (and so the turn,
   as Hooivork sees it) ends about a second later because of it.
-- There isn't always one. Claude Code sends none after the first turn of a session, after an error, in plan mode,
-  near the usage limit, when the user turned it off (`promptSuggestionEnabled: false` in Claude's settings,
-  `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`), and when it doesn't find a useful one.
+- There isn't always one, and at most one per turn. Claude Code sends none after the first turn of a session, after
+  an error, in plan mode, at the usage limit, when the user turned it off (`promptSuggestionEnabled: false` in
+  Claude's settings, `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false`), and when it doesn't find a useful one.
+- Only with the setting `promptSuggestions` (on by default, see [settings.md](settings.md)). Then Hooivork starts
+  Claude Code with `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=true` (`getPromptSuggestionEnv` in `claude.ts`). Without it Claude Code held them back in Hooivork's sessions altogether, by its own back-offs (eg.
+  fewer suggestions for users who don't use them, and fewer in turns it doesn't consider attended), which this
+  variable bypasses. Not when the user turned them off: if they set the variable themselves, theirs is passed on,
+  and with `promptSuggestionEnabled: false` in the account's `settings.json` it isn't set (the variable would win
+  over the setting). Each suggestion is a small extra request after the turn, on the turn's prompt cache.
 - It's only kept in the live state (`suggestion`, pushed in `chat.live`), so it's gone after a restart of the
   backend. Starting a turn clears it, as does stopping one. It's only shown while no turn runs.
 
