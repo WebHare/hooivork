@@ -156,8 +156,8 @@ Whether the chat shows Claude's thinking, as a line you can expand (see "Thinkin
 
 | Value | Effect |
 |---|---|
-| `false` (default) | Thinking isn't shown, and Claude Code isn't asked for summaries of it |
-| `true` | Conversations ask Claude Code for a summary of each thinking block, and the chat shows them |
+| `true` (default) | Conversations ask Claude Code for a summary of each thinking block, and the chat shows them |
+| `false` | Thinking isn't shown, and Claude Code isn't asked for summaries of it |
 
 - It's the second checkbox under **Chat** on the General page, with a hint that it applies from a conversation's
   next turn on, and that earlier turns mostly have nothing to show.

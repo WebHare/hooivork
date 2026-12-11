@@ -664,7 +664,7 @@ record of it). While its form is open the question itself isn't repeated in the 
   - Shown thinking (see below) just before a tool call belongs to its run: it doesn't split the run, and the
     group shows it among its calls, but doesn't count it in the summary. Thinking before Claude's text stays a line
     of its own.
-- **Thinking.** With the setting `showThinking` (off by default, see [settings.md](settings.md)), Claude's thinking
+- **Thinking.** With the setting `showThinking` (on by default, see [settings.md](settings.md)), Claude's thinking
   is shown, as one line "Thinking" with the start of its text (in italics, cut off at the width of the chat), that
   you can expand to read the whole text (rendered as markdown, like Claude's text).
   - Claude Code doesn't store what the model thought, only a summary of it, and only if it asked for one. By
