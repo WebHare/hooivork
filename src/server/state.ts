@@ -6,7 +6,7 @@
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { constants, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
 import { expandHome, getWorkspaceDir, isValidWorkspaceId, paths } from "./config.ts";
@@ -189,16 +189,6 @@ export interface HooivorkState {
   workspaces: Workspace[];
 }
 
-/** What workspaces.yml looked like before it was split up: the tasks with their conversations and todos, under
-    `tasks`. Even older versions had shared `workspaces` (only their ids and folders matter), and tasks with a
-    `workspace` or a single `workFolder` instead of folders of their own */
-interface OldState {
-  workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
-  /** `pr`: the URL of a linked pull request, which workspaces no longer have. `workLocations`: now kept per conversation,
-      the ones a workspace had are dropped */
-  tasks?: Array<Partial<Workspace> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[] }>;
-}
-
 /** What workspaces.yml holds now: the workspaces without their conversations and todos, which are in the workspace's folder
     (see WorkspaceParts). A workspace whose id isn't valid (it can't have a folder) keeps them in here */
 interface StoredState {
@@ -225,8 +215,6 @@ interface LoadedState {
   /** The JSON of what each file holds, by path, as read or written: a file is only written when that changes. A
       file that wasn't read (it's still in workspaces.yml) has none */
   written: Map<string, string>;
-  /** Copy workspaces.yml to a file with this suffix before it is first written (it is in an older format), or "" */
-  backup: string;
 }
 
 let loaded: { version: string; promise: Promise<LoadedState> } | null = null;
@@ -257,20 +245,12 @@ async function readYAML(file: string): Promise<unknown> {
 
 async function loadState(version: string): Promise<LoadedState> {
   const written = new Map<string, string>();
-  const parsed = (await readYAML(paths.workspacesFile) ?? {}) as OldState & StoredState;
-  //A file with `tasks` is from before the split (its `workspaces`, if any, are the shared ones of even older versions)
-  const old = Boolean(parsed.tasks);
-  const backup = parsed.tasks && (parsed.workspaces || parsed.tasks.some(t => t.workspace !== undefined || t.workFolder)) ? ".pre-merge"
-    : old ? ".pre-split"
-      : "";
-  const stored = ((old ? parsed.tasks : parsed.workspaces) ?? []) as NonNullable<OldState["tasks"]>;
-  if (!old)
-    written.set(paths.workspacesFile, JSON.stringify(toStored(stored as Workspace[])));
-  const workspaces = await Promise.all(stored.map(async t => {
-    const { workspace: sharedWorkspace, workFolder, pr, workLocations, ...workspace } = t; //work locations used to belong to the workspace
+  const stored = ((await readYAML(paths.workspacesFile) ?? {}) as StoredState).workspaces ?? [];
+  written.set(paths.workspacesFile, JSON.stringify(toStored(stored as Workspace[])));
+  const workspaces = await Promise.all(stored.map(async workspace => {
     const parts: { conversations?: Conversation[]; todos?: Todo[] } = {};
     for (const part of Object.keys(workspaceParts) as WorkspacePart[]) {
-      if (old || !isValidWorkspaceId(workspace.id)) {
+      if (!isValidWorkspaceId(workspace.id)) {
         parts[part] = workspace[part] as never;
         continue;
       }
@@ -281,13 +261,13 @@ async function loadState(version: string): Promise<LoadedState> {
     }
     return {
       ...workspace,
-      updated: t.updated ?? t.started,
-      folders: workspace.folders ?? migrateFolders(parsed, sharedWorkspace, workFolder),
+      updated: workspace.updated ?? workspace.started,
+      folders: workspace.folders ?? [],
       conversations: withoutTerminals(parts.conversations ?? []),
       ...(parts.todos?.length ? { todos: parts.todos } : {})
     } as Workspace;
   }));
-  return { state: { workspaces }, version, written, backup };
+  return { state: { workspaces }, version, written };
 }
 
 /** Older versions also had terminals (bash shells in the browser) among the conversations: they are dropped. Their
@@ -300,16 +280,6 @@ function withoutTerminals(conversations: Array<Conversation & { type?: string }>
 export async function removeTerminalLogs() {
   const workspaceIds = await readdir(paths.workspacesDir).catch(() => []);
   await Promise.all(workspaceIds.filter(isValidWorkspaceId).map(id => rm(path.join(getWorkspaceDir(id), "terminals"), { recursive: true, force: true })));
-}
-
-/** The folders of a workspace from before workspaces had folders of their own. First they had a single working folder
-    (`workFolder`), then they shared the folders of an old-style shared workspace (`workspace`, the id of one of the
-    `workspaces`). Each gets a copy of those folders; one whose shared workspace is gone gets none */
-function migrateFolders(parsed: OldState, sharedWorkspace?: string, workFolder?: WorkFolder): WorkFolder[] {
-  const copy = (folder: WorkFolder): WorkFolder => ({ type: String(folder.type), value: String(folder.value ?? "") });
-  if (sharedWorkspace !== undefined)
-    return (parsed.workspaces?.find(w => w.id === sharedWorkspace)?.folders ?? []).map(copy);
-  return workFolder ? [copy(workFolder)] : [];
 }
 
 /** The state as it is on disk. It is kept in memory: workspaces.yml is only read again when someone else wrote it
@@ -378,18 +348,10 @@ async function writeState(state: HooivorkState, previous: LoadedState): Promise<
   const stored = toStored(state.workspaces);
   const json = JSON.stringify(stored);
   if (written.get(paths.workspacesFile) !== json) {
-    if (previous.backup) {
-      try {
-        await copyFile(paths.workspacesFile, paths.workspacesFile + previous.backup, constants.COPYFILE_EXCL);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "EEXIST") //an older backup stays
-          throw e;
-      }
-    }
     await writeFileAtomic(paths.workspacesFile, YAML.stringify(stored));
     written.set(paths.workspacesFile, json);
   }
-  return { state: structuredClone(state), version: await getVersion(), written, backup: "" };
+  return { state: structuredClone(state), version: await getVersion(), written };
 }
 
 let queue: Promise<unknown> = Promise.resolve();

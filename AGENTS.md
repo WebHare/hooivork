@@ -70,6 +70,6 @@ and also run `npm run test:live`.
   push go over the WebSocket: add the message to `src/shared/protocol.ts`.
 - Everything calls them **workspaces**: the UI, the names on disk (`workspaces.yml`, `workspaces/<workspace id>/`),
   the API and the code (`Workspace`, `workspaceId`). Don't use "task" for them, not even in new code: older versions
-  did, which is why a few migrations (old files, localStorage keys) still mention tasks. "Task" in the code is only
+  did. "Task" in the code is only
   Claude Code's own (background tasks, the Task tool).
 - Write "WebHare" with a capital W and H.
