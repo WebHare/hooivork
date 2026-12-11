@@ -19,6 +19,7 @@ const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { trackUnread } = await import("../src/server/unread.ts");
 const { getConversationFilesDir } = await import("../src/server/config.ts");
+const { openQuestionTool } = await import("../src/server/tools.ts");
 
 /** A runner with a fake Claude running `script`, the API on top of it, and a workspace to start conversations in */
 async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
@@ -1416,4 +1417,80 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
   await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, ended);
   assert.deepEqual(await api.getRestartImpact(), { conversations: [] });
+});
+
+test("report_open_question gives the turn Claude's own question, without the classifier", async () => {
+  const classified: string[] = [];
+  const refusals: Record<string, string> = {};
+  let runner!: InstanceType<typeof ConversationRunner>;
+  const toolUse = (id: string, question: string): SDKMessage =>
+    ({ type: "assistant", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "tool_use", id, name: "mcp__hooivork__report_open_question", input: { question } }] } }) as unknown as SDKMessage;
+  const toolResult = (id: string): SDKMessage =>
+    ({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Recorded." }] } }) as unknown as SDKMessage;
+  const convOf = new Map<string, string>();
+  runner = new ConversationRunner({
+    query: fakeClaude(async function* (turn) {
+      yield init(`fake-session-report-${turn.prompt}`, home);
+      const convId = convOf.get(turn.prompt)!;
+      if (turn.prompt === "reply first") {
+        //Claude wrote its reply, calls the tool and ends its turn without more text: the result has none
+        yield assistantText("I found two config files. Which one is used on staging?");
+        yield toolUse("toolu_r1", "Which config file is used on staging?");
+        refusals[turn.prompt] = runner.reportOpenQuestion(convId, "Which config file   is used on staging?");
+        yield toolResult("toolu_r1");
+        yield resultMessage(false, "");
+      } else if (turn.prompt === "reply after") {
+        yield toolUse("toolu_r2", "Which option?");
+        refusals[turn.prompt] = runner.reportOpenQuestion(convId, "Which option?");
+        yield toolResult("toolu_r2");
+        yield assistantText("Option 1 is a template, option 2 a log. Which do you prefer?");
+        yield resultMessage(false, "Option 1 is a template, option 2 a log. Which do you prefer?");
+      } else {
+        yield assistantText("All done.");
+        yield resultMessage(false, "All done.");
+      }
+    }).query,
+    classify: async text => { classified.push(text); return { kind: "done", summary: "" }; },
+    stopGraceMs: 50
+  });
+  const notified: string[] = [];
+  runner.on("attention", (_workspaceId: string, _convId: string, attention: { text: string }) => notified.push(attention.text));
+  const api = createAPI({ conversations: runner });
+  const workspaceId = await api.addWorkspace({ title: "Report", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  /** A conversation whose second turn gets `prompt` (the script needs the conversation's id) */
+  const start = async (prompt: string) => {
+    const convId = await api.startConversation({ workspaceId, prompt: "done" });
+    await until(runner, convId, ended);
+    convOf.set(prompt, convId);
+    await api.sendMessage({ workspaceId, convId, text: prompt });
+    await until(runner, convId, ended);
+    return convId;
+  };
+
+  const replied = await start("reply first");
+  assert.equal(refusals["reply first"], "");
+  await eventually(async () => assert.equal((await statusOf(replied)).status, "question"));
+  assert.equal((await statusOf(replied)).question, "Which config file is used on staging?");
+  assert.ok(notified.includes("Has a question: Which config file is used on staging?"));
+  assert.ok(!classified.includes("I found two config files. Which one is used on staging?"), "a reported turn isn't classified");
+
+  const after = await start("reply after");
+  assert.equal(refusals["reply after"], "");
+  await eventually(async () => assert.equal((await statusOf(after)).question, "Which option?"));
+  assert.ok(!classified.includes("Option 1 is a template, option 2 a log. Which do you prefer?"));
+
+  //Turns without the tool still go to the classifier
+  assert.ok(classified.includes("All done."));
+
+  //Outside a turn, or without a question, the tool refuses
+  assert.match(runner.reportOpenQuestion(replied, "Too late?"), /No turn/);
+});
+
+test("report_open_question's result is an error when the runner refuses, and never ends the turn", async () => {
+  const handler = (refusal: string) => openQuestionTool(() => refusal).handler({ question: "Which?" }, {});
+  const ok = await handler("");
+  assert.equal(ok.isError, undefined);
+  assert.equal(ok._meta, undefined, "no claude/endTurn: Claude ends its turn with its reply");
+  assert.deepEqual(await handler("No turn of this conversation is running."), { content: [{ type: "text", text: "No turn of this conversation is running." }], isError: true });
 });

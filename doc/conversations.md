@@ -47,6 +47,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     `folder` (absolute, or relative to the conversation's folder), so it shows in the conversation's folder list (see
     "Work locations" in [ui.md](ui.md)). The instructions tell Claude to call it right after creating a checkout.
   - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
+  - `report_open_question` tells that Claude's turn ends waiting for you, with what it waits for in a few words:
+    the status Has a question (see "What Claude wants after a turn" below).
   - `restart_hooivork` asks you to restart Hooivork's backend, with a `reason`: for when Claude works on Hooivork's
     own source and a backend change only takes effect after a restart. Every browser shows a dialog for it, and you
     decide (see "Restarting the backend" in [architecture.md](architecture.md)). The tool call waits for your
@@ -1066,8 +1068,31 @@ After every turn (finished, failed or stopped) the conversation is written to
 
 `AskUserQuestion` is only one way Claude asks something. Often it just ends its turn with a question in its text
 ("Which of the two files should I change?") or with something you have to do first ("Log in to GitLab, then I'll
-push again"). The SDK can't tell those apart from a finished turn: both end with a successful `result`. So after
-each turn Hooivork asks a small model (`turnoutcome.ts`):
+push again"). The SDK can't tell those apart from a finished turn: both end with a successful `result`. So Claude
+says so itself, with Hooivork's `report_open_question` tool, and for turns where it didn't, Hooivork asks a small
+model.
+
+**Claude's own report.** The tool's description and the server's instructions tell Claude to call
+`report_open_question` in a turn that ends waiting for you (a question you must answer, a choice, approval for a next
+step of the task, or something you must do first), with what it waits for in at most 10 words, and to end the turn
+with its complete reply, including the question. Not when the work is done and it at most offers optional extra
+work.
+
+- The question is the turn's outcome: Has a question, stored and shown as below, without asking the model. Whitespace
+  is collapsed and it is cut to 80 characters. A later call in the same turn replaces it.
+- The call doesn't end the turn: you read Claude's reply, not the tool's input, and Claude often calls the tool before
+  writing its reply. The result tells Claude to write its reply now, or, if it already did, to end the turn without
+  more text. (Claude Code can end a turn right after an MCP tool's result, with `_meta: { "claude/endTurn": true }`
+  on it. We tried that, but then Claude sometimes put its proposals only in the tool's input, and Hooivork can't
+  reliably tell from the handler whether Claude already wrote its reply.)
+- When Claude ends the turn without text after the call, the `result` has no text: its final message (for the
+  notification) is then Claude's last text of the turn.
+- The tool refuses (an error) when no turn of the conversation runs, or without a question.
+- The chat shows the call as an ordinary tool call.
+- Prompt suggestions (see "Suggested next prompt") still come: Claude Code makes them after a turn that called the
+  tool too.
+
+**The model.** After a turn without such a report, Hooivork asks a small model (`turnoutcome.ts`):
 
 - Only after a turn that ended normally: not after an error or when you stopped it. The input is Claude's final
   message (the `result` text), at most its last 4000 characters.
