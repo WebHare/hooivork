@@ -44,6 +44,7 @@ import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { addNewConversationDraft, describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync, readFileSync } from "node:fs";
+import { applyListOrder, conversationDefaultOrder, getListOrder, resetListOrder, workspaceDefaultOrder } from "./order.ts";
 import { canRestart, dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
 import type { RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
@@ -193,6 +194,12 @@ const archivable: StatusKey[] = ["done", "dismissed"];
 
 /** An archived workspace is read-only, and so is everything in it, and an archived conversation is read-only
     too: refuse what would change it or continue it (see archiveWorkspace and archiveConversation) */
+/** The ids of a new order of a list (see order.ts), if they are a list of strings or null */
+function checkIds(ids: unknown): asserts ids is string[] | null {
+  if (ids !== null && !(Array.isArray(ids) && ids.every(id => typeof id === "string")))
+    throw new Error("ids must be a list of ids, or null");
+}
+
 function checkNotArchived(workspace: Workspace, conv?: Conversation) {
   if (workspace.archived)
     throw new Error("This workspace is archived: unarchive it first");
@@ -448,7 +455,8 @@ export function createAPI(services: Services) {
   const api = {
     async listWorkspaces() {
       const state = await readState();
-      return await Promise.all(state.workspaces.map(async workspace => {
+      //In the order of the list (see order.ts)
+      return await Promise.all(getListOrder(state.workspaces, workspaceDefaultOrder).map(async workspace => {
         //Archived conversations are done with, and so is an archived workspace: they don't count
         const active = workspace.archived ? [] : workspace.conversations.filter(conv => !conv.archived);
         const drafts = await getDraftSummary(workspace.id);
@@ -491,7 +499,9 @@ export function createAPI(services: Services) {
           /** When it was archived (ISO date), "" if it isn't: it is read-only then, see archiveWorkspace */
           archived: workspace.archived ?? "",
           /** It can be archived: see getArchiveProblem */
-          canArchive: !workspace.archived && getArchiveProblem(drafts.newDrafts, plain.map(s => s.status)) === ""
+          canArchive: !workspace.archived && getArchiveProblem(drafts.newDrafts, plain.map(s => s.status)) === "",
+          /** You put the workspaces in an order of your own (see setWorkspaceOrder) */
+          ordered: workspace.position !== undefined
         };
       }));
     },
@@ -780,7 +790,8 @@ export function createAPI(services: Services) {
       const workspace = getWorkspace(await readState(), workspaceId);
       const settings = await readSettings();
       const drafts = await getDraftSummary(workspaceId);
-      return await Promise.all(workspace.conversations.map(async conv => {
+      //In the order of the list (see order.ts)
+      return await Promise.all(getListOrder(workspace.conversations, conversationDefaultOrder).map(async conv => {
         //An archived workspace makes everything in it read-only, like an archived conversation
         const archivedSince = conv.archived || workspace.archived || "";
         const claudeStatus = getClaudeStatus(conv, conversations);
@@ -824,6 +835,8 @@ export function createAPI(services: Services) {
           account: findAccountOfConfigDir(settings, conv.claudeConfigDir)?.id ?? null,
           /** A turn ended since you last looked at it */
           unread: Boolean(conv.unread),
+          /** You put the workspace's conversations in an order of your own (see setConversationOrder) */
+          ordered: conv.position !== undefined,
           /** What it waits for (see blockers.ts), also those that are over (`handled`) */
           blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers))
         };
@@ -1229,6 +1242,7 @@ export function createAPI(services: Services) {
         const target = getWorkspace(newState, targetWorkspaceId);
         const moving = getConversation(newState, workspaceId, convId);
         source.conversations = source.conversations.filter(c => c !== moving);
+        delete moving.position; //it comes first in the target's list, like a new one
         target.conversations.push(moving);
         touchWorkspace(source);
         touchWorkspace(target);
@@ -1254,6 +1268,31 @@ export function createAPI(services: Services) {
       await moveDraft(workspaceId, convId, targetWorkspaceId);
       //its header names the workspace
       await writeChatLog(targetWorkspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
+    },
+
+    /** Put the workspaces in the order you dragged them into: `ids` are those the list showed, in their new order (the
+        others keep their places between them). null: back to their own order, last updated first. See order.ts */
+    async setWorkspaceOrder({ ids }: { ids: string[] | null }) {
+      checkIds(ids);
+      await updateState(state => {
+        if (ids)
+          applyListOrder(state.workspaces, workspaceDefaultOrder, ids);
+        else
+          resetListOrder(state.workspaces);
+      });
+    },
+
+    /** The same for the conversations of a workspace. null: back to their own order, newest started first */
+    async setConversationOrder({ workspaceId, ids }: { workspaceId: string; ids: string[] | null }) {
+      checkIds(ids);
+      await updateState(state => {
+        const workspace = getWorkspace(state, workspaceId);
+        checkNotArchived(workspace);
+        if (ids)
+          applyListOrder(workspace.conversations, conversationDefaultOrder, ids);
+        else
+          resetListOrder(workspace.conversations);
+      });
     },
 
     /* Blockers (see blockers.ts). The conversation's blockers come with listConversations */

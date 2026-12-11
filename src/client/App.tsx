@@ -24,7 +24,7 @@ import { copyConversationLink, requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
-import { conversationDragType, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
+import { applyOrder, conversationDragType, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
@@ -119,7 +119,7 @@ export function App() {
   const showAll = collapsed && conversationScope === "all";
   /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
      change (so a change doesn't fetch them twice) */
-  const { conversations, workspaceDetails, reset: resetConversations } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: showAll ? null : refresh, run });
+  const { conversations, workspaceDetails, reset: resetConversations, reorder: reorderConversations, resetOrder: resetConversationOrder } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: showAll ? null : refresh, run });
   /** The conversations in the list: archived ones only when you asked for them, or when one is selected (opened
       through a link) */
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
@@ -163,7 +163,7 @@ export function App() {
     void run(async () => {
       const list = await api.listWorkspaces();
       if (!stopped) {
-        setWorkspaces(list.sort((a, b) => b.updated.localeCompare(a.updated)));
+        setWorkspaces(list); //in the order of the list: last updated first, unless you put them in an order of your own
         setWorkspacesLoaded(true);
       }
     });
@@ -396,10 +396,18 @@ export function App() {
      of the workspaces list and the todo list. So their callbacks are stable (useStableCallback) */
   const onWorkspaceSelect = useStableCallback(selectWorkspace);
   const onWorkspaceOpen = useStableCallback(() => setDialog("workspace"));
-  const workspaceEmptyMenu = useStableCallback(() => [{ label: "New workspace", action: () => {
-    setNewWorkspacePrefill(undefined);
-    setDialog("newWorkspace");
-  } }]);
+  const workspaceEmptyMenu = useStableCallback(() => [
+    { label: "New workspace", action: () => {
+      setNewWorkspacePrefill(undefined);
+      setDialog("newWorkspace");
+    } },
+    ...workspaces.some(t => t.ordered) ? [{ label: "Reset order", action: () => void run(() => api.setWorkspaceOrder({ ids: null })) }] : []
+  ]);
+  /** Dragging a workspace to another place in the list: shown right away, stored by the backend */
+  const onWorkspaceReorder = useStableCallback((ids: string[]) => {
+    setWorkspaces(current => applyOrder(current, ids));
+    void run(() => api.setWorkspaceOrder({ ids }));
+  });
   const onWorkspaceDrop = useStableCallback((t: WorkspaceRow, data: string) => {
     const from = JSON.parse(data) as { workspaceId: string; convId: string };
     if (from.workspaceId !== t.id)
@@ -430,7 +438,7 @@ export function App() {
         <Grid id="workspaces" columns={workspaceColumns} rows={shownWorkspaces} rowKey={workspaceRowKey} selected={workspaceId} onSelect={onWorkspaceSelect}
           onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} rowClass={t => t.archived ? "workspace--archived" : undefined}
           empty={workspaces.length ? "All workspaces are archived. Tick Show archived workspaces to see them." : "No workspaces yet. Add one with New workspace."}
-          drop={workspaceDrop} menu={workspaceMenu} />
+          drop={workspaceDrop} reorder={{ onReorder: onWorkspaceReorder }} menu={workspaceMenu} />
       </div>
       <div className="pane__bar pane__bar--bottom">
         <label className="checkbox">
@@ -484,6 +492,8 @@ export function App() {
   const onArchiveConversation = useStableCallback((c: ConversationItem) => void archiveConversation(c));
   const onUnarchiveConversation = useStableCallback((c: ConversationItem) => void unarchiveConversation(c));
   const onRemoveConversation = useStableCallback((c: ConversationItem) => void removeConversation(c));
+  /** The conversations can be put in an order of your own: those of one workspace, not an archived one */
+  const canOrderConversations = !showAll && Boolean(workspace) && !workspace?.archived;
   //The changes above the chat (memo too): selecting a folder, an entry of its commit list or a changed file
   const onFolderSelect = useStableCallback((id: string) => setFolderSel({ folder: id, commit: "", file: "" }));
   const onCommitSelect = useStableCallback((commit: string) => setFolderSel(sel => ({ ...sel, commit, file: "" })));
@@ -497,7 +507,9 @@ export function App() {
         onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
         onNew={workspace && !workspace.archived ? onNewConversation : undefined}
         onMove={workspaces.length >= 2 ? onMoveConversation : undefined}
-        onArchive={onArchiveConversation} onUnarchive={onUnarchiveConversation} onRemove={onRemoveConversation} run={run} />,
+        onArchive={onArchiveConversation} onUnarchive={onUnarchiveConversation} onRemove={onRemoveConversation}
+        onReorder={canOrderConversations ? reorderConversations : undefined}
+        onResetOrder={canOrderConversations && conversations.some(c => c.ordered) ? resetConversationOrder : undefined} run={run} />,
       <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />
     ]}</Layout>
   );

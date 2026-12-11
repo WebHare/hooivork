@@ -9,7 +9,8 @@
    - a context menu: right click, the context menu key or Shift+F10
    - double click or Enter opens the row; in a list with a cell you can edit, Enter, F2 or a click edits it
    - with touch, a tap selects the row and a double tap opens it, like the mouse
-   - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`) */
+   - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`)
+   - optionally, dragging rows to another place in the list (`reorder`), while it isn't sorted on a column */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
 import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, useDragAndDrop, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
@@ -83,6 +84,10 @@ interface GridProps<R> {
   /** Something of drag type `type` can be dropped on a row (not between rows), unless `canDrop` refuses the row.
       `onDrop` gets the row and what was dropped (the text of that type) */
   drop?: { type: string; canDrop?: (row: R) => boolean; onDrop: (row: R, data: string) => void };
+  /** Rows can be dragged between other rows of the list, while it is in its own order (not sorted on a column) and
+      not `disabled`. `onReorder` gets the keys of all rows in their new order. Whether this is set must not change
+      during the life of the grid (it changes which hooks React Aria calls): use `disabled` to turn it off */
+  reorder?: { onReorder: (keys: string[]) => void; disabled?: boolean };
 }
 
 function readLayout(id: string): StoredLayout {
@@ -111,7 +116,7 @@ function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
-function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop }: GridProps<R>) {
+function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop, reorder }: GridProps<R>) {
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => readLayout(id));
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
@@ -291,21 +296,46 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
       openRow(key);
   }
 
+  /** Reordering: only in the list's own order. Its rows carry this type, so they can't be dropped between the rows of
+      another list. Which hooks React Aria gets must not change between renders (it calls them conditionally), so
+      they depend on `reorder` being set, not on `reorder.disabled` or the sorting */
+  const canReorder = Boolean(reorder) && !reorder?.disabled && !sortColumn;
+  const reorderType = `application/x-hooivork-row-${id}`;
   const { dragAndDropHooks } = useDragAndDrop<{ id: string; row: R }>({
-    ...drag ? { getItems: (_keys, items) => items.map(item => drag.items(item.row)) } : {},
-    ...drop ? {
-      acceptedDragTypes: [drop.type],
-      getDropOperation: target => {
-        if (target.type !== "item" || target.dropPosition !== "on")
+    ...drag || reorder ? {
+      getItems: (_keys, items) => items.map(item => ({ ...drag?.items(item.row), ...canReorder ? { [reorderType]: rowKey(item.row) } : {} }))
+    } : {},
+    ...drop || reorder ? {
+      acceptedDragTypes: [...drop ? [drop.type] : [], ...reorder ? [reorderType] : []],
+      //On a row: drop. Between rows: reorder
+      getDropOperation: (target, types) => {
+        if (target.type !== "item")
           return "cancel";
+        if (target.dropPosition !== "on")
+          return canReorder && types.has(reorderType) ? "move" : "cancel";
         const row = findRow(target.key);
-        return row && (drop.canDrop?.(row) ?? true) ? "move" : "cancel";
-      },
+        return drop && types.has(drop.type) && row && (drop.canDrop?.(row) ?? true) ? "move" : "cancel";
+      }
+    } : {},
+    ...drop ? {
       onItemDrop: async event => {
         const row = findRow(event.target.key);
         const item = event.items.find(i => i.kind === "text" && i.types.has(drop.type));
         if (row && item?.kind === "text")
           drop.onDrop(row, await item.getText(drop.type));
+      }
+    } : {},
+    ...reorder ? {
+      onReorder: event => {
+        if (!canReorder)
+          return;
+        const moving = sortedRows.filter(row => event.keys.has(rowKey(row)));
+        const others = sortedRows.filter(row => !event.keys.has(rowKey(row)));
+        const targetIdx = others.findIndex(row => rowKey(row) === String(event.target.key));
+        if (!moving.length || targetIdx < 0)
+          return;
+        others.splice(targetIdx + (event.target.dropPosition === "after" ? 1 : 0), 0, ...moving);
+        reorder.onReorder(others.map(rowKey));
       }
     } : {}
   });
@@ -360,7 +390,7 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
           setResizing(current => current && { ...current, stretchNow });
       }} onResizeEnd={saveWidths}>
         <Table aria-label={id} selectionMode="single" selectionBehavior="replace" disallowEmptySelection
-          dragAndDropHooks={drag || drop ? dragAndDropHooks : undefined}
+          dragAndDropHooks={drag || drop || reorder ? dragAndDropHooks : undefined}
           selectedKeys={selectedRow ? [selected] : []}
           onSelectionChange={keys => {
             const key = keys === "all" ? undefined : [...keys][0];
