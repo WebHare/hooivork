@@ -45,6 +45,19 @@ export function setBaseUrl(host: string, port: number) {
   baseUrl = `http://${host.includes(":") ? `[${host}]` : host}:${port}/`;
 }
 
+let ownHosts: () => string[] = () => [];
+
+/** The Host headers Hooivork answers to (eg. "127.0.0.1:7775", also those of the extra listeners): show_page never
+    shows a page of Hooivork itself */
+export function getOwnHosts() {
+  return ownHosts();
+}
+
+/** Set by main.ts: where getOwnHosts gets them (Auth.getHosts) */
+export function setOwnHostsSource(source: () => string[]) {
+  ownHosts = source;
+}
+
 export const homeDir = path.resolve(process.env.HOOIVORK_HOME || path.join(os.homedir(), ".hooivork"));
 
 export const paths = {

@@ -1,5 +1,5 @@
 /* Hooivork's own tools for Claude, as an in-process MCP server named "hooivork", created for each Claude Code process:
-   - show_image puts an image file in the chat (imagetool.ts)
+   - show_image puts an image file in the chat (imagetool.ts), show_page embeds a web page in it (pagetool.ts)
    - add_todo, list_todos and set_todo_done work on the workspace's todo list, the user's todos and reminders (todos.ts)
    - list_workspaces lists the workspaces (not the archived ones unless asked), list_conversations finds conversations (with a link to each, see
      shared/links.ts), draft_new_conversation adds a draft with a prompt to a workspace (a "Draft #<n>" row)
@@ -17,6 +17,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { showImageTool } from "./imagetool.ts";
+import { showPageTool } from "./pagetool.ts";
 import { addNewConversationDraft, countNewConversationDrafts, maxDraftFileBytes, maxDraftFiles, maxDraftFilesBytes } from "./drafts.ts";
 import { getBaseUrl } from "./config.ts";
 import { describeWorkFolder, readState, type Conversation, type Workspace, type TodoActor } from "./state.ts";
@@ -30,18 +31,22 @@ import { requestRestart, type RestartAnswer } from "./restart.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
+export const showPageToolName = `mcp__${toolServerName}__show_page`;
 
-/** The tools that never need permission: they only read a file or the list of workspaces, or only change the workspace's
+/** The tools that never need permission: they only read a file or the list of workspaces, show a page in the chat
+    (the user decides what to do in it), or only change the workspace's
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
     the user to restart the backend (a dialog: the user decides) */
-export const allowedTools = new Set(["show_image", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
 When you refer to a file (or a line in it), write a Markdown link with its path relative to the working folder, and the line as #L<number>, eg. [siterequest.ts:269](whtree/jssdk/router/src/siterequest.ts#L269) or [the config](etc/config.yml). The user can click it to see the file, its changes or open it in their editor. Use an absolute path for files in the workspace's other folders. Don't link files outside the workspace's folders.
 
 The chat can show images. To show the user an image file (a screenshot, a chart, a generated picture), call show_image instead of writing a Markdown image link, which the chat can't display.
+
+The chat can also embed a web page. To show the user a page or app inline, to look at or work in (eg. a WebHare launch link), call show_page with its address.
 
 The workspace has a todo list, shown next to this conversation: the user's own todos and reminders for the workspace. Use add_todo:
 - when the user asks you to remind them of something, or to put something on their todo list;
@@ -380,6 +385,6 @@ export function createToolServer({ cwd, workspaceId, convId, archive, approveBlo
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(workspaceId, convId),
-    tools: [showImageTool(cwd), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), archiveTool(archive), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId)]
+    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), archiveTool(archive), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId)]
   });
 }

@@ -6,7 +6,9 @@ import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
 import { addFileLinkRules, resolveFileRef, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
-import { showImageToolName } from "./tools.ts";
+import { showImageToolName, showPageToolName } from "./tools.ts";
+import { getOwnHosts } from "./config.ts";
+import { getPageInfo, type PageInfo } from "../shared/pages.ts";
 import { loadModels } from "./models.ts";
 import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
 import { getContextStats } from "./contextstats.ts";
@@ -15,10 +17,11 @@ import { readEditPatches, type EditPatches } from "./editpatches.ts";
 
 export interface ChatItem {
   key: string;
-  /** "image": images Claude showed (show_image), "userimage": images the user sent along with a message, "summary":
+  /** "image": images Claude showed (show_image), "page": a web page Claude embedded (show_page), "userimage": images
+      the user sent along with a message, "summary":
       the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep),
       "thinking": the summary of Claude's thinking, shown only with the setting showThinking */
-  role: "user" | "userimage" | "assistant" | "tool" | "image" | "question" | "notice" | "summary" | "thinking";
+  role: "user" | "userimage" | "assistant" | "tool" | "image" | "page" | "question" | "notice" | "summary" | "thinking";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
   /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
@@ -26,7 +29,10 @@ export interface ChatItem {
   messageId?: string;
   /** For a tool call (role "tool"): which tool, and whether it failed. Used to group tool calls (shared/toolgroups.ts) */
   tool?: ToolCallInfo;
-  /** For a tool call (roles "tool" and "question"): its id (eg. "toolu_…"), so a link can lead to it (see the anchor
+  /** For a page (role "page"): what the chat shows in its frame. Its `html` is a static card with a link, for where
+      no frame is shown (the log, the blocker dialog) */
+  page?: PageInfo;
+  /** For a tool call (roles "tool" and "question"), and the page of a show_page call: its id (eg. "toolu_…"), so a link can lead to it (see the anchor
       in shared/links.ts) */
   toolUseId?: string;
 }
@@ -100,6 +106,12 @@ export function renderImageResult(content: ContentBlock["content"]): string {
   return `<figure class="chat-image">${images.map(renderImage).join("")}`
     + (caption ? `<figcaption>${renderUserText(caption)}</figcaption>` : "")
     + `</figure>`;
+}
+
+/** The card of a page shown with show_page, where no frame is shown: its title and origin, linking to it */
+export function renderPageCard(page: PageInfo) {
+  return `<div class="chat-page-card"><a href="${escapeHTML(page.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(page.title)}</a>`
+    + ` <span class="chat-page-card__origin">${escapeHTML(page.origin)}</span></div>`;
 }
 
 /** One line describing a tool call, eg "Bash: npm test" */
@@ -306,6 +318,7 @@ export interface TranscriptMessage {
 export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], step?: SummaryStep): ChatItem[] {
   const items: ChatItem[] = [];
   const imageToolUses = new Set<string>(); //ids of show_image calls
+  const pageItems = new Map<string, ChatItem>(); //the page items of show_page calls by call id, removed if the call failed
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
   const toolItems = new Map<string, { item: ChatItem; line: string; diff?: string; stat?: string; replaceAll?: boolean; file?: string }>(); //other tool calls by id, to add their results to
   messages.forEach((msg, msgIdx) => {
@@ -354,6 +367,13 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           toolItems.set(block.id, { item, line, diff, stat, replaceAll: toolDiff?.replaceAll, file });
         if (block.name === showImageToolName && block.id)
           imageToolUses.add(block.id);
+        //A page is shown as soon as the call is made: drawn from its input, not its result
+        const page = block.name === showPageToolName && block.id ? getPageInfo(block.input, getOwnHosts()) : null;
+        if (page) {
+          const pageItem: ChatItem = { key: `${uuid}-page${idx}`, role: "page", html: renderPageCard(page), page, toolUseId: block.id };
+          items.push(pageItem);
+          pageItems.set(block.id!, pageItem);
+        }
       } else if (block.type === "tool_result" && msg.type === "user" && questionItems.has(block.tool_use_id ?? "")) {
         //The transcript has the answers only as the text Claude got, eg. 'Your questions have been answered: "..."="..."'
         const text = getResultText(block.content).trim();
@@ -366,6 +386,10 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
           const failed = block.is_error === true;
           if (failed)
             call.item.tool!.failed = true;
+          //A show_page call that failed (eg. an address it refused) shows no page
+          const pageItem = failed && pageItems.get(block.tool_use_id ?? "");
+          if (pageItem)
+            items.splice(items.indexOf(pageItem), 1);
           //show_image's result is shown as an image item. Its text is only the caption, shown there too
           //The patch Claude Code stored with an edit's result, with line numbers, replaces the diff from its input
           const hunks = !failed && msg.editPatches?.[block.tool_use_id ?? ""];
