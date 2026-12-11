@@ -190,7 +190,7 @@ entrypoints (see [commands.md](commands.md)).
 | `components/WorkspaceDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
 | `links.ts` | Links to conversations in the chat: recognising them, and going there (see "Links to conversations" in ui.md) |
 | `chatlog.ts` | Download log: saving a conversation's HTML log, replaceable by the VS Code host (see "The log in the workspace's folder" in conversations.md) |
-| `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
+| `storedstate.ts` | What is remembered in this browser (`localStorage`) |
 
 The lists (`Grid`, and `ConversationList`, `TodoPane`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
 wrapped in `memo()`: they only render again when their props change. Selecting another conversation renders `App`

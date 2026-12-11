@@ -52,14 +52,6 @@ export function ModelSelect({ value, onChange, disabled }: SelectProps) {
   );
 }
 
-export function PermissionModeField(props: SelectProps) {
-  return <Field label="Permission mode"><PermissionModeSelect {...props} /></Field>;
-}
-
-export function ModelField(props: SelectProps) {
-  return <Field label="Model"><ModelSelect {...props} /></Field>;
-}
-
 /** The defaults for new conversations, as remembered in this browser. A remembered value that can no longer be
     chosen (eg. a model that was dropped from the list) falls back to Claude Code's default */
 export type NewConversationDefaults = { permissionMode: string; model: string };
