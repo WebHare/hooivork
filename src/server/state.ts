@@ -63,6 +63,8 @@ export interface Conversation {
   /** When you (or Claude, asked by you) archived the conversation (ISO date). It is then read-only and hidden from
       the list unless archived ones are shown. Only a conversation that is Done or Dismissed can be archived */
   archived?: string;
+  /** Its place in the list when you put the list in an order of your own (see order.ts). Not set: its own order */
+  position?: number;
   /** What the conversation waits for (see blockers.ts), in the order they were added. Also the ones that are over
       (`handled`), for their history */
   blockers?: Blocker[];
@@ -183,6 +185,8 @@ export interface Workspace {
   /** When you archived the workspace (ISO date). It is then read-only, along with everything in it, and hidden from
       the list unless archived workspaces are shown. See archiveWorkspace in api.ts */
   archived?: string;
+  /** Its place in the list when you put the list in an order of your own (see order.ts). Not set: its own order */
+  position?: number;
 }
 
 export interface HooivorkState {

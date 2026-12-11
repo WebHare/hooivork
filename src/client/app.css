@@ -694,6 +694,21 @@ textarea {
   }
 }
 
+/* Where a row dragged to another place in the list would go: a line between the rows, which takes no room */
+.grid .react-aria-DropIndicator {
+  height: 0;
+
+  & td {
+    height: 0;
+    padding: 0;
+    border: none;
+  }
+
+  &[data-drop-target] {
+    outline: 1px solid var(--accent);
+  }
+}
+
 .grid__cell {
   height: 26px;
   padding: 0 10px;

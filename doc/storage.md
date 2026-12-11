@@ -157,6 +157,8 @@ workspaces:
       - { type: webhare:module, value: dev }   # or another type from a plugin
     account: 4f1c0a9b2e7d               # optional: the Claude account of its new conversations (not set: the default
                                         # account), see "Accounts" in settings.md
+    position: 3                         # optional: its place in the list once you dragged the workspaces into an order
+                                        # of your own, lower first (see "Lists" in ui.md and src/server/order.ts)
 ```
 
 `workspaces/<workspace id>/todos.yml`, the workspace's todo list (see ui.md):
@@ -196,6 +198,8 @@ conversations:
     turnState: working              # optional: working, input or error, see "Resume" in conversations.md
     dismissed: true                 # optional: you dismissed what it wanted, until the next turn
     archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
+    position: 2                     # optional: its place in the workspace's conversation list once you put that in
+                                    # an order of your own (see "Lists" in ui.md). Dropped when it moves to another workspace
     workLocations:                  # optional: git checkouts Claude listed, see "Work locations" in ui.md
       - path: /Users/.../hooivork-wt  # the checkout's top folder
         branch: feature/temporary   # "" when detached
