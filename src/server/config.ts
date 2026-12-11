@@ -14,7 +14,8 @@
        drafts.json                    the unsent texts in the message box, see drafts.ts
        drafts/<draft id>/             the files attached to a draft for a new conversation, see drafts.ts */
 
-import { mkdir, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as YAML from "yaml";
@@ -142,7 +143,37 @@ export function getDraftsPath(workspaceId: string) {
   return path.join(getWorkspaceDir(workspaceId), "drafts.json");
 }
 
+/** Where the data was kept before Hooivork was renamed from UniCoder */
+export const legacyHomeDir = path.join(os.homedir(), ".unicoder");
+
+/** Move the data of UniCoder (Hooivork's old name) to its new place, if that doesn't exist yet. Returns whether it
+    moved anything */
+export async function migrateLegacyHomeDir(from: string, to: string) {
+  if (existsSync(to) || !existsSync(from))
+    return false;
+  await rename(from, to);
+  return true;
+}
+
+/** Rename what used to be called after tasks (tasks.yml, its backup and tasks/) to their names after workspaces, in
+    the data folder `home`. Each one only when its new name doesn't exist yet. Returns what was renamed */
+export async function renameOldTaskFiles(home: string) {
+  const renamed: string[] = [];
+  for (const [from, to] of [["tasks.yml", "workspaces.yml"], ["tasks.yml.pre-merge", "workspaces.yml.pre-merge"], ["tasks", "workspaces"]]) {
+    if (existsSync(path.join(home, from)) && !existsSync(path.join(home, to))) {
+      await rename(path.join(home, from), path.join(home, to));
+      renamed.push(from);
+    }
+  }
+  return renamed;
+}
+
 export async function ensureHomeDir() {
+  //Only for the default place: with HOOIVORK_HOME you chose the folder yourself
+  if (!process.env.HOOIVORK_HOME && await migrateLegacyHomeDir(legacyHomeDir, homeDir))
+    console.log(`Moved ${legacyHomeDir} to ${homeDir} (Hooivork was called UniCoder before)`);
+  for (const from of await renameOldTaskFiles(homeDir))
+    console.log(`Renamed ${path.join(homeDir, from)} (now named after workspaces)`);
   await mkdir(paths.workspacesDir, { recursive: true, mode: 0o700 });
 }
 

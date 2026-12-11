@@ -61,7 +61,8 @@ hooivork
 Open the URL it prints. It contains the access token; after the first visit a cookie remembers it. Add `--open` to
 open it in your browser, `--port <port>` for another port than 7775.
 
-Hooivork keeps its data and configuration in `~/.hooivork/` (see [doc/storage.md](doc/storage.md)).
+Hooivork keeps its data and configuration in `~/.hooivork/` (see [doc/storage.md](doc/storage.md)). If you used it
+when it was still called UniCoder, it moves `~/.unicoder/` there the first time it starts.
 
 Stopping or restarting Hooivork ends any Claude turn that is still running. The conversations themselves are kept,
 and can be continued.
