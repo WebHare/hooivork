@@ -82,7 +82,7 @@ test("With showThinking, Claude's thinking comes with a summary", { timeout: tur
     assert.match(results[0] ?? "", /no/i);
     assert.ok(thinking.some(text => text.trim()), `expected a thinking summary, got ${JSON.stringify(thinking)}`);
   } finally {
-    await updateSettings({ showThinking: false });
+    await updateSettings({ showThinking: true });
   }
 });
 

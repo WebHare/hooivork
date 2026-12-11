@@ -60,7 +60,7 @@ export interface Listener {
 export const defaultSettings: Settings = {
   sendKey: "mod-enter",
   collapseToolCalls: true,
-  showThinking: false,
+  showThinking: true,
   promptSuggestions: true,
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,

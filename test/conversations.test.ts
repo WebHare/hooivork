@@ -406,14 +406,14 @@ test("Conversations ask for summaries of Claude's thinking only with the setting
   });
   try {
     await until(runner, convId, ended, "the end of the first turn");
-    assert.equal(claude.turns[0].options.thinking, undefined, "off by default: Claude Code's own default");
+    assert.deepEqual(claude.turns[0].options.thinking, { type: "adaptive", display: "summarized" }, "on by default");
 
-    await updateSettings({ showThinking: true });
+    await updateSettings({ showThinking: false });
     await api.sendMessage({ workspaceId, convId, text: "Again" });
     await until(runner, convId, ended, "the end of the second turn");
-    assert.deepEqual(claude.turns.at(-1)!.options.thinking, { type: "adaptive", display: "summarized" });
+    assert.equal(claude.turns.at(-1)!.options.thinking, undefined, "off: Claude Code's own default");
   } finally {
-    await updateSettings({ showThinking: false });
+    await updateSettings({ showThinking: true });
   }
 });
 
