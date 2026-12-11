@@ -22,6 +22,7 @@ const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { PushServer } = await import("../src/server/push.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { toSnippet } = await import("../src/server/attention.ts");
+const { addBlocker } = await import("../src/server/blockers.ts");
 
 test("A snippet is the start of a message as one line of plain text", () => {
   assert.equal(toSnippet("## Done\n\nI fixed **the bug** in `main.ts`:\n\n- one\n- two"), "Done I fixed the bug in main.ts: one two");
@@ -70,6 +71,26 @@ test("After deciding what Claude wants, there is one notification: the question,
   await until(runner, convId, l => !l.running);
   await eventually(async () => assert.equal(events.length, 2));
   assert.deepEqual(events[1], { kind: "done", text: "Done: Answer to main" });
+});
+
+test("A turn that proposes a blocker asks to accept it, not a question of its own", async () => {
+  let ids: { workspaceId: string; convId: string } | null = null;
+  const known = Promise.withResolvers<void>();
+  const classify: Classifier = async () => ({ kind: "question", summary: "Accept the blocker first?" });
+  const { runner, api, workspaceId, events } = await setup(async function* () {
+    yield init("fake-session-propose", home);
+    await known.promise;
+    await addBlocker(ids!.workspaceId, ids!.convId, { summary: "wait for Anne", kind: "check", checkPrompt: "Look" }, true);
+    yield resultMessage(false, "Will you accept the blocker first?");
+  }, classify);
+  const convId = await api.startConversation({ workspaceId, prompt: "Go" });
+  ids = { workspaceId, convId };
+  known.resolve();
+  await until(runner, convId, l => !l.running);
+  await eventually(async () => assert.deepEqual(events, [{ kind: "question", text: "Has a question: accept blocker wait for Anne" }]));
+  const conv = (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  assert.equal(conv.status, "question");
+  assert.equal(conv.question, "", "no question bar next to the proposal's Accept and Reject");
 });
 
 test("Questions and permission requests need input; a stopped turn tells nothing", async () => {

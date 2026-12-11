@@ -1036,6 +1036,15 @@ export class ConversationRunner extends EventEmitter {
 
   /** Find out whether Claude's final message waits for the user, and store what it wants */
   private async classifyTurn(live: LiveConversation, classify: Classifier, proc: ClaudeProcess) {
+    //A blocker proposal waits for you already (status Has a question: accept blocker ...). Claude's final message
+    //usually asks you to accept it: don't store that as a question of its own
+    const conv = findConversation(await readState(), live.convId);
+    const proposal = conv && openBlockers(conv).find(b => b.state === "proposed");
+    if (proposal) {
+      if (!live.running && this.conversations.get(live.convId) === live)
+        this.attention(live, "question", `Has a question: accept blocker ${proposal.summary}`);
+      return;
+    }
     let question = "";
     try {
       const outcome = await classify(live.finalText, getClaudeEnv(live.claudeConfigDir));

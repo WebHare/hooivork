@@ -1086,6 +1086,9 @@ each turn Hooivork asks a small model (`turnoutcome.ts`):
   when the next turn starts. The outcome of a turn that is no longer the latest one (you sent another message while
   it was being decided) is thrown away.
 - It is a guess by a model. Questions through `AskUserQuestion` (Needs your input) are exact.
+- A turn that ends while a blocker proposal waits for you (see "Proposals from Claude") isn't classified: Claude's
+  final message usually asks you to accept it, and the proposal already makes the status "Has a question: accept
+  blocker ...". So no separate question is stored, and the notification is about the proposal.
 - While the conversation is Has a question because of it, the question is shown in a bar above its message box,
   below the blockers (`QuestionBar.tsx`): "Has a question: <what Claude wants>", with a Dismiss button that
   dismisses it as the conversation's menu does (see "Dismissing"). Answering it is just sending a message. A proposed
