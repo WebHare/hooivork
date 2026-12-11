@@ -1,7 +1,8 @@
 /* What Claude wants from the user after a turn. A turn that ends normally can still be waiting for the user: Claude
    asked something in its text ("Which branch should I use?") or can't go on without them ("Log in first, then I'll
    continue"). Questions through the AskUserQuestion tool are handled while the turn runs (toolrequests.ts); this
-   reads Claude's final message after the turn and asks a small model whether it waits for the user, and for what. */
+   reads Claude's final message after the turn and asks a small model whether it waits for the user, and for what.
+   Only for turns in which Claude didn't report that itself with report_open_question (tools.ts). */
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import * as os from "node:os";

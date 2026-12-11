@@ -9,6 +9,8 @@
      (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
      active right away after the user's /blocked, otherwise a proposal the user accepts first
+   - report_open_question tells that the turn ends waiting for the user, and for what: the status "Has a question"
+     (ConversationRunner.reportOpenQuestion)
    - restart_hooivork asks the user to restart Hooivork's backend, with a reason, when Claude works on Hooivork itself
      (restart.ts): every browser shows a dialog for it, and the user decides
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
@@ -34,11 +36,11 @@ export const showImageToolName = `mcp__${toolServerName}__show_image`;
 export const showPageToolName = `mcp__${toolServerName}__show_page`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, show a page in the chat
-    (the user decides what to do in it), or only change the workspace's
+    (the user decides what to do in it), tell the conversation's status, or only change the workspace's
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
     the user to restart the backend (a dialog: the user decides) */
-export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
 
@@ -53,6 +55,8 @@ The workspace has a todo list, shown next to this conversation: the user's own t
 - on your own, for each step the user has to do themselves and must not forget. Typical ones from coding work: create or store a secret or token (eg. in a password manager), replace placeholder values in a config file, rotate a credential that leaked, run a command on a server, check something on the first deploy, follow up with someone, make a decision only they can make.
 
 Before you end your turn, reread your reply. If it tells the user to do something themselves, call add_todo for each such step in that same turn, and say in your reply that you added it. Don't ask first, and don't only mention the step.
+
+When your turn ends waiting for the user (a question they must answer, a choice, approval for a next step of the task, or something they must do first), call report_open_question with what you wait for in a few words, and end your turn with your complete reply, including the question. Hooivork shows it in the conversation's status. Don't call it when the work is done and you at most offer optional extra work.
 
 Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace. Use set_todo_done to tick an item off when the user says they have done it, or to make a completed item to do again when they ask: list_todos shows the id of each item.
 
@@ -267,6 +271,24 @@ export function archiveTool(archive: () => string) {
     { alwaysLoad: true });
 }
 
+/** The report_open_question tool. `report` stores the question, and returns why it refuses or "" (see
+    ConversationRunner.reportOpenQuestion). It doesn't end the turn: Claude often calls it before writing its reply,
+    and the user only reads the reply */
+export function openQuestionTool(report: (question: string) => string) {
+  return tool("report_open_question",
+    "Tells Hooivork that your turn ends waiting for the user, so it shows that in the conversation's status with what you wait for. It doesn't end your turn, and the user doesn't see its input: they read your reply text. Call it when you can't go on without the user: a question they must answer, a choice between options, approval for a next step of the task, or something they must do first. Then end your turn with your complete reply as normal text (what you found or did, the options you propose, and the question itself); if you wrote it before the call, just end your turn without repeating it. Don't call it when the work is done, also not when you only offer optional extra work ('Want me to also ...?'). For questions with a few fixed options while you work, AskUserQuestion is still better.",
+    {
+      question: z.string().describe("What you wait for, in at most 10 words, in the language of your reply, eg. 'Which config file is used on staging?' or 'Log in with glab auth login'")
+    },
+    async ({ question }) => {
+      const refusal = report(question);
+      return refusal
+        ? { content: [{ type: "text", text: refusal }], isError: true }
+        : { content: [{ type: "text", text: "Recorded. If your complete reply (with the question) is already written, end your turn now without more text. Otherwise write it now." }] };
+    },
+    { alwaysLoad: true });
+}
+
 /** The MCP tools a blocker check may use, for the description of register_blocker: those their server marks
     read-only, and the others the user opted in to (the setting blockerTools) */
 export function describeCheckMcpTools(names: readonly string[]) {
@@ -379,12 +401,12 @@ export function workLocationTools(workspaceId: string, convId: string, cwd: stri
 }
 
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
-    see archiveTool, `approveBlocker`: see blockerTool */
-export function createToolServer({ cwd, workspaceId, convId, archive, approveBlocker, checkMcpTools = [] }: { cwd: string; workspaceId: string; convId: string; archive: () => string; approveBlocker: () => boolean; checkMcpTools?: readonly string[] }) {
+    see archiveTool, `approveBlocker`: see blockerTool, `reportQuestion`: see openQuestionTool */
+export function createToolServer({ cwd, workspaceId, convId, archive, approveBlocker, reportQuestion, checkMcpTools = [] }: { cwd: string; workspaceId: string; convId: string; archive: () => string; approveBlocker: () => boolean; reportQuestion: (question: string) => string; checkMcpTools?: readonly string[] }) {
   return createSdkMcpServer({
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(workspaceId, convId),
-    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), archiveTool(archive), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId)]
+    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), archiveTool(archive), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId)]
   });
 }
