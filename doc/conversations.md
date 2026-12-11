@@ -564,6 +564,8 @@ suggestion into it, so you can send it as is or edit it first.
   variable bypasses. Not when the user turned them off: if they set the variable themselves, theirs is passed on,
   and with `promptSuggestionEnabled: false` in the account's `settings.json` it isn't set (the variable would win
   over the setting). Each suggestion is a small extra request after the turn, on the turn's prompt cache.
+- The backend logs each suggestion it gets (`Prompt suggestion for conversation <id>: "..."`), to see whether Claude
+  Code sends one at all when the message box shows none.
 - It's only kept in the live state (`suggestion`, pushed in `chat.live`), so it's gone after a restart of the
   backend. Starting a turn clears it, as does stopping one. It's only shown while no turn runs.
 

@@ -1160,7 +1160,8 @@ export class ConversationRunner extends EventEmitter {
         this.changed(live, msg.is_error && !live.stopped ? { error: msg.subtype === "success" ? "Error" : msg.subtype } : {}, true);
         break;
       case "prompt_suggestion":
-        //Comes after the result, if at all
+        //Comes after the result, if at all. Logged, to see whether Claude Code sends them (it often holds them back)
+        console.log(`Prompt suggestion for conversation ${live.convId}${live.stopped ? " (ignored: the turn was stopped)" : ""}: ${JSON.stringify(msg.suggestion.trim())}`);
         if (!live.stopped)
           this.changed(live, { suggestion: msg.suggestion.trim() });
         break;
