@@ -3,6 +3,17 @@
 Everything Hooivork stores is in `~/.hooivork/`. Set the environment variable `HOOIVORK_HOME` to use another
 folder (the tests and second instances for development do).
 
+Hooivork used to be called UniCoder, and kept its data in `~/.unicoder/`. When `~/.hooivork/` doesn't exist yet
+(and `HOOIVORK_HOME` isn't set), the backend moves `~/.unicoder/` there when it starts. Stop the old backend
+before starting the new one. The browser moves what it remembered under the old name (`unicoder.<key>` in
+`localStorage`) too. The login cookie got a new name (`hooivork_token_<port>`), so open the URL the backend
+prints (or `/?token=<the token>`) once more; the token itself stays the same.
+
+The workspaces file and folder used to be named after tasks: `tasks.yml` (and its backup `tasks.yml.pre-merge`)
+and `tasks/`. When the backend starts, it renames each of them to `workspaces.yml`, `workspaces.yml.pre-merge`
+and `workspaces/`, unless something with the new name already exists (`renameOldTaskFiles` in `config.ts`). This
+happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one.
+
 ```
 ~/.hooivork/
   config.yml                         configuration (you edit this)
@@ -219,10 +230,21 @@ conversations:
         summary: { responses: 1, input: 88000, output: 1900, cacheRead: 0, cacheWrite: 0, costUsd: 0.0098 }
 ```
 
-A workspace whose id isn't a UUID (it can't have a folder) keeps its conversations and todos in `workspaces.yml`.
+Older versions of the file are converted when they are read:
 
-Older data is converted when it is read:
+- Until December 2026 the file held everything, under `tasks` (each with its `conversations` and `todos`). A file
+  with `tasks` is read that way; when the backend first writes it, it writes the conversations and todos to the
+  workspaces' folders first, then copies the old file to `workspaces.yml.pre-split` (unless that file already exists) and
+  writes the new one. A workspace whose id isn't a UUID (it can't have a folder) keeps its conversations and todos in
+  `workspaces.yml`.
 
+- Workspaces (then called tasks) used to pick one of a list of shared `workspaces:` (`workspace: <its id>`). Each
+  gets a copy of the folders of its shared workspace; one whose shared workspace is gone gets no folders (and shows
+  that it has none until you add one). The shared workspaces' titles and the ones no workspace used are dropped.
+- Before that, workspaces had a single working folder (`workFolder`). It becomes the workspace's only folder.
+- Before the backend first writes such a file, it copies it to `workspaces.yml.pre-merge` (unless that file already
+  exists), so nothing is lost if you want to go back.
+- Workspaces used to have the URL of a pull request (`pr`). It is dropped (without a backup) the next time the file is written.
 - Hooivork used to have terminals (bash shells in the browser), stored among the conversations with `type: terminal`.
   They are dropped when `conversations.yml` is read (and so from the file the next time it is written), along with
   `type` itself, and the backend deletes their logs (`workspaces/<workspace id>/terminals/`) when it starts.

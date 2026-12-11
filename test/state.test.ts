@@ -21,6 +21,36 @@ test("data lives in HOOIVORK_HOME", async () => {
   assert.deepEqual(await config.loadConfig(), { port: config.defaultPort, host: "127.0.0.1", plugins: {} });
 });
 
+test("the data of UniCoder (the old name) moves to the new folder, unless that exists", async () => {
+  const from = path.join(home, "legacy-old"), to = path.join(home, "legacy-new");
+  assert.equal(await config.migrateLegacyHomeDir(from, to), false, "nothing to move");
+  mkdirSync(from);
+  writeFileSync(path.join(from, "tasks.yml"), "tasks: []\n");
+  assert.equal(await config.migrateLegacyHomeDir(from, to), true);
+  assert.ok(!existsSync(from));
+  assert.equal(readFileSync(path.join(to, "tasks.yml"), "utf8"), "tasks: []\n");
+  mkdirSync(from);
+  assert.equal(await config.migrateLegacyHomeDir(from, to), false, "the new folder already exists");
+  assert.ok(existsSync(from));
+});
+
+test("tasks.yml and tasks/ are renamed after workspaces, unless the new names exist", async () => {
+  const dir = path.join(home, "rename-test");
+  mkdirSync(path.join(dir, "tasks", "x"), { recursive: true });
+  writeFileSync(path.join(dir, "tasks.yml"), "tasks: []\n");
+  writeFileSync(path.join(dir, "tasks.yml.pre-merge"), "old\n");
+  assert.deepEqual(await config.renameOldTaskFiles(dir), ["tasks.yml", "tasks.yml.pre-merge", "tasks"]);
+  assert.equal(readFileSync(path.join(dir, "workspaces.yml"), "utf8"), "tasks: []\n");
+  assert.equal(readFileSync(path.join(dir, "workspaces.yml.pre-merge"), "utf8"), "old\n");
+  assert.ok(existsSync(path.join(dir, "workspaces", "x")));
+  assert.ok(!existsSync(path.join(dir, "tasks")) && !existsSync(path.join(dir, "tasks.yml")));
+  assert.deepEqual(await config.renameOldTaskFiles(dir), [], "nothing left to rename");
+
+  writeFileSync(path.join(dir, "tasks.yml"), "newer\n");
+  assert.deepEqual(await config.renameOldTaskFiles(dir), [], "the new name already exists");
+  assert.equal(readFileSync(path.join(dir, "workspaces.yml"), "utf8"), "tasks: []\n");
+});
+
 test("ids that become folder names are validated", () => {
   const workspaceId = state.newWorkspaceId();
   assert.equal(config.getConversationLogPath(workspaceId, "abc123"), path.join(home, "workspaces", workspaceId, "conversations", "abc123.html"));
@@ -56,23 +86,67 @@ test("working folders", async () => {
   assert.equal(state.describeWorkFolder({ type: "webhare:module", value: "x" }), "webhare:module x");
 });
 
-test("workspaces.yml lists the workspaces, their conversations and todos are in the workspace's folder", async () => {
+test("workspaces from before they had folders of their own get a copy of their workspace's folders", async () => {
   const { readFile, writeFile } = await import("node:fs/promises");
+  const { existsSync } = await import("node:fs");
+  const saved = await readFile(config.paths.workspacesFile, "utf8");
+  const backup = config.paths.workspacesFile + ".pre-merge";
+  const workspace = (id: string, old: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", conversations: [], ...old });
+  const shared = [{ type: "folder", value: "~/projects/hooivork/" }, { type: "webhare:module", value: "dev" }];
+  const old = JSON.stringify({ //JSON is YAML too
+    workspaces: [
+      { id: "w1", title: "hooivork", folders: shared },
+      { id: "w2", title: "unused", folders: [{ type: "folder", value: "/unused" }] }
+    ],
+    tasks: [
+      workspace("a", { workspace: "w1" }),
+      workspace("b", { workspace: "w1" }),
+      workspace("c", { workspace: "gone" }),
+      workspace("d", { workFolder: { type: "folder", value: "/older" } }) //from before workspaces
+    ]
+  });
+  await writeFile(config.paths.workspacesFile, old);
+
+  const migrated = await state.readState();
+  assert.deepEqual(Object.keys(migrated), ["workspaces"], "the workspaces are gone");
+  assert.deepEqual(migrated.workspaces.map(t => t.folders), [shared, shared, [], [{ type: "folder", value: "/older" }]]);
+  assert.notEqual(migrated.workspaces[0].folders, migrated.workspaces[1].folders, "each workspace has its own copy");
+  assert.ok(migrated.workspaces.every(t => !("workspace" in t) && !("workFolder" in t)));
+  assert.deepEqual(await state.readState(), migrated, "reading it again gives the same");
+
+  await state.updateState(() => { });
+  assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
+  assert.deepEqual(await state.readState(), migrated, "and so does reading what was written");
+  await writeFile(config.paths.workspacesFile, old.replace("hooivork", "other"));
+  await state.updateState(() => { });
+  assert.equal(await readFile(backup, "utf8"), old, "an existing backup isn't overwritten");
+
+  await writeFile(config.paths.workspacesFile, saved);
+  const { rm } = await import("node:fs/promises");
+  await rm(backup);
+  await state.updateState(() => { });
+  assert.ok(!existsSync(backup), "a current file gets no backup");
+});
+
+test("workspaces.yml lists the workspaces, their conversations and todos are in the workspace's folder", async () => {
+  const { readFile, writeFile, rm } = await import("node:fs/promises");
   const YAML = await import("yaml");
   const saved = await readFile(config.paths.workspacesFile, "utf8");
+  const backup = config.paths.workspacesFile + ".pre-split";
   const id1 = state.newWorkspaceId(), id2 = state.newWorkspaceId();
   const conv = (id: string) => ({ id, sessionId: "", name: id, prompt: "hello", started: "2026-01-01T00:00:00.000Z", startFolder: "/x", cwd: "/x" });
   const todo = { id: "aaaaaaaaaaaa", title: "Write it", created: "2026-01-01T00:00:00.000Z" };
   const workspace = (id: string, extra: object) => ({ id, title: id, started: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z", folders: [], ...extra });
-  await writeFile(config.paths.workspacesFile, YAML.stringify({ workspaces: [workspace(id1, {}), workspace(id2, {})] }));
-  await state.updateState(s => {
-    s.workspaces[0].conversations.push(conv("c1"), conv("c2"));
-    s.workspaces[0].todos = [todo];
-  });
+  //From before the split: everything under `tasks`
+  const old = YAML.stringify({ tasks: [workspace(id1, { conversations: [conv("c1"), conv("c2")], todos: [todo] }), workspace(id2, { conversations: [] })] });
+  await writeFile(config.paths.workspacesFile, old);
 
   const before = await state.readState();
   assert.deepEqual(before.workspaces.map(t => t.conversations.map(c => c.id)), [["c1", "c2"], []]);
   assert.deepEqual(before.workspaces[0].todos, [todo]);
+
+  await state.updateState(() => { });
+  assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
   const main = YAML.parse(await readFile(config.paths.workspacesFile, "utf8"));
   assert.deepEqual(Object.keys(main), ["workspaces"]);
   assert.deepEqual(main.workspaces[0], workspace(id1, {}), "without its conversations and todos");
@@ -102,6 +176,7 @@ test("workspaces.yml lists the workspaces, their conversations and todos are in 
   assert.equal((await state.readState()).workspaces[0].title, "edited");
 
   await writeFile(config.paths.workspacesFile, saved);
+  await rm(backup);
 });
 
 test("the conversation log is self-contained and escapes what isn't rendered HTML", async () => {
