@@ -146,7 +146,7 @@ test("The summary a session starts from is one step in the chat, with the usage 
 async function setup(script: Script, summarize: Summarizer | null) {
   const claude = fakeClaude(script);
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, summarize });
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Summary", folders: [{ type: "folder", value: home }] });
   const sessionId = writeTranscript([user("Fix the bug"), assistant("Fixed it."), user("Now the docs"), assistant("Documented.")]);
   const convId = newConversationId();

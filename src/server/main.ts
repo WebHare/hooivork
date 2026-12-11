@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* The Hooivork backend: one process that runs the terminals and the Claude conversations, and hosts the UI.
+/* The Hooivork backend: one process that runs the Claude conversations, and hosts the UI.
 
    node src/server/main.ts [--dev [--bypass-lock]] [--port <port>] [--open]
 
@@ -35,10 +35,9 @@ import { getLoadedPlugins, loadPlugins } from "./plugins.ts";
 import { PushServer } from "./push.ts";
 import { setStopBackend } from "./restart.ts";
 import { AccountUsage } from "./usage.ts";
-import { findAccountOfConfigDir, getWorkspaceConfigDir } from "./accounts.ts";
+import { findAccountOfConfigDir } from "./accounts.ts";
 import { UpdateMonitor } from "./updates.ts";
-import { findConversation, getWorkspace, readState, setLastMessage } from "./state.ts";
-import { TerminalRunner } from "./terminals.ts";
+import { findConversation, readState, removeTerminalLogs, setLastMessage } from "./state.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
 import { createRequestHandler, sendText } from "./http.ts";
@@ -63,8 +62,8 @@ async function main() {
 
   const auth = new Auth(await loadToken(), config.host, port);
   setOwnHostsSource(() => auth.getHosts());
-  const services: Services = { conversations: new ConversationRunner, terminals: new TerminalRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
-  await services.terminals.recoverSessions();
+  const services: Services = { conversations: new ConversationRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
+  await removeTerminalLogs();
   //Keep the readable log in the workspace's folder up to date
   services.conversations.on("turnEnded", (workspaceId: string, convId: string) => {
     writeChatLog(workspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
@@ -76,23 +75,17 @@ async function main() {
     if (account)
       services.usage?.turnEnded(account.id);
   });
-  //A shell gets its workspace's Claude account, for the claude command
-  services.terminals.extraEnv = async ({ workspaceId }): Promise<Record<string, string>> => {
-    const configDir = await getWorkspaceConfigDir(getWorkspace(await readState(), workspaceId));
-    return configDir ? { CLAUDE_CONFIG_DIR: configDir } : {};
-  };
   void services.usage!.start();
   services.updates!.start();
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
-  trackUnread([services.conversations, services.terminals, services.blockers!], push);
+  trackUnread([services.conversations, services.blockers!], push);
   //Checks that were due while the backend didn't run, run now
   services.blockers!.start();
   //The time of the last message, shown in the conversation list
-  for (const runner of [services.conversations, services.terminals])
-    runner.on("turnEnded", (_workspaceId: string, convId: string) => {
-      setLastMessage(convId).catch((e: Error) => console.error(`Cannot store the time of the last message: ${e.message}`));
-    });
+  services.conversations.on("turnEnded", (_workspaceId: string, convId: string) => {
+    setLastMessage(convId).catch((e: Error) => console.error(`Cannot store the time of the last message: ${e.message}`));
+  });
 
   let vite: ViteDevServer | null = null;
   let serveStatic: ReturnType<typeof sirv> | null = null;
@@ -145,7 +138,6 @@ async function main() {
       return;
     stopping = true;
     console.log("\nStopping Hooivork");
-    services.terminals.close(); //writes the end markers to the terminal logs
     services.conversations.close();
     services.blockers?.close();
     services.mcpSignIns?.close();

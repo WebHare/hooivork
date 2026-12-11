@@ -13,7 +13,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const { createAPI } = await import("../src/server/api.ts");
 const { getResumeCommand } = await import("../src/server/claude.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 const primary = path.join(home, "project");
 const docs = path.join(home, "docs");

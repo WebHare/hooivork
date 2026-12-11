@@ -15,7 +15,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 /** A git checkout called "platform", and a fake wh that reports it as the WebHare root */
 const checkout = path.join(home, "platform");

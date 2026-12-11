@@ -1,5 +1,5 @@
 /* Tests for notifications: when a Claude conversation wants attention (the runner's "attention" events), and how the
-   push server sends them to the browsers. Terminals are tested in terminals.test.ts. Claude is the fake from
+   push server sends them to the browsers. Claude is the fake from
    fakeclaude.ts; they run against a temporary data folder */
 
 import assert from "node:assert/strict";
@@ -32,7 +32,7 @@ test("A snippet is the start of a message as one line of plain text", () => {
 
 async function setup(script: Script, classify: Classifier | null = null) {
   const runner = new ConversationRunner({ query: fakeClaude(script).query, classify, stopGraceMs: 50 });
-  const api = createAPI({ conversations: runner, terminals: new EventEmitter as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Notify me", folders: [{ type: "folder", value: home }] });
   const events: Attention[] = [];
   runner.on("attention", (_workspaceId: string, _convId: string, attention: Attention) => events.push(attention));
@@ -94,7 +94,7 @@ test("Questions and permission requests need input; a stopped turn tells nothing
 
 test("The push server sends a notification to every browser, with the workspace's and the conversation's names", async () => {
   const { runner, api, workspaceId } = await setup(echo);
-  const push = new PushServer({ conversations: runner, terminals: new EventEmitter as never });
+  const push = new PushServer({ conversations: runner });
   const browsers = [0, 1].map(() => {
     const socket = Object.assign(new EventEmitter, { OPEN: 1, readyState: 1, sent: [] as ServerMessage[], terminate() { }, send(data: string) { this.sent.push(JSON.parse(data) as ServerMessage); } });
     push.add(socket as never);

@@ -54,7 +54,7 @@ const claude = fakeClaude(async function* (turn) {
   yield resultMessage(false, "done");
 });
 const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50 });
-const api = createAPI({ conversations: runner, terminals: {} as never });
+const api = createAPI({ conversations: runner });
 
 test("an account is a configuration folder: added (and created), changed and removed, but not while a workspace uses it", async () => {
   await assert.rejects(api.addAccount({ title: "Work", configDir: "relative/folder" }), /absolute path/);

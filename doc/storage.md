@@ -24,7 +24,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   token                              the access token
   workspaces/
     <workspace id>/                       everything else of one workspace
-      conversations.yml              its conversations and terminals, see "workspaces.yml" below
+      conversations.yml              its conversations, see "workspaces.yml" below
       todos.yml                      its todo list, see "workspaces.yml" below
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
@@ -32,11 +32,6 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
         <conversation id>.blockers/  the history of the checks of its blockers (see "Blockers" in conversations.md)
           <blocker id>/
             <time>.jsonl             one check: every message it got, as JSON lines (the newest blockerMaxChecks)
-      terminals/
-        <conversation id>/           one terminal
-          output.log                 everything its shells wrote
-          history                    its bash history
-          meta.json                  { running, cwd }
       drafts.json                    the unsent texts in the message box, see below
       drafts/
         <draft id>/                  the files attached to a draft for a new conversation, see below
@@ -49,7 +44,7 @@ own here.
 
 The rule: `workspaces.yml` only lists the workspaces, everything else of a workspace goes into its own folder
 `workspaces/<workspace id>/`. Deleting a workspace deletes that folder. Moving a conversation to another workspace (see "Moving a
-conversation" in [ui.md](ui.md)) moves its entry in `conversations.yml` and its log or terminal folder along, and the
+conversation" in [ui.md](ui.md)) moves its entry in `conversations.yml` and its log along, and the
 history of its blockers.
 
 `drafts.json` holds the drafts of the message box (see "Drafts" in [ui.md](ui.md)): per conversation id, and for
@@ -178,7 +173,7 @@ todos:
       toolUseId: toolu_01AbC...     # with this tool call (if Claude Code passed its id)
 ```
 
-`workspaces/<workspace id>/conversations.yml`, the workspace's conversations and terminals:
+`workspaces/<workspace id>/conversations.yml`, the workspace's conversations:
 
 ```yaml
 conversations:
@@ -187,8 +182,8 @@ conversations:
     name: "Fix the frobnicator #1"
     prompt: ...                     # the first prompt
     started: 2026-11-27T10:40:42.958Z
-    lastMessage: 2026-11-27T11:02:10.311Z # optional: you sent a message or a turn ended (a terminal: a command
-                                    # ended). Missing for older conversations: `started` counts instead
+    lastMessage: 2026-11-27T11:02:10.311Z # optional: you sent a message or a turn ended. Missing for
+                                    # older conversations: `started` counts instead
     startFolder: /Users/.../x       # where we started it
     cwd: /Users/.../x               # where its Claude session started (and keeps its transcript), as reported by Claude
     claudeConfigDir: /Users/.../.claude-webhare  # optional: the configuration folder of its account when it
@@ -233,13 +228,6 @@ conversations:
                                     # the models that aren't in the cost)
         model: claude-haiku-5-5     # the model that wrote the summary
         summary: { responses: 1, input: 88000, output: 1900, cacheRead: 0, cacheWrite: 0, costUsd: 0.0098 }
-  - id: b126d0c25465
-    type: terminal                  # a terminal (no type: a Claude conversation)
-    name: Fix the frobnicator shell
-    sessionId: ""                   # unused for terminals, as are prompt, permissionMode and model
-    started: 2026-11-27T16:53:12.000Z
-    startFolder: /Users/.../x       # where the first shell started
-    cwd: /Users/.../x               # the live working folder comes from the terminal's meta.json instead
 ```
 
 Older versions of the file are converted when they are read:
@@ -257,8 +245,11 @@ Older versions of the file are converted when they are read:
 - Before the backend first writes such a file, it copies it to `workspaces.yml.pre-merge` (unless that file already
   exists), so nothing is lost if you want to go back.
 - Workspaces used to have the URL of a pull request (`pr`). It is dropped (without a backup) the next time the file is written.
+- Hooivork used to have terminals (bash shells in the browser), stored among the conversations with `type: terminal`.
+  They are dropped when `conversations.yml` is read (and so from the file the next time it is written), along with
+  `type` itself, and the backend deletes their logs (`workspaces/<workspace id>/terminals/`) when it starts.
 
-- A working folder is stored as a type and a value, and resolved to a path when a conversation or terminal starts.
+- A working folder is stored as a type and a value, and resolved to a path when a conversation starts.
   So `webhare:module` keeps working when the module moves. The types are described in [plugins.md](plugins.md).
 - `updated` changes when you edit the workspace (its title or folders), start or remove a conversation, or send a message. Claude's own
   activity inside a turn doesn't change it.

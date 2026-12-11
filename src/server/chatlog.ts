@@ -142,7 +142,7 @@ export async function writeChatLog(workspaceId: string, convId: string): Promise
   const state = await readState();
   const workspace = state.workspaces.find(t => t.id === workspaceId);
   const conv = workspace?.conversations.find(c => c.id === convId);
-  if (!workspace || !conv || conv.type === "terminal")
+  if (!workspace || !conv)
     return null;
   const items = await getConversationChatItems(conv, new Set, await getConversationFolders(workspace, conv));
   if (!items.length)
@@ -195,7 +195,7 @@ export interface ChatLogDownload {
 export async function getChatLogDownload(workspaceId: string, convId: string): Promise<ChatLogDownload | null> {
   const file = getConversationLogPath(workspaceId, convId); //checks the ids
   const conv = (await readState()).workspaces.find(t => t.id === workspaceId)?.conversations.find(c => c.id === convId);
-  if (!conv || conv.type === "terminal")
+  if (!conv)
     return null;
   try {
     return { fileName: getChatLogFileName(conv.name, convId), html: await readFile(file) };

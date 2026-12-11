@@ -27,12 +27,10 @@ The dialog works like macOS Settings:
 The About page shows Hooivork's version, the version of Node.js, the data folder and when the backend started, and
 has the **Restart backend** button:
 
-- Below the button it says what a restart would interrupt now (the conversations still working and the terminals
-  running a command), kept up to date like the dialog for Claude's request (see "Restarting the backend" in
-  [architecture.md](architecture.md)).
-- It asks for confirmation first: a restart ends every shell (its terminal can be resumed) and cuts off running
-  Claude turns (their conversations can be continued), in every browser. It asks in the same modal dialog
-  **Restart Hooivork?** as the `/restart` command (see "The /restart command" in [architecture.md](architecture.md)),
+- Below the button it says what a restart would interrupt now (the conversations still working), kept up to date
+  like the dialog for Claude's request (see "Restarting the backend" in [architecture.md](architecture.md)).
+- It asks for confirmation first: a restart cuts off running Claude turns (their conversations can be continued),
+  in every browser. It asks in the same modal dialog **Restart Hooivork?** as the `/restart` command (see "The /restart command" in [architecture.md](architecture.md)),
   which repeats what it would interrupt; it asks also when nothing is working.
 - Then it asks the backend to restart (see "Restarting the backend" in [architecture.md](architecture.md)), shows
   "Restarting…" and waits until the backend answers again with a different start time: then it says the backend
@@ -203,9 +201,8 @@ accounts:
 What runs with an account:
 
 - **A workspace's account** (`account` of the workspace in `workspaces.yml`, not set for the default account) is
-  the one its new conversations start with (also those a macro starts), and the one its terminals get
-  (`CLAUDE_CONFIG_DIR`, so `claude` in them uses it too). Changing it applies to new conversations and newly
-  started shells.
+  the one its new conversations start with (also those a macro starts). Changing it applies to new
+  conversations.
 - **A conversation stays with the folder it started with** (`claudeConfigDir` in the workspace's
   `conversations.yml`, not set for the default account), as its transcript is there: also when its workspace
   switches to another account, when the conversation moves to another workspace, or when the account is removed or

@@ -1,6 +1,6 @@
 # Notifications
 
-Hooivork can show a desktop notification (through the browser) when a conversation or terminal wants you, so you
+Hooivork can show a desktop notification (through the browser) when a conversation wants you, so you
 don't have to keep an eye on its tab.
 
 ## Turning them on
@@ -34,15 +34,12 @@ thing, so it doesn't notify you then.
 | A turn failed | Error: *the error* |
 | A check found a blocker resolved, or its time came (see "Blockers" in [conversations.md](conversations.md)) | Unblocked: *the summary* (*what the check found*) |
 | A blocker stopped after the maximum number of checks | Blocker stopped after *n* checks: *the summary* |
-| A program in a terminal rang the bell or sent a notification while a command runs | Needs your input: *the command* |
-| A command in a terminal ended | Finished: *the command*, or Failed (exit *code*): *the command* |
-| A terminal's shell exited by itself | The shell exited |
 
-- There's no notification when you stop a turn or a shell yourself, or when a turn is cut off because the
+- There's no notification when you stop a turn yourself, or when a turn is cut off because the
   conversation was removed or Hooivork stops.
 - After a turn that ended normally, Hooivork first decides whether Claude waits for you (this takes about 2
   seconds), so you get one notification: either the question or Done.
-- The notification's title is the workspace's title. Its text starts with the conversation's (or terminal's) name, eg.
+- The notification's title is the workspace's title. Its text starts with the conversation's name, eg.
   "Fix tests: Has a question: Which branch should I use?". The text is plain, on one line, at most 160 characters.
 - Each conversation has at most one notification: a newer one replaces the older one (they share a `tag`). With
   Hooivork open in several browser tabs, every tab shows it, but as they share the tag you see one. A replacement
@@ -53,7 +50,7 @@ thing, so it doesn't notify you then.
 
 ## How it works
 
-- The `ConversationRunner` and the `TerminalRunner` emit `attention` events (`src/server/attention.ts`).
+- The `ConversationRunner` and the `BlockerRunner` emit `attention` events (`src/server/attention.ts`).
 - The push server (`src/server/push.ts`) adds the names of the workspace and the conversation and sends a `notify`
   message to every connected browser.
 - The browser (`src/client/notifications.ts`) decides whether to show it: notifications on in this browser,

@@ -25,7 +25,7 @@ async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?
   const claude = fakeClaude(script);
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs, sessionTitle, titlePollMs: 10 });
   trackUnread([runner], viewers);
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: home }] });
   const convId = await api.startConversation({ workspaceId, prompt: "Go", name });
   const status = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
@@ -348,7 +348,7 @@ test("A workspace shows the most urgent status of its conversations", async () =
 
 test("A workspace without Claude conversations has no status", async () => {
   const runner = new ConversationRunner({ query: fakeClaude(async function* () {}).query });
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Empty", folders: [{ type: "folder", value: home }] });
   assert.equal((await api.listWorkspaces()).find(t => t.id === workspaceId)?.status, "");
 });
@@ -759,7 +759,6 @@ test("A conversation can't move while Claude works on it or Claude Code runs for
 /** The settings of a Claude conversation as the API lists them */
 async function settingsOf(status: () => Promise<Awaited<ReturnType<ReturnType<typeof createAPI>["listConversations"]>>[number]>) {
   const row = await status();
-  assert.ok(row.type === "claude");
   return { name: row.name, permissionMode: row.permissionMode, model: row.model };
 }
 
@@ -908,7 +907,6 @@ test("A conversation's name follows Claude's title, once there is one", async ()
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await settingsOf(status)).name, "Test #1", "no title yet: the temporary name stays");
   const row = await status();
-  assert.ok(row.type === "claude");
   assert.equal(row.nameFromClaude, true);
 
   titles.set("fake-session-title", "Fix   the\nlogin page");
@@ -958,7 +956,6 @@ test("A name you give a conversation doesn't follow Claude's title, until you cl
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal((await settingsOf(status)).name, "Mine again");
   const row = await status();
-  assert.ok(row.type === "claude");
   assert.equal(row.nameFromClaude, false);
 });
 
@@ -968,7 +965,7 @@ function restart(script: Script = async function* (turn) {
   yield resultMessage();
 }) {
   const runner = new ConversationRunner({ query: fakeClaude(script).query, stopGraceMs: 50 });
-  return { runner, api: createAPI({ conversations: runner, terminals: {} as never }) };
+  return { runner, api: createAPI({ conversations: runner }) };
 }
 
 test("Turns cut off by a restart show what they were doing, until the next turn", async () => {
@@ -1029,7 +1026,7 @@ test("Dismissing a question, a turn to resume or open requests makes the convers
     classify: async text => text === "Which file?" ? { kind: "question", summary: "Which file" } : { kind: "done", summary: "" },
     stopGraceMs: 50
   });
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Dismiss", folders: [{ type: "folder", value: home }] });
   const statusOf = async (convId: string, backend = api) => (await backend.listConversations({ workspaceId })).find(c => c.id === convId)!;
   const workspaceStatus = async (backend = api) => (await backend.listWorkspaces()).find(t => t.id === workspaceId)!.status;
@@ -1183,7 +1180,7 @@ test("Only a Done or Dismissed conversation can be archived; then it is read-onl
     stopGraceMs: 50
   });
   trackUnread([runner], viewers);
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Archive", folders: [{ type: "folder", value: home }] });
   const statusOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
   const workspaceStatus = async () => (await api.listWorkspaces()).find(t => t.id === workspaceId)!.status;
@@ -1272,7 +1269,7 @@ test("Claude's archive_this_conversation archives the conversation after the tur
   });
   const notified: string[] = [];
   runner.on("attention", (_workspaceId: string, convId: string) => notified.push(convId));
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Self-archive", folders: [{ type: "folder", value: home }] });
   const statusOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
   const start = async (prompt: string) => {
@@ -1346,7 +1343,7 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
 
   //A running turn (also one that waits for an answer) would be interrupted
   const live = await until(runner, convId, l => l.requests.length > 0, "the question");
-  assert.deepEqual(await api.getRestartImpact(), { conversations: [{ workspaceId, convId, name: "Restart me", workspaceTitle: "Test" }], terminals: 0 });
+  assert.deepEqual(await api.getRestartImpact(), { conversations: [{ workspaceId, convId, name: "Restart me", workspaceTitle: "Test" }] });
 
   //Not started by the launcher: the tool refuses, and there is no request
   const refused = await restartTool(workspaceId, convId).handler({ reason: "New tool" }, undefined);
@@ -1416,5 +1413,5 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
   //Once the turn ended, nothing would be interrupted
   await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, ended);
-  assert.deepEqual(await api.getRestartImpact(), { conversations: [], terminals: 0 });
+  assert.deepEqual(await api.getRestartImpact(), { conversations: [] });
 });

@@ -7,9 +7,8 @@ import { api, type ConversationRow } from "../api.ts";
 import { Dialog, Field } from "./Dialog.tsx";
 
 export function ConversationDialog({ workspaceId, conversation, onClose }: { workspaceId: string; conversation: ConversationRow; onClose: () => void }) {
-  const claude = conversation.type === "claude" ? conversation : null;
   //A name that follows Claude's title shows as empty, with that title as placeholder
-  const initialName = claude?.nameFromClaude ? "" : conversation.name;
+  const initialName = conversation.nameFromClaude ? "" : conversation.name;
   const [name, setName] = useState(initialName);
 
   async function save() {
@@ -20,13 +19,11 @@ export function ConversationDialog({ workspaceId, conversation, onClose }: { wor
   return (
     <Dialog title={`Settings of '${conversation.name}'`} okLabel="Save" onClose={onClose} onSubmit={save}>
       <Field label="Name">
-        {claude
-          ? <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder={`${conversation.name} (Claude's title)`} readOnly={Boolean(conversation.archived)} autoFocus />
-          : <input type="text" value={name} onChange={e => setName(e.target.value)} required readOnly={Boolean(conversation.archived)} autoFocus />}
+        <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder={`${conversation.name} (Claude's title)`} readOnly={Boolean(conversation.archived)} autoFocus />
       </Field>
       {conversation.archived
-        ? <div className="hint">{conversation.workspaceArchived ? "This workspace is archived, and read-only. Unarchive the workspace to change it." : `This ${claude ? "conversation" : "terminal"} is archived, and read-only. Unarchive it to change it.`}</div>
-        : claude && <div className="hint">Leave the name empty to use Claude's title for the conversation.</div>}
+        ? <div className="hint">{conversation.workspaceArchived ? "This workspace is archived, and read-only. Unarchive the workspace to change it." : "This conversation is archived, and read-only. Unarchive it to change it."}</div>
+        : <div className="hint">Leave the name empty to use Claude's title for the conversation.</div>}
     </Dialog>
   );
 }

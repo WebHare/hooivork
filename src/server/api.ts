@@ -1,7 +1,7 @@
 /* The API for the browser UI. Every function here is callable as POST /api/<name> with its parameter as JSON body
    (see main.ts), and typed on the client through the API type (see client/api.ts).
 
-   The API is request/response only. What changes by itself (streaming text, terminal output, "something changed")
+   The API is request/response only. What changes by itself (streaming text, "something changed")
    is pushed over the WebSocket, see push.ts. */
 
 import { mkdir, rename, rm } from "node:fs/promises";
@@ -27,7 +27,7 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles } from "./promptfiles.ts";
-import { getBaseUrl, homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, getTerminalDir, isValidNewDraftId } from "./config.ts";
+import { getBaseUrl, homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -37,7 +37,6 @@ import { expandMacro, findMacro } from "../shared/macros.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type TurnState, type WorkFolder } from "./state.ts";
-import type { TerminalRunner, TerminalStatus } from "./terminals.ts";
 import type { AccountUsage } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
@@ -53,7 +52,7 @@ import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
-export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "shell" | "ended" | "archived" | "draft";
+export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "archived" | "draft";
 
 const statusLabels: Record<StatusKey, string> = {
   resume: "Resume",
@@ -68,15 +67,12 @@ const statusLabels: Record<StatusKey, string> = {
   dismissed: "Dismissed",
   error: "Error",
   new: "Not started",
-  shell: "Ready",
-  ended: "Shell ended",
   archived: "Archived",
   draft: "Draft"
 };
 
 export interface Services {
   conversations: ConversationRunner;
-  terminals: TerminalRunner;
   /** Checks the blockers. Not in most tests */
   blockers?: BlockerRunner;
   /** Claude's plan usage limits of each account, for the usage meter. Not in the tests: it would start the real
@@ -106,10 +102,6 @@ function checkPermissionMode(mode: string | undefined) {
 function checkModel(model: string | undefined) {
   if (model !== undefined && !/^[\w.\-\[\]]{0,100}$/.test(model))
     throw new Error(`Invalid model '${model}'`);
-}
-
-function isTerminal(conv: Conversation) {
-  return conv.type === "terminal";
 }
 
 /** What a turn cut off by a restart was doing, after "Resume - " */
@@ -196,16 +188,16 @@ function toBlockerRow(blocker: Blocker, blockers: BlockerRunner | undefined) {
     stopped blocker */
 const dismissable: StatusKey[] = ["resume", "input", "question", "unblocked"];
 
-/** You can archive a Claude conversation that is done (also when dismissed), and a terminal whose shell has ended */
-const archivable: StatusKey[] = ["done", "dismissed", "ended"];
+/** You can archive a conversation that is done (also when dismissed) */
+const archivable: StatusKey[] = ["done", "dismissed"];
 
-/** An archived workspace is read-only, and so is everything in it, and an archived conversation or terminal is read-only
+/** An archived workspace is read-only, and so is everything in it, and an archived conversation is read-only
     too: refuse what would change it or continue it (see archiveWorkspace and archiveConversation) */
 function checkNotArchived(workspace: Workspace, conv?: Conversation) {
   if (workspace.archived)
     throw new Error("This workspace is archived: unarchive it first");
   if (conv?.archived)
-    throw new Error(`This ${isTerminal(conv) ? "terminal" : "conversation"} is archived: unarchive it first`);
+    throw new Error("This conversation is archived: unarchive it first");
 }
 
 /** The conversation, if it can be changed: it exists in the workspace, and neither it nor the workspace is archived */
@@ -216,46 +208,21 @@ function getChangeableConversation(state: HooivorkState, workspaceId: string, co
 }
 
 /** Why a workspace can't be archived, "" if it can. Like a conversation, it must be done with: each of its conversations
-    is Done, Dismissed or a terminal whose shell has ended (`statuses`, without drafts), and no drafts for new
+    is Done or Dismissed (`statuses`, without drafts), and no drafts for new
     conversations may wait */
 function getArchiveProblem(newDrafts: number, statuses: StatusKey[]): string {
   if (newDrafts)
     return "Not archived: it has drafts for new conversations. Send or discard them first";
   if (!statuses.every(status => archivable.includes(status)))
-    return "Only a workspace whose conversations are all Done, Dismissed or ended can be archived";
+    return "Only a workspace whose conversations are all Done or Dismissed can be archived";
   return "";
 }
 
-/** A terminal's status, from what its shell is doing (see shellstate.ts) */
-function getTerminalStatus(term: TerminalStatus): { status: StatusKey; label: string } {
-  const shell = term.shell;
-  if (!term.live || !shell)
-    return { status: "ended", label: statusLabels.ended };
-  if (shell.attention)
-    return { status: "input", label: statusLabels.input };
-  if (shell.running) {
-    const command = shell.command.replace(/\s+/g, " ").trim();
-    return { status: "working", label: command ? `Running: ${command.length > 40 ? command.slice(0, 40) + "…" : command}` : "Running" };
-  }
-  if (shell.exitCode)
-    return { status: "error", label: `Failed (exit ${shell.exitCode})` };
-  return { status: "shell", label: statusLabels.shell };
-}
-
-/** The status of a conversation or terminal, and for a terminal what its runner reports */
-async function getConversationStatus(workspaceId: string, conv: Conversation, { conversations, terminals }: Services) {
-  if (isTerminal(conv)) {
-    const term = await terminals.getStatus({ workspaceId, convId: conv.id });
-    return { ...getTerminalStatus(term), detail: "", term };
-  }
-  return { ...getClaudeStatus(conv, conversations), term: null };
-}
-
-/** A workspace's status is the most urgent one of its conversations and terminals, in this order. An unread one counts
+/** A workspace's status is the most urgent one of its conversations, in this order. An unread one counts
     as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
 /* "draft": the workspace has drafts for new conversations. Below what waits for you and what Claude is working on:
    it's yours to finish, but doesn't count as waiting */
-const workspaceStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "unread", "working", "draft", "background", "blocked", "error", "done", "shell", "new", "ended"];
+const workspaceStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "unread", "working", "draft", "background", "blocked", "error", "done", "new"];
 const workspaceStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
 
 /** The statuses with which a conversation waits for you: a turn to resume, a permission request or a question */
@@ -360,8 +327,6 @@ async function getMcpFolders(workspaceId: string, convId?: string): Promise<{ cw
     return { cwd: primary, additional, configDir: await getWorkspaceConfigDir(workspace) };
   }
   const conv = getConversation(state, workspaceId, convId);
-  if (isTerminal(conv))
-    throw new Error("A terminal has no MCP servers");
   return { cwd: conv.cwd, additional: await getAdditionalFolders(workspaceId, convId, conv.cwd), configDir: conv.claudeConfigDir };
 }
 
@@ -479,15 +444,15 @@ async function startLock(): Promise<{ [Symbol.dispose]: () => void }> {
 }
 
 export function createAPI(services: Services) {
-  const { conversations, terminals } = services;
+  const { conversations } = services;
   const api = {
     async listWorkspaces() {
       const state = await readState();
       return await Promise.all(state.workspaces.map(async workspace => {
-        //Archived conversations and terminals are done with, and so is an archived workspace: they don't count
+        //Archived conversations are done with, and so is an archived workspace: they don't count
         const active = workspace.archived ? [] : workspace.conversations.filter(conv => !conv.archived);
         const drafts = await getDraftSummary(workspace.id);
-        const plain = await Promise.all(active.map(conv => getConversationStatus(workspace.id, conv, services)));
+        const plain = active.map(conv => getClaudeStatus(conv, conversations));
         const statuses = plain.map((s, idx) => withDraft(s, drafts.withText.has(active[idx].id)));
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
@@ -517,9 +482,9 @@ export function createAPI(services: Services) {
           todosDone: workspace.todos?.filter(todo => todo.done).length ?? 0,
           working,
           unread,
-          /** The number of conversations and terminals that wait for you (see isWaiting) */
+          /** The number of conversations that wait for you (see isWaiting) */
           waiting,
-          /** The most urgent status of its conversations and terminals, "" if it has none */
+          /** The most urgent status of its conversations, "" if it has none */
           status,
           statusLabel: status ? workspaceStatusLabels[status] ?? statusLabels[status] : "",
           statusDetail,
@@ -564,25 +529,20 @@ export function createAPI(services: Services) {
       return { homeFolder: os.homedir(), claude: await checkClaude() };
     },
 
-    /** Restart the backend: ends every shell and cuts off running Claude turns, like stopping and starting it by hand.
+    /** Restart the backend: cuts off running Claude turns, like stopping and starting it by hand.
         Only when it runs under its launcher (see restart.ts). Answers before it stops */
     async restartBackend() {
       await restartBackend();
     },
 
-    /** What a restart would cut off now: the conversations with a running turn or background task, and the terminals
-        running a command */
+    /** What a restart would cut off now: the conversations with a running turn or background task */
     async getRestartImpact(): Promise<RestartImpact> {
-      const impact: RestartImpact = { conversations: [], terminals: 0 };
+      const impact: RestartImpact = { conversations: [] };
       for (const workspace of (await readState()).workspaces)
-        for (const conv of workspace.conversations) {
-          if (!isTerminal(conv)) {
-            //A running turn (also one that waits for an answer), or a background task that outlived its turn
-            if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations).status === "background")
-              impact.conversations.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
-          } else if (!conv.archived && (await getConversationStatus(workspace.id, conv, services)).status === "working")
-            impact.terminals++;
-        }
+        for (const conv of workspace.conversations)
+          //A running turn (also one that waits for an answer), or a background task that outlived its turn
+          if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations).status === "background")
+            impact.conversations.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
       return impact;
     },
 
@@ -645,7 +605,7 @@ export function createAPI(services: Services) {
 
     async getWorkspace({ workspaceId }: { workspaceId: string }) {
       const workspace = getWorkspace(await readState(), workspaceId);
-      /** Where its conversations and shells start: the primary folder */
+      /** Where its conversations start: the primary folder */
       let workFolderPath = "";
       let workFolderError = "";
       /** The other folders, which Claude also gets */
@@ -804,13 +764,12 @@ export function createAPI(services: Services) {
       await removeWorkLocation(workspaceId, convId, location);
     },
 
-    /** Delete a workspace. Running Claude turns are interrupted, shells are stopped and the workspace's folder (the logs of
-        its terminals and conversations) is deleted. Claude's transcripts stay in ~/.claude */
+    /** Delete a workspace. Running Claude turns are interrupted and the workspace's folder (the logs of its
+        conversations) is deleted. Claude's transcripts stay in ~/.claude */
     async deleteWorkspace({ workspaceId }: { workspaceId: string }) {
       const workspace = getWorkspace(await readState(), workspaceId);
       for (const conv of workspace.conversations)
         conversations.interrupt(conv.id);
-      terminals.killWorkspace(workspaceId);
       await updateState(state => {
         state.workspaces = state.workspaces.filter(t => t.id !== workspaceId);
       });
@@ -824,43 +783,12 @@ export function createAPI(services: Services) {
       return await Promise.all(workspace.conversations.map(async conv => {
         //An archived workspace makes everything in it read-only, like an archived conversation
         const archivedSince = conv.archived || workspace.archived || "";
-        if (isTerminal(conv)) {
-          const { status, label, term } = await getConversationStatus(workspaceId, conv, services);
-          return {
-            id: conv.id,
-            name: conv.name,
-            type: "terminal" as const,
-            status: archivedSince ? "archived" as const : status,
-            statusLabel: archivedSince ? statusLabels.archived : label,
-            statusDetail: "",
-            cwd: term?.cwd || conv.cwd,
-            started: conv.started,
-            /** When the last message was exchanged (ISO date), see Conversation.lastMessage */
-            lastMessage: conv.lastMessage ?? conv.started,
-            canStop: Boolean(term?.live) && !archivedSince,
-            /** It can move to another workspace: only while its shell doesn't run, see moveConversation */
-            canMove: !terminals.isRunning({ workspaceId, convId: conv.id }) && !workspace.archived,
-            canDismiss: false,
-            canSend: false,
-            question: "",
-            /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
-            archived: archivedSince,
-            /** The workspace is archived (see archiveWorkspace): the conversation can't be unarchived by itself */
-            workspaceArchived: Boolean(workspace.archived),
-            /** Its shell has ended: see archiveConversation */
-            canArchive: !archivedSince && archivable.includes(status),
-            /** A command ended, or the shell exited, since you last looked at it */
-            unread: Boolean(conv.unread),
-            blockers: [] as Array<ReturnType<typeof toBlockerRow>>
-          };
-        }
         const claudeStatus = getClaudeStatus(conv, conversations);
         const { live, status: baseStatus } = claudeStatus; //what you can do with it ignores the draft, see withDraft
         const { status, label, detail } = withDraft(claudeStatus, drafts.withText.has(conv.id));
         return {
           id: conv.id,
           name: conv.name,
-          type: "claude" as const,
           status: archivedSince ? "archived" as const : status,
           statusLabel: archivedSince ? statusLabels.archived : label,
           /** For "question": what Claude wants, in a few words. For "background": what the background tasks do. For
@@ -1051,8 +979,8 @@ export function createAPI(services: Services) {
       const state = await readState();
       const conv = getConversation(state, workspaceId, convId);
       checkNotArchived(getWorkspace(state, workspaceId));
-      if (isTerminal(conv) || !conv.sessionId)
-        throw new Error("Only a Claude conversation that has started can be forked");
+      if (!conv.sessionId)
+        throw new Error("Only a conversation that has started can be forked");
       const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId, conv.claudeConfigDir);
       const name = `${conv.name} (fork)`;
       //Forking from the first message: there is no history to copy, the fork starts a new session when you send
@@ -1081,31 +1009,6 @@ export function createAPI(services: Services) {
       return newConvId;
     },
 
-    /** Start a terminal conversation: a bash shell in the workspace's primary folder */
-    async startTerminal({ workspaceId }: { workspaceId: string }) {
-      const convId = newConversationId();
-      const startState = await readState();
-      checkNotArchived(getWorkspace(startState, workspaceId));
-      const startFolder = (await resolveWorkspaceFolders(getWorkspace(startState, workspaceId))).primary;
-      await updateState(state => {
-        const workspace = getWorkspace(state, workspaceId);
-        const shells = workspace.conversations.filter(isTerminal).length;
-        workspace.conversations.push({
-          id: convId,
-          type: "terminal",
-          sessionId: "",
-          name: `${workspace.title} shell${shells ? ` #${shells + 1}` : ""}`,
-          prompt: "",
-          started: new Date().toISOString(),
-          startFolder,
-          cwd: startFolder
-        });
-        touchWorkspace(workspace);
-      });
-      await terminals.open({ workspaceId, convId }, { cwd: startFolder });
-      return convId;
-    },
-
     /** Claude Code's commands and skills for the menu of the message box: in the folders of the conversation, or
         without one in those a new conversation of the workspace starts in. Hooivork's own commands aren't in it (the
         UI has them), nor the ones src/hooivork.yaml hides */
@@ -1115,8 +1018,6 @@ export function createAPI(services: Services) {
       const state = await readState();
       if (convId) {
         const conv = getConversation(state, workspaceId, convId);
-        if (isTerminal(conv))
-          return [];
         return await services.slashCommands.get(conv.cwd, await getAdditionalFolders(workspaceId, convId, conv.cwd), conv.claudeConfigDir);
       }
       const workspace = getWorkspace(state, workspaceId);
@@ -1137,8 +1038,6 @@ export function createAPI(services: Services) {
       const command = found?.command?.({ args: found.args, images, files: checkedFiles, conversations }) ?? null;
       const conv = await updateState(state => {
         const found = getConversation(state, workspaceId, convId);
-        if (isTerminal(found))
-          throw new Error("Cannot send a message to a terminal");
         checkNotArchived(getWorkspace(state, workspaceId), found);
         command?.check?.(found);
         delete found.unread;
@@ -1171,10 +1070,6 @@ export function createAPI(services: Services) {
         An empty name lets a Claude conversation follow Claude's title again. What's left out stays as it is */
     async updateConversation({ workspaceId, convId, name, permissionMode, model }: { workspaceId: string; convId: string; name?: string; permissionMode?: string; model?: string }) {
       const conv = getChangeableConversation(await readState(), workspaceId, convId);
-      if (name !== undefined && !name.trim() && isTerminal(conv))
-        throw new Error("A terminal needs a name");
-      if (isTerminal(conv) && (permissionMode !== undefined || model !== undefined))
-        throw new Error("A terminal has no permission mode or model");
       checkPermissionMode(permissionMode);
       checkModel(model);
       //First the running Claude Code: if it refuses, nothing is stored. It may end up in another mode than asked
@@ -1222,28 +1117,25 @@ export function createAPI(services: Services) {
       return { text, images, files: await takeBackSentFiles(files) };
     },
 
-    /** Interrupt Claude's turn, or stop a terminal's shell (its log stays) */
+    /** Interrupt Claude's turn */
     async stopConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
-      const conv = getChangeableConversation(await readState(), workspaceId, convId);
-      if (isTerminal(conv))
-        terminals.kill({ workspaceId, convId });
-      else
-        conversations.interrupt(convId);
+      getChangeableConversation(await readState(), workspaceId, convId);
+      conversations.interrupt(convId);
     },
 
     /** Dismiss what a Claude conversation wants from you: a question, a turn cut off by a restart to resume, or open
         questions and permission requests (that stops the turn). Its status becomes Dismissed */
     async dismissConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
       const conv = getChangeableConversation(await readState(), workspaceId, convId);
-      if (isTerminal(conv) || !dismissable.includes(getClaudeStatus(conv, conversations).status))
+      if (!dismissable.includes(getClaudeStatus(conv, conversations).status))
         throw new Error("This conversation doesn't wait for you");
       //Resolved and stopped blockers are over, proposals are rejected
       await handleBlockers(convId, true);
       await conversations.dismiss(convId);
     },
 
-    /** Archive a Claude conversation that is Done or Dismissed, or a terminal whose shell has ended. It is then
-        read-only (nothing can be sent to it, its settings can't change, a terminal can't be resumed) and the UI hides
+    /** Archive a conversation that is Done or Dismissed. It is then read-only (nothing can be sent to it, its
+        settings can't change) and the UI hides
         it unless archived ones are shown. It no longer counts for the workspace's status, and isn't unread */
     async archiveConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
       const state = await readState();
@@ -1251,8 +1143,8 @@ export function createAPI(services: Services) {
       if (conv.archived)
         return;
       checkNotArchived(getWorkspace(state, workspaceId));
-      if (!archivable.includes((await getConversationStatus(workspaceId, conv, services)).status))
-        throw new Error(isTerminal(conv) ? "Only a terminal whose shell has ended can be archived" : "Only a conversation that is Done or Dismissed can be archived");
+      if (!archivable.includes(getClaudeStatus(conv, conversations).status))
+        throw new Error("Only a conversation that is Done or Dismissed can be archived");
       await updateState(state => {
         const found = getConversation(state, workspaceId, convId);
         found.archived = new Date().toISOString();
@@ -1260,7 +1152,7 @@ export function createAPI(services: Services) {
       });
     },
 
-    /** Make an archived conversation or terminal normal again: it is Done, Dismissed or Shell ended as before */
+    /** Make an archived conversation normal again: it is Done or Dismissed as before */
     async unarchiveConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
       await updateState(state => {
         checkNotArchived(getWorkspace(state, workspaceId));
@@ -1269,7 +1161,7 @@ export function createAPI(services: Services) {
     },
 
     /** Archive a workspace that is done with (see getArchiveProblem). It is then read-only, along with everything in it:
-        its todo list, its conversations, their terminals' shells. The UI hides it unless archived workspaces are shown.
+        its todo list and its conversations. The UI hides it unless archived workspaces are shown.
         It no longer counts for the waiting count, and its conversations are marked read */
     async archiveWorkspace({ workspaceId }: { workspaceId: string }) {
       const state = await readState();
@@ -1277,7 +1169,7 @@ export function createAPI(services: Services) {
       if (workspace.archived)
         return;
       const drafts = await getDraftSummary(workspaceId);
-      const statuses = await Promise.all(workspace.conversations.filter(conv => !conv.archived).map(async conv => (await getConversationStatus(workspaceId, conv, services)).status));
+      const statuses = workspace.conversations.filter(conv => !conv.archived).map(conv => getClaudeStatus(conv, conversations).status);
       const problem = getArchiveProblem(drafts.newDrafts, statuses);
       if (problem)
         throw new Error(problem);
@@ -1307,31 +1199,26 @@ export function createAPI(services: Services) {
       await openInTerminal(command);
     },
 
-    /** Remove a conversation from the workspace. A Claude conversation's transcript stays in ~/.claude, its log in the
-        workspace's folder is deleted. A terminal's shell is stopped and its log is deleted */
+    /** Remove a conversation from the workspace. Its transcript stays in ~/.claude, its log in the workspace's folder
+        is deleted */
     async removeConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
       const state = await readState();
       const conv = getConversation(state, workspaceId, convId);
       checkNotArchived(getWorkspace(state, workspaceId));
-      if (isTerminal(conv))
-        await terminals.remove({ workspaceId, convId });
-      else
-        conversations.interrupt(convId);
+      conversations.interrupt(convId);
       await updateState(state => {
         const workspace = getWorkspace(state, workspaceId);
         workspace.conversations = workspace.conversations.filter(c => c.id !== convId);
         touchWorkspace(workspace);
       });
-      if (!isTerminal(conv)) {
-        await removeChatLog(workspaceId, convId);
-        await rm(getConversationFilesDir(workspaceId, convId), { recursive: true, force: true });
-        await removeBlockerHistory(workspaceId, convId);
-      }
+      await removeChatLog(workspaceId, convId);
+      await rm(getConversationFilesDir(workspaceId, convId), { recursive: true, force: true });
+      await removeBlockerHistory(workspaceId, convId);
       await removeDraft(workspaceId, convId);
     },
 
-    /** Move a conversation or terminal to another workspace, with its log. Not while Claude Code runs for it or its shell
-        runs: they work for the workspace they started in. It keeps its working folder (Claude keeps its transcripts per
+    /** Move a conversation to another workspace, with its log. Not while Claude Code runs for it: it works for the
+        workspace it started in. It keeps its working folder (Claude keeps its transcripts per
         folder), and gets the new workspace's other folders from its next turn on */
     async moveConversation({ workspaceId, convId, targetWorkspaceId }: { workspaceId: string; convId: string; targetWorkspaceId: string }) {
       const state = await readState();
@@ -1341,12 +1228,10 @@ export function createAPI(services: Services) {
         return;
       checkNotArchived(getWorkspace(state, workspaceId));
       checkNotArchived(getWorkspace(state, targetWorkspaceId));
-      if (isTerminal(conv) ? terminals.isRunning({ workspaceId, convId }) : conversations.isActive(convId))
-        throw new Error(isTerminal(conv) ? "The shell of this terminal is running: stop it first" : "Claude is working on this conversation: stop it first");
+      if (conversations.isActive(convId))
+        throw new Error("Claude is working on this conversation: stop it first");
       //The paths also check the ids
-      const [from, to] = isTerminal(conv)
-        ? [getTerminalDir(workspaceId, convId), getTerminalDir(targetWorkspaceId, convId)]
-        : [getConversationLogPath(workspaceId, convId), getConversationLogPath(targetWorkspaceId, convId)];
+      const [from, to] = [getConversationLogPath(workspaceId, convId), getConversationLogPath(targetWorkspaceId, convId)];
 
       await updateState(newState => {
         const source = getWorkspace(newState, workspaceId);
@@ -1367,18 +1252,17 @@ export function createAPI(services: Services) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
           throw e;
       }
-      if (!isTerminal(conv)) { //and the files handed over with it, and the history of its blockers
-        for (const dir of [getConversationFilesDir, getBlockersDir]) {
-          const [dirFrom, dirTo] = [dir(workspaceId, convId), dir(targetWorkspaceId, convId)];
-          if (existsSync(dirFrom)) {
-            await rm(dirTo, { recursive: true, force: true });
-            await rename(dirFrom, dirTo);
-          }
+      //and the files handed over with it, and the history of its blockers
+      for (const dir of [getConversationFilesDir, getBlockersDir]) {
+        const [dirFrom, dirTo] = [dir(workspaceId, convId), dir(targetWorkspaceId, convId)];
+        if (existsSync(dirFrom)) {
+          await rm(dirTo, { recursive: true, force: true });
+          await rename(dirFrom, dirTo);
         }
       }
       await moveDraft(workspaceId, convId, targetWorkspaceId);
-      if (!isTerminal(conv)) //its header names the workspace
-        await writeChatLog(targetWorkspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
+      //its header names the workspace
+      await writeChatLog(targetWorkspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
     },
 
     /* Blockers (see blockers.ts). The conversation's blockers come with listConversations */

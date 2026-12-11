@@ -38,7 +38,7 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
 
 ### And more
 
-- **Workspaces** with their own folders, conversations, terminals and todo list, and a git view of their commits,
+- **Workspaces** with their own folders, conversations and todo list, and a git view of their commits,
   changes and diffs, including the worktrees Claude makes.
 - **A chat for Claude** with questions and permission requests ("Always allow" included), messages while Claude
   works, model and permission mode, forking from any of your messages, and "Claude in Terminal" to continue in
@@ -46,7 +46,6 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
 - **Drafts**: every conversation keeps its unsent message, and Claude can draft a new conversation for you, in any
   workspace, that you send when you like.
 - **Todo lists**: Claude puts the things you have to do yourself on the workspace's list.
-- **Terminals** in the browser that survive a restart and can be resumed.
 - **An app of its own**: Chrome and other Chromium browsers can install Hooivork in a window of its own.
 - **A VS Code extension** that shows a workspace inside VS Code, and **plugins** for
   [WebHare](#working-with-webhare) and [VS Code](#opening-a-workspace-in-vs-code). Enable them in Settings.
@@ -66,8 +65,8 @@ open it in your browser, `--port <port>` for another port than 7775.
 Hooivork keeps its data and configuration in `~/.hooivork/` (see [doc/storage.md](doc/storage.md)). If you used it
 when it was still called UniCoder, it moves `~/.unicoder/` there the first time it starts.
 
-Stopping or restarting Hooivork ends every open shell and any Claude turn that is still running. The terminals and
-conversations themselves are kept, and can be resumed.
+Stopping or restarting Hooivork ends any Claude turn that is still running. The conversations themselves are kept,
+and can be continued.
 
 ### From the source
 
@@ -78,7 +77,7 @@ npm start
 ```
 
 For working on Hooivork itself use `npm run dev` instead: the UI is then hot-reloaded while the backend, and so
-your shells, keep running. See [doc/development.md](doc/development.md).
+your running Claude turns, keep running. See [doc/development.md](doc/development.md).
 
 ## Working with WebHare
 

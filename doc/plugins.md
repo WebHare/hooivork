@@ -45,7 +45,7 @@ Ways to point at a folder other than by its path. They can be used for the folde
 | `input` | How the dialog asks for the value: `none`, `text` or `select` |
 | `valueTitle` | The label of the value |
 | `getOptions()` | The choices for `select` |
-| `resolve(value)` | The absolute path. Called when a conversation or terminal starts, and to show the path |
+| `resolve(value)` | The absolute path. Called when a conversation starts, and to show the path |
 | `describe(value)` | Short text for the folder, eg. in the Folder column of the workspace list. Must not be slow |
 | `group` | Optional `{ id, title }`: the type is one of the choices of a group, which the folder picker shows as a radio button with a heading (`title`), and the choices of the group as radio buttons below it. Without a group, the type is a radio button of its own |
 | `prepare(value)` | Optional. Called once, when a workspace stores a folder of this type that it didn't have yet (not for the folders it already has), eg. to create what the folder points at. Throws to refuse the folder: then nothing is stored |
@@ -53,7 +53,7 @@ Ways to point at a folder other than by its path. They can be used for the folde
 The core has one type itself: `folder`, whose value is the path (`~` is the home folder).
 
 A workspace folder whose type isn't available (its plugin was disabled) stays in the workspace, shown as its raw type
-and value with an error. If it is the primary folder, starting a conversation or terminal fails with that error until
+and value with an error. If it is the primary folder, starting a conversation fails with that error until
 the plugin is enabled again or another folder is made primary; a secondary one is left out of Claude's folders.
 
 ### Workspace actions

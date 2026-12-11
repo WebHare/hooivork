@@ -103,7 +103,7 @@ export function findClaudeExecutable(): string | null {
 export interface ClaudeCheck {
   /** Why Claude conversations probably won't start, "" if they look fine */
   problem: string;
-  /** Whether a `claude` command is on the PATH Claude and the terminals get: without it you can't continue a
+  /** Whether a `claude` command is on the PATH Claude gets: without it you can't continue a
       conversation in a terminal, or run `claude` to log in */
   cliOnPath: boolean;
 }

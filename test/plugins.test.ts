@@ -16,7 +16,7 @@ const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { ensureExtension, extensionBuild, extensionId, installExtension, slugify, updateWorkspaceFile, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 test("commands are edited as one line, with quotes around arguments with spaces", () => {
   assert.deepEqual(parseCommand(`open -a "Visual Studio Code"`), ["open", "-a", "Visual Studio Code"]);

@@ -1,5 +1,5 @@
 /* The Hooivork UI: the workspaces, the conversations of the selected workspace and the selected
-   conversation (a chat or a terminal). The lists are fetched through the API, and fetched again when the backend says
+   conversation. The lists are fetched through the API, and fetched again when the backend says
    something changed. The parts that a view of a single workspace shares with it are in conversations.ts,
    ConversationList, ConversationPane and TodoPane. The URL's hash follows the selection, and the selection the hash
    (see "Links to conversations" in doc/ui.md) */
@@ -92,7 +92,7 @@ export function App() {
   const [folderRows, setFolderRows] = useState<{ workspaceId: string; rows: FolderRow[] }>({ workspaceId: "", rows: [] });
   /** "1": the git changes above a Claude conversation are hidden (see the toolbar's Changes button) */
   const [changesHidden, setChangesHidden] = useStoredState("changesHidden", "");
-  /** "1": the conversation list also shows the archived conversations and terminals */
+  /** "1": the conversation list also shows the archived conversations */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   /** "1": the workspaces list also shows the archived workspaces (a selected one is listed anyway) */
   const [showArchivedWorkspaces, setShowArchivedWorkspaces] = useStoredState("workspaces.showArchived", "");
@@ -332,24 +332,21 @@ export function App() {
   }), []);
 
   const deleteWorkspace = (workspace: WorkspaceRow | undefined) => run(async () => {
-    if (workspace && await askConfirm(`Delete workspace '${workspace.title}'?\n\nRunning Claude turns and shells are stopped, and the logs of its terminals and conversations are deleted. Claude's own transcripts are kept. Its folders themselves are not touched.`, "Delete")) {
+    if (workspace && await askConfirm(`Delete workspace '${workspace.title}'?\n\nRunning Claude turns are stopped, and the logs of its conversations are deleted. Claude's own transcripts are kept. Its folders themselves are not touched.`, "Delete")) {
       await api.deleteWorkspace({ workspaceId: workspace.id });
       selectWorkspace("");
       rememberSelectedConversation(workspace.id, "");
     }
   });
 
-  const newTerminal = () => run(async () => setConvId(await api.startTerminal({ workspaceId })));
-
   const removeConversation = (conversation: ConversationItem) => run(async () => {
-    const consequence = conversation.type === "terminal" ? "Its shell is stopped and its log is deleted." : "Its log is deleted. Claude's own transcript of it is kept.";
-    if (await askConfirm(`Remove '${conversation.name}' from this workspace?\n\n${consequence}`, "Remove")) {
+    if (await askConfirm(`Remove '${conversation.name}' from this workspace?\n\nIts log is deleted. Claude's own transcript of it is kept.`, "Remove")) {
       await api.removeConversation({ workspaceId: conversation.workspaceId, convId: conversation.id });
       setConvId("");
     }
   });
 
-  /** Archive a conversation or terminal. If archived ones aren't shown it disappears from the list, and so does the
+  /** Archive a conversation. If archived ones aren't shown it disappears from the list, and so does the
       selection */
   const archiveConversation = (c: ConversationItem) => run(async () => {
     await api.archiveConversation({ workspaceId: c.workspaceId, convId: c.id });
@@ -411,7 +408,6 @@ export function App() {
   const workspaceDrop = useMemo(() => ({ type: conversationDragType, canDrop: (t: WorkspaceRow) => !t.archived, onDrop: onWorkspaceDrop }), [onWorkspaceDrop]);
   const workspaceMenu = useStableCallback((t: WorkspaceRow) => [
     { label: "New conversation", disabled: Boolean(t.archived), action: () => newConversation(t.id) },
-    { label: "New terminal", disabled: Boolean(t.archived), action: () => void run(async () => setConvId(await api.startTerminal({ workspaceId: t.id }))) },
     ...workspaceActions.length ? ["separator" as const] : [],
     ...workspaceActions.map(a => ({ label: a.title, action: () => void run(() => api.runWorkspaceAction({ workspaceId: t.id, actionId: a.id })) })),
     "separator" as const,
@@ -538,7 +534,6 @@ export function App() {
           setDialog("newWorkspace");
         }}>New workspace</button>
         <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => newConversation(workspaceId)}>New conversation</button>
-        <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => void newTerminal()}>New terminal</button>
         {workspaceActions.filter(a => a.toolbar).map(a => <button key={a.id} disabled={!workspace} onClick={() => void run(() => api.runWorkspaceAction({ workspaceId, actionId: a.id }))}>{a.title}</button>)}
         <button disabled={!workspace} onClick={() => setDialog("workspace")}>Properties</button>
         <button disabled={!workspace} onClick={() => void deleteWorkspace(workspace)}>Delete</button>

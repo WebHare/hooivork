@@ -19,6 +19,4 @@ export interface RestartRequest {
 export interface RestartImpact {
   /** The Claude conversations with a running turn, or a background task (Claude Code's) that still runs */
   conversations: Array<{ workspaceId: string; convId: string; name: string; workspaceTitle: string }>;
-  /** The number of terminals whose shell is running a command */
-  terminals: number;
 }

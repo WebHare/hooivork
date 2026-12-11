@@ -1,5 +1,5 @@
 /* Light or dark, as the OS (or browser) prefers: every colour is a light-dark() pair, which follows color-scheme.
-   Colours used in several places are the variables below. The terminal is always dark (terminal.css) */
+   Colours used in several places are the variables below */
 :root {
   color-scheme: light dark;
   --text: light-dark(#1f1f1f, #dcdce0);
@@ -893,17 +893,12 @@ textarea {
   color: var(--error);
 }
 
-.status--shell {
-  color: var(--accent);
-}
-
 /* A message you started for a new conversation (see "Starting a conversation" in doc/conversations.md) */
 .status--draft {
   color: var(--accent);
   font-style: italic;
 }
 
-.status--ended,
 .status--new,
 .status--dismissed {
   color: var(--muted);
@@ -1489,7 +1484,7 @@ textarea {
   text-overflow: ellipsis;
 }
 
-/* An archived conversation or terminal, or workspace: read-only, only listed when "Show archived ..." is ticked */
+/* An archived conversation or workspace: read-only, only listed when "Show archived ..." is ticked */
 .grid .conversation--archived,
 .grid .workspace--archived {
   color: var(--muted);

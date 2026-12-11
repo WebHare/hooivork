@@ -2,7 +2,7 @@
    see server/filelinks.ts) shows the file or its changes inside the message, right below the line with the link.
    The rest of the paragraph continues below the viewer, so the line isn't broken.
 
-   Plain DOM code, like the terminal: the message's HTML is inserted by React (dangerouslySetInnerHTML), which doesn't
+   Plain DOM code: the message's HTML is inserted by React (dangerouslySetInnerHTML), which doesn't
    look inside it. To place the viewer, the text after the link is measured one character at a time until the first
    one on the next line (the browser's own wrap point), and the viewer is inserted there as a block. The block's
    HTML is saved first and put back when the viewer closes or moves (eg. when the chat gets narrower).

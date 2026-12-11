@@ -44,7 +44,7 @@ export function WelcomePane({ onOpenPlugins, onNewWorkspace }: {
             }}>Settings › Plugins</a> to enable the software you work with.
           </li>
           <li>
-            Add a workspace to get started: a piece of work with its own folders, conversations and terminals.{" "}
+            Add a workspace to get started: a piece of work with its own folders and conversations.{" "}
             <a href="#" onClick={e => {
               e.preventDefault();
               onNewWorkspace();

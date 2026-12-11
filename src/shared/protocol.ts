@@ -10,17 +10,9 @@ import type { RestartRequest } from "./restart.ts";
 export type ClientMessage =
   /** Push the live state of this Claude conversation (null: of none) */
   | { type: "chat.watch"; convId: string | null }
-  /** The conversation (chat or terminal) the user has selected, and whether they can see it (the browser tab isn't
+  /** The conversation the user has selected, and whether they can see it (the browser tab isn't
       hidden). Sent again when either changes. Showing a conversation in a visible tab marks it read */
-  | { type: "view"; convId: string | null; visible: boolean }
-  /** Push the output of this terminal from `offset` (-1: replay the log). One terminal is attached at a time per
-      connection; attaching another one, or null, detaches the previous one. `attachId` comes back with the output, so
-      the browser can tell it from output of an earlier attach that was still on its way */
-  | { type: "term.attach"; terminal: { workspaceId: string; convId: string; offset: number; attachId: number } | null }
-  /** The following apply to the attached terminal. open: start a shell (resume) unless one is running */
-  | { type: "term.open"; cols: number; rows: number }
-  | { type: "term.input"; data: string }
-  | { type: "term.resize"; cols: number; rows: number };
+  | { type: "view"; convId: string | null; visible: boolean };
 
 /** Backend to browser */
 export type ServerMessage =
@@ -38,8 +30,6 @@ export type ServerMessage =
   /** Claude asked to restart the backend (the restart_hooivork tool), or that request was answered (null) */
   | { type: "restart.request"; request: RestartRequest | null }
   | ChatLiveMessage
-  | TermDataMessage
-  | { type: "term.error"; attachId: number; message: string }
   | NotifyMessage
   /** A draft was written by something else than a browser: Claude's draft_new_conversation tool (convId: the id of
       the new draft, "new-<hex>") or a fork. A browser shows it, unless it has changes of its own to that draft that it
@@ -69,11 +59,10 @@ export interface DraftFile {
   size: number;
 }
 
-/** Why a conversation or terminal wants the user's attention. input: a question or permission request (or a program
-    in a terminal rang the bell). question: a turn ended with a question. done: a turn or command ended. error: it
-    failed (or a blocker stopped). ended: a terminal's shell exited by itself. unblocked: a check found a blocker of
-    the conversation resolved */
-export type AttentionKind = "input" | "question" | "done" | "error" | "ended" | "unblocked";
+/** Why a conversation wants the user's attention. input: a question or permission request. question: a turn ended
+    with a question. done: a turn ended. error: it failed (or a blocker stopped). unblocked: a check found a blocker
+    of the conversation resolved */
+export type AttentionKind = "input" | "question" | "done" | "error" | "unblocked";
 
 /** Something happened that the user may want to know about. Sent to every browser; a browser shows it as a desktop
     notification if the user turned those on and isn't looking at Hooivork (see doc/notifications.md) */
@@ -145,19 +134,4 @@ export interface PermissionRequest {
   /** What "Always allow" would do, one line per permission change Claude Code suggests (eg. "Allow Bash(npm
       test:*) in this folder (.claude/settings.local.json)"). Empty: there is no "Always allow" */
   alwaysAllow: string[];
-}
-
-export interface TermDataMessage {
-  type: "term.data";
-  attachId: number;
-  /** Offset in the log after `data`: where to continue when attaching again */
-  offset: number;
-  data: string;
-  /** A shell is running */
-  live: boolean;
-  /** Output before this data was skipped (the log was too large to replay, or it was replaced) */
-  skipped: boolean;
-  /** Only in the first message after attaching with offset -1: the size of the log at that moment. Everything up to
-      there is a replay of old output */
-  replayUntil: number | null;
 }

@@ -16,7 +16,7 @@ const { createAPI } = await import("../src/server/api.ts");
 const { addWorkLocation } = await import("../src/server/worklocations.ts");
 const { shortenHome } = await import("../src/server/folders.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 /** The diff text of a file (the API answers with its version too) */
 async function diffOf(args: { workspaceId: string; folder: string; file: string; source?: string }) {

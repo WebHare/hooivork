@@ -1,8 +1,7 @@
 /* Unread conversations: a conversation becomes unread when a turn ends while nobody is looking at it (no browser
-   shows it in a visible tab), and read again when someone looks at it. For a Claude conversation a turn is one
-   prompt and its answer; for a terminal it is a command, or the shell exiting by itself. A blocker that is resolved
+   shows it in a visible tab), and read again when someone looks at it. A turn is one prompt and its answer. A blocker that is resolved
    or stopped (see blockers.ts) makes its conversation unread too. Sending a message also
-   marks a Claude conversation read (see api.ts). The flag is stored in workspaces.yml, so it survives a restart. */
+   marks a conversation read (see api.ts). The flag is stored in workspaces.yml, so it survives a restart. */
 
 import type { EventEmitter } from "node:events";
 import { setUnread } from "./state.ts";
@@ -19,7 +18,7 @@ function report(e: Error) {
   console.error(`Cannot update the unread flag: ${e.message}`);
 }
 
-/** `runners` emit "turnEnded" (workspaceId, convId): the ConversationRunner and the TerminalRunner. Or "unblocked"
+/** `runners` emit "turnEnded" (workspaceId, convId): the ConversationRunner. Or "unblocked"
     (workspaceId, convId): the BlockerRunner, when a blocker was resolved or stopped */
 export function trackUnread(runners: EventEmitter[], viewers: Viewers) {
   for (const runner of runners) {

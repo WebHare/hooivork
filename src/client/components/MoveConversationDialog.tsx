@@ -1,4 +1,4 @@
-/* Move a conversation or terminal to another workspace: the keyboard's way to do what dragging it onto a workspace
+/* Move a conversation to another workspace: the keyboard's way to do what dragging it onto a workspace
    does (and the way while the workspaces column is collapsed). See "Moving a conversation" in doc/ui.md */
 
 import { useState } from "react";
@@ -29,7 +29,7 @@ export function MoveConversationDialog({ conversation, workspaces, onClose, onMo
           {others.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
         </select>
       </Field>
-      {conversation.type === "claude" && <div className="hint">It keeps working in {conversation.cwd}, and gets the other folders of its new workspace from its next turn on.</div>}
+      <div className="hint">It keeps working in {conversation.cwd}, and gets the other folders of its new workspace from its next turn on.</div>
     </Dialog>
   );
 }

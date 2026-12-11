@@ -1,4 +1,4 @@
-/* The selected conversation: a terminal, or a chat with the message box below it. With a draft for a new conversation
+/* The selected conversation: a chat with the message box below it. With a draft for a new conversation
    selected (or nothing), the message box (MessageBox) starts a new one */
 
 import { useCallback, useRef, useState } from "react";
@@ -15,7 +15,6 @@ import { Layout } from "./Layout.tsx";
 import { QuestionBar } from "./QuestionBar.tsx";
 import { MessageBox } from "./MessageBox.tsx";
 import { fromPromptFiles, fromPromptImages } from "./PromptInput.tsx";
-import { TerminalPane } from "./TerminalPane.tsx";
 
 export interface ConversationPaneProps {
   /** The workspace, "" if none is selected */
@@ -71,9 +70,6 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   const commitEntries = useCommitEntries(workspaceId, diffFolder, changesRefreshKey);
   const shownCommit = shownEntryKey(commitEntries.entries, selectedCommit);
 
-  if (conversation?.type === "terminal")
-    return <div className="pane"><TerminalPane workspaceId={workspaceId} convId={conversation.id} archived={Boolean(conversation.archived)} /></div>;
-
   const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ workspaceId, convId: conversation.id, messageId })))}
     onCancelQueued={messageId => void run(async () => {
@@ -85,7 +81,7 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   /* For a Claude conversation, above the chat: the folders, the commit list and the changed files on the left, the diff
      of the selected file on the right. The resizer between this and the chat is remembered (Layout) */
   const selectedFolderRow = folders?.find(f => f.id === selectedFolder);
-  const changesSection = folders !== undefined && changesShown && conversation?.type === "claude" && chat && (
+  const changesSection = folders !== undefined && changesShown && conversation && chat && (
     <Layout id="conversation-changes" orientation="vertical" sizes={[40, 60]}>{[
       <Layout key="top" id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
         <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[

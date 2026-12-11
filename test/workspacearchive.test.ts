@@ -22,7 +22,7 @@ const conversations = {
   hasRun: () => true,
   isActive: () => running
 };
-const api = createAPI({ conversations: conversations as never, terminals: { killWorkspace: () => {} } as never });
+const api = createAPI({ conversations: conversations as never });
 
 const primary = path.join(home, "project");
 const other = path.join(home, "other");
@@ -54,7 +54,7 @@ test("a workspace is archived when all its conversations are done, and it no lon
   const convId = await addConversation(workspaceId, "Unread chat", { unread: true });
 
   running = true;
-  await assert.rejects(api.archiveWorkspace({ workspaceId }), /Only a workspace whose conversations are all Done, Dismissed or ended/);
+  await assert.rejects(api.archiveWorkspace({ workspaceId }), /Only a workspace whose conversations are all Done or Dismissed/);
   running = false;
 
   assert.equal((await rowOf(workspaceId)).canArchive, true);
@@ -83,7 +83,6 @@ test("a workspace is archived when all its conversations are done, and it no lon
   await assert.rejects(api.updateWorkspace({ workspaceId, title: "Changed", folders: [folder(primary)] }), refused);
   await assert.rejects(api.addTodo({ workspaceId, title: "Todo" }), refused);
   await assert.rejects(api.startConversation({ workspaceId, prompt: "Something new" }), refused);
-  await assert.rejects(api.startTerminal({ workspaceId }), refused);
   await assert.rejects(api.sendMessage({ workspaceId, convId, text: "Hi" }), refused);
   await assert.rejects(api.stopConversation({ workspaceId, convId }), refused);
   await assert.rejects(api.forkConversation({ workspaceId, convId, messageId: "m1" }), refused);
