@@ -1,12 +1,12 @@
 /* Hooivork state: ~/.hooivork/workspaces.yml lists the workspaces with their folders. Each
    workspace's conversations and todo list are in its own folder (workspaces/<workspace id>/conversations.yml and todos.yml), as
-   is anything big (terminal logs). Claude keeps its transcripts itself in the projects folder of its configuration
+   is anything big (the readable logs of conversations). Claude keeps its transcripts itself in the projects folder of its configuration
    folder (~/.claude/projects, see accounts.ts). The backend keeps the state in memory and only writes the files that
    changed, see readState and updateState */
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { constants, copyFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { constants, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
 import { expandHome, getWorkspaceDir, isValidWorkspaceId, paths } from "./config.ts";
@@ -20,23 +20,19 @@ export interface WorkFolder {
 }
 
 export interface Conversation {
-  /** Our own id for the conversation (known before Claude assigns a session id). For a terminal also the name of its
-      log folder */
+  /** Our own id for the conversation (known before Claude assigns a session id) */
   id: string;
-  /** A Claude Code conversation (the default) or a terminal (a bash shell, see terminals.ts) */
-  type?: "claude" | "terminal";
-  /** Claude session id (used for resuming, and for `claude --resume` in a terminal). Empty until the first turn starts */
+  /** Claude session id (used for resuming). Empty until the first turn starts */
   sessionId: string;
   /** For a Claude conversation: Claude's title for its session, unless you gave it a name (`nameSetByUser`) */
   name: string;
   /** You gave the conversation its name (when starting it, or in its settings): it doesn't follow Claude's title */
   nameSetByUser?: boolean;
-  /** The first prompt. Empty for a terminal */
+  /** The first prompt */
   prompt: string;
   /** ISO date */
   started: string;
-  /** When the last message was exchanged (ISO date): you sent one, or a turn ended (for a terminal: a command
-      ended, or the shell exited). Not set for conversations from before this was stored: then `started` counts */
+  /** When the last message was exchanged (ISO date): you sent one, or a turn ended. Not set for conversations from before this was stored: then `started` counts */
   lastMessage?: string;
   /** The folder the conversation was started in (the workspace's working folder at that time) */
   startFolder: string;
@@ -64,9 +60,8 @@ export interface Conversation {
   /** You dismissed what the conversation wanted from you (a question, a request, or a turn to resume). Cleared
       when the next turn starts */
   dismissed?: boolean;
-  /** When you (or Claude, asked by you) archived the conversation or terminal (ISO date). It is then read-only and
-      hidden from the list unless archived ones are shown. Only a Claude conversation that is Done or Dismissed, or a
-      terminal whose shell has ended, can be archived */
+  /** When you (or Claude, asked by you) archived the conversation (ISO date). It is then read-only and hidden from
+      the list unless archived ones are shown. Only a conversation that is Done or Dismissed can be archived */
   archived?: string;
   /** What the conversation waits for (see blockers.ts), in the order they were added. Also the ones that are over
       (`handled`), for their history */
@@ -177,7 +172,7 @@ export interface Workspace {
   started: string;
   /** When the workspace or one of its conversations was last changed through Hooivork (ISO date) */
   updated: string;
-  /** Where the workspace works, like the folders of a VS Code workspace. Claude and shells start in the first (primary)
+  /** Where the workspace works, like the folders of a VS Code workspace. Claude starts in the first (primary)
       folder; Claude also gets the others as additional directories. Should have at least one */
   folders: WorkFolder[];
   /** The id of the Claude account (see accounts.ts) its new conversations run with. Not set: the default account */
@@ -288,11 +283,23 @@ async function loadState(version: string): Promise<LoadedState> {
       ...workspace,
       updated: t.updated ?? t.started,
       folders: workspace.folders ?? migrateFolders(parsed, sharedWorkspace, workFolder),
-      conversations: parts.conversations ?? [],
+      conversations: withoutTerminals(parts.conversations ?? []),
       ...(parts.todos?.length ? { todos: parts.todos } : {})
     } as Workspace;
   }));
   return { state: { workspaces }, version, written, backup };
+}
+
+/** Older versions also had terminals (bash shells in the browser) among the conversations: they are dropped. Their
+    logs are deleted by removeTerminalLogs */
+function withoutTerminals(conversations: Array<Conversation & { type?: string }>): Conversation[] {
+  return conversations.filter(conv => conv.type !== "terminal").map(({ type, ...conv }) => conv);
+}
+
+/** Delete the logs of the terminals of older versions (`workspaces/<workspace id>/terminals/`) */
+export async function removeTerminalLogs() {
+  const workspaceIds = await readdir(paths.workspacesDir).catch(() => []);
+  await Promise.all(workspaceIds.filter(isValidWorkspaceId).map(id => rm(path.join(getWorkspaceDir(id), "terminals"), { recursive: true, force: true })));
 }
 
 /** The folders of a workspace from before workspaces had folders of their own. First they had a single working folder

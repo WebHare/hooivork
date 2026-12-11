@@ -22,8 +22,7 @@ const { draftEvents } = await import("../src/server/drafts.ts");
 const { updateState, readState, getWorkspace, getConversation, newConversationId } = await import("../src/server/state.ts");
 
 const api = createAPI({
-  conversations: { interrupt() {}, isActive: () => false, moveToWorkspace() {}, getLive: () => ({ running: false, background: [], requests: [], transcriptVersion: 0 }), hasRun: () => false } as never,
-  terminals: {} as never
+  conversations: { interrupt() {}, isActive: () => false, moveToWorkspace() {}, getLive: () => ({ running: false, background: [], requests: [], transcriptVersion: 0 }), hasRun: () => false } as never
 });
 
 const cwd = "/work/project";

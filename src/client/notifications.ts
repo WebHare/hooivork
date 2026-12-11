@@ -1,5 +1,5 @@
 /* Desktop notifications (see doc/notifications.md). The backend sends a notify message to every browser when a
-   conversation or terminal wants attention; this browser shows it if the user turned notifications on here and isn't
+   conversation wants attention; this browser shows it if the user turned notifications on here and isn't
    looking at Hooivork. Whether they're on is remembered per browser, as the browser's permission is per browser too */
 
 import type { NotifyMessage } from "../shared/protocol.ts";

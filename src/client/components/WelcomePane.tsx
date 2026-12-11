@@ -31,10 +31,6 @@ export function WelcomePane({ onOpenPlugins, onNewWorkspace }: {
         {welcome?.claude.problem && <div className="error welcome__claude" role="alert">
           <strong>Claude can probably not be started.</strong> {welcome.claude.problem}
         </div>}
-        {welcome && !welcome.claude.problem && !welcome.claude.cliOnPath && <div className="hint welcome__claude">
-          The <code>claude</code> command isn't installed (or not on the PATH), so you can't continue a conversation in a
-          terminal. Conversations in Hooivork work without it.
-        </div>}
         {error && <div className="error welcome__claude">{error}</div>}
         <ul>
           <li>
@@ -44,7 +40,7 @@ export function WelcomePane({ onOpenPlugins, onNewWorkspace }: {
             }}>Settings › Plugins</a> to enable the software you work with.
           </li>
           <li>
-            Add a workspace to get started: a piece of work with its own folders, conversations and terminals.{" "}
+            Add a workspace to get started: a piece of work with its own folders and conversations.{" "}
             <a href="#" onClick={e => {
               e.preventDefault();
               onNewWorkspace();

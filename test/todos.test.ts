@@ -12,7 +12,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 
 const { createAPI } = await import("../src/server/api.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 test("todo items can be added, renamed, completed and deleted", async () => {
   const workspaceId = await api.addWorkspace({ title: "Todos", folders: [{ type: "folder", value: home }] });

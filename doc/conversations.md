@@ -324,7 +324,7 @@ read `workspaces.yml` to find its workspace and conversation.
   in its id or Claude session id. So a session id found by grepping the transcripts (the name of the `.jsonl`
   file) leads to its conversation. A query that is exactly a conversation or session id also finds an archived
   conversation.
-- **The result** lists Claude conversations (no terminals), the one with the latest message first, each with: its
+- **The result** lists the conversations, the one with the latest message first, each with: its
   name, `link`, id, workspace (title and id, its own marked), first prompt (on one line, cut off after 300
   characters), when it started and had its last message, its folder (`cwd`), when it was archived (if it is) and
   its session id. The conversation that calls the tool is marked "(this conversation)". When more match than the
@@ -386,7 +386,7 @@ The permission mode and model come from the **defaults for new conversations**:
 
 "Settings…" below the conversations (or double-clicking one) opens the conversation's settings: its name. The
 permission mode and model of a Claude conversation are in the footer below the message box (see "Permission mode
-and model" below). They are all stored in `workspaces.yml` (API call `updateConversation`). A terminal only has a name.
+and model" below). They are all stored in `workspaces.yml` (API call `updateConversation`).
 
 The name of a Claude conversation follows Claude's title for it, unless you gave it a name:
 
@@ -415,7 +415,6 @@ Below the message box are two pulldowns, the permission mode and the model, next
   the error is shown and the pulldown keeps showing the setting in effect.
 - With a draft for a new conversation or no conversation selected, they show and change the **defaults for new conversations** (with the hint "for
   new conversations"). See "Starting a conversation" above.
-- A terminal has no message box, so no pulldowns either.
 
 Changing them for a conversation:
 
@@ -1026,13 +1025,12 @@ After every turn (finished, failed or stopped) the conversation is written to
   is still running.
 - Removing the conversation from its workspace deletes its log, deleting the workspace deletes all of them.
 
-**Download log**, in the context menu of a Claude conversation (also an archived one), saves its log as a file. It is
-disabled for terminals, which have no such log.
+**Download log**, in the context menu of a Claude conversation (also an archived one), saves its log as a file.
 
 - The backend serves it at `GET /conversation-log/<workspace id>/<conversation id>` (`src/server/http.ts`, the path in
   `src/shared/chatlog.ts`), behind the same access control as every other request (the access token cookie, the
   Host and Origin checks). Both ids are checked before they become a path: invalid ones get a 400. A conversation
-  that isn't in that workspace, a terminal, or a conversation without a log get a 404.
+  that isn't in that workspace, or a conversation without a log get a 404.
 - The response is `text/html` with `Content-Disposition: attachment`, named after the conversation: its name without
   the characters file systems don't take (`/ \ : * ? " < > |`, control characters), whitespace collapsed, no leading
   dots, at most 100 characters, plus `.html`. When nothing is left of the name, the conversation id. The name is
@@ -1098,8 +1096,7 @@ each turn Hooivork asks a small model (`turnoutcome.ts`):
 
 A conversation becomes unread when a turn ends (finished, failed or stopped) while no browser shows it in a
 visible tab (`unread.ts`). It is read again when a browser shows it in a visible tab, or when you send it a
-message. Terminals work the same way, with a command (or the shell exiting by itself) as the turn, see
-[terminals.md](terminals.md). The browser tells the backend which conversation or terminal is selected and whether
+message. The browser tells the backend which conversation is selected and whether
 its tab is visible with the `view` message, sent again when you select another one and on every
 `visibilitychange`. The flag is stored in `workspaces.yml`, so it survives a restart. Unread is shown next to the
 status ("Done · Unread"), with the name in bold.
@@ -1121,8 +1118,7 @@ turn failed. A turn that ends normally or that you stopped clears it.
 ### Dismissing
 
 Dismiss, in the conversation's context menu, is for when you don't want to act on what a conversation wants from
-you. It is available for Has a question, Needs your input, Unblocked and the Resume statuses, not for others (also
-not for terminals). For blockers, see "Blockers".
+you. It is available for Has a question, Needs your input, Unblocked and the Resume statuses, not for others. For blockers, see "Blockers".
 
 - It clears the question and the stored turn state, and the status becomes Dismissed (`dismissed` in
   `workspaces.yml`), which is shown separately from Done but counts as Done for the workspace's status.
@@ -1131,7 +1127,7 @@ not for terminals). For blockers, see "Blockers".
 
 ### Archiving
 
-Archiving (see "Archiving conversations and terminals" in [ui.md](ui.md)) is stored as `archived` (the date) on
+Archiving (see "Archiving conversations" in [ui.md](ui.md)) is stored as `archived` (the date) on
 the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
 own conversation with the `archive_this_conversation` tool:
 
@@ -1156,13 +1152,13 @@ read-only in the same way, and the workspace's archiving (which needs all its co
 
 ### A workspace's status
 
-A workspace shows the most urgent status of its Claude conversations and terminals, in this order: Resume (any of the
-Resume statuses), Needs your input, Has a question, Unblocked, Unread, Working (a turn or a command running), Draft (a
-draft for a new conversation, or a conversation with a message started in its message box), Background task, Blocked, Error (also a terminal whose last command failed), Done (also Dismissed), Ready (a shell at its prompt),
-Not started, Shell ended. For Blocked and Unblocked the workspace's status has the blockers' summaries too, eg.
+A workspace shows the most urgent status of its conversations, in this order: Resume (any of the Resume statuses),
+Needs your input, Has a question, Unblocked, Unread, Working (a turn running), Draft (a draft for a new conversation,
+or a conversation with a message started in its message box), Background task, Blocked, Error, Done (also Dismissed),
+Not started. For Blocked and Unblocked the workspace's status has the blockers' summaries too, eg.
 "Blocked: wait for #3298".
-Archived conversations and terminals don't count. A workspace without (other) conversations has no status. The browser tab shows how many conversations
-and terminals wait for you, see "The waiting count" in [ui.md](ui.md).
+Archived conversations don't count. A workspace without (other) conversations has no status. The browser tab shows
+how many conversations wait for you, see "The waiting count" in [ui.md](ui.md).
 
 Which key sends the message in the message box (⌘Enter, or Enter with Shift+Enter for a new line) is a setting,
 see [settings.md](settings.md).
@@ -1303,8 +1299,7 @@ Has a question aren't Done.
   conversation").
 - Changing the permission mode doesn't decide again on requests that are already waiting.
 - While a turn runs, or Claude Code is kept for background tasks, don't continue the same session elsewhere
-  (`claude --resume`, "Claude in Terminal"): two processes would write to one transcript.
-- "Claude in Terminal" uses AppleScript and macOS Terminal.
+  (`claude --resume`): two processes would write to one transcript.
 - Removing a conversation from a workspace, or deleting the workspace, keeps Claude's transcript (but deletes the log in
   the workspace's folder).
 - A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background

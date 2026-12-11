@@ -30,7 +30,7 @@ export function WorkspaceView() {
 
 function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   const [convId, setConvId] = useState("");
-  /** "1": the conversation list also shows the archived conversations and terminals */
+  /** "1": the conversation list also shows the archived conversations */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   const { connected, refresh } = useBackendChanges();
   const { error, clearError, run } = useErrorBar();
@@ -97,8 +97,7 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   };
 
   const removeConversation = (c: ConversationItem) => run(async () => {
-    const consequence = c.type === "terminal" ? "Its shell is stopped and its log is deleted." : "Its log is deleted. Claude's own transcript of it is kept.";
-    if (await askConfirm(`Remove '${c.name}' from this workspace?\n\n${consequence}`, "Remove")) {
+    if (await askConfirm(`Remove '${c.name}' from this workspace?\n\nIts log is deleted. Claude's own transcript of it is kept.`, "Remove")) {
       await api.removeConversation({ workspaceId, convId: c.id });
       setConvId("");
     }

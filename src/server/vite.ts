@@ -1,8 +1,8 @@
 /* Development only: runs the Vite dev server as a subprocess and proxies the UI's requests to it.
 
-   Vite is a separate process on purpose. This process holds the shells and the running Claude turns, so it must
+   Vite is a separate process on purpose. This process holds the running Claude turns, so it must
    keep running while you work on the UI. Vite hot-reloads the UI (HMR) by itself, and it can crash or be restarted
-   (it is restarted here when it exits) without taking any shell with it.
+   (it is restarted here when it exits) without taking any Claude turn with it.
 
    The browser only ever talks to our own port: page requests and Vite's HMR WebSocket are passed through, so they
    are covered by the same access control as everything else. */

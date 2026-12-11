@@ -14,12 +14,11 @@ extension.
 - A **Hooivork** view container in the activity bar with one view, **Workspace**. Like any view it can be dragged
   to the secondary side bar or the panel.
 - The view shows one workspace: the toolbar (the workspace's title, **New conversation**, **Workspace…** to show
-  another one), the conversation list with its drafts for new conversations, the todo list, and the selected conversation (a chat, or
-  a terminal that already exists) with the message box and its footer. These behave as in the browser (see
+  another one), the conversation list with its drafts for new conversations, the todo list, and the selected conversation (a chat) with
+  the message box and its footer. These behave as in the browser (see
   [ui.md](ui.md)), with the same code.
 - Left out, because they belong to the browser or to VS Code itself: the workspaces column and everything that
-  manages workspaces (new, properties, delete, move a conversation to another one), new terminals (VS Code has its
-  own), the settings dialog, desktop notifications through the browser and the waiting count in the tab's title.
+  manages workspaces (new, properties, delete, move a conversation to another one), the settings dialog, desktop notifications through the browser and the waiting count in the tab's title.
 - Narrower than 700 pixels (a side bar) the conversations, the todo list and the conversation are stacked, and the
   buttons below the conversation list are left out: their actions are in its context menu. Wider (the panel, or a
   wide side bar) they are side by side, as in the browser.
@@ -75,8 +74,7 @@ The view follows VS Code's colour theme, light, dark or high contrast: `src/clie
 `app.css` only in the webview, replaces the colours of `app.css` and `chat.css` by VS Code's theme variables
 (`--vscode-*`), and its font by the editor UI's. Colours it doesn't map (eg. the status colours and the usage
 meter) are light or dark by the kind of VS Code theme, not by the OS: `vscode.css` sets `color-scheme` from the
-theme class VS Code puts on the body, which the `light-dark()` colours of `app.css` follow. The terminal is dark,
-as in the browser.
+theme class VS Code puts on the body, which the `light-dark()` colours of `app.css` follow.
 
 ## File references
 
@@ -101,7 +99,7 @@ the dialog does nothing.
 ## Confirmations
 
 What asks for confirmation in the browser (discarding a draft for a new conversation that has a message or files,
-removing a conversation or terminal, deleting a todo) asks for it in the view too, as a modal VS Code dialog. A
+removing a conversation, deleting a todo) asks for it in the view too, as a modal VS Code dialog. A
 webview can't show `confirm()` itself: its sandbox has no modals, so `confirm()` returns false without asking, and
 the action could never be done. The UI asks through `askConfirm` (`src/client/confirm.ts`); in the view that sends
 `confirm` to the extension, which asks with `showWarningMessage` (modal, the first line as the question, the rest
@@ -124,7 +122,7 @@ webview, as `origin` in its setup) is handled by the view, after the backend has
 
 ## Notifications
 
-When a conversation or terminal of the view's workspace wants you (the backend's `notify`, see
+When a conversation of the view's workspace wants you (the backend's `notify`, see
 [notifications.md](notifications.md)), the extension lets you know, unless you're looking at the view: it is
 visible and the window has the focus. They must not pile up, as VS Code's notification popups do (the extension
 can't close those, and VS Code only hides them by itself while the window has the focus):

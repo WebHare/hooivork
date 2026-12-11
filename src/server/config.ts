@@ -11,7 +11,6 @@
        todos.yml                      its todo list, see state.ts
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
        conversations/<conversation id>.files/ the files handed over with it (from its draft), see drafts.ts
-       terminals/<conversation id>/   the log of one terminal, see terminals.ts
        drafts.json                    the unsent texts in the message box, see drafts.ts
        drafts/<draft id>/             the files attached to a draft for a new conversation, see drafts.ts */
 
@@ -95,13 +94,6 @@ export function getWorkspaceDir(workspaceId: string) {
   if (!isValidWorkspaceId(workspaceId))
     throw new Error(`Invalid workspace id '${workspaceId}'`);
   return path.join(paths.workspacesDir, workspaceId);
-}
-
-/** The folder for the log of a terminal */
-export function getTerminalDir(workspaceId: string, convId: string) {
-  if (!isValidConversationId(convId))
-    throw new Error(`Invalid conversation id '${convId}'`);
-  return path.join(getWorkspaceDir(workspaceId), "terminals", convId);
 }
 
 /** The readable log of a Claude conversation, see chatlog.ts */

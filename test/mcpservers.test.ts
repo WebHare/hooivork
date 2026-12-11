@@ -59,7 +59,7 @@ test("/mcp lists the servers of the running Claude Code, otherwise those of one 
   ];
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs: 10 });
   const status = fakeStatusQuery();
-  const api = createAPI({ conversations: runner, terminals: {} as never, mcpTools: new McpToolSource(status.query, { pollMs: 1 }) });
+  const api = createAPI({ conversations: runner, mcpTools: new McpToolSource(status.query, { pollMs: 1 }) });
   const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: work }, { type: "folder", value: other }] });
 
   const waiting = await api.startConversation({ workspaceId, prompt: "Wait" });

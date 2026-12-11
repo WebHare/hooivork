@@ -5,7 +5,6 @@ launcher (node src/server/launcher.ts) ──IPC (fd 3)── starts, restarts
                                                      ▼
 browser ──HTTP + WebSocket──▶ backend (src/server/main.ts)
 VS Code webview ─▶ extension ─┘
-                               ├─ terminals.ts      bash shells (node-pty), their logs
                                ├─ conversations.ts  Claude turns (Claude Agent SDK), their HTML logs
                                ├─ api.ts            POST /api/<call>
                                ├─ http.ts           GET /conversation-log/… (and the access control)
@@ -15,15 +14,13 @@ VS Code webview ─▶ extension ─┘
 
 ## One backend process
 
-`src/server/main.ts` is the whole backend: it runs the shells, runs the Claude turns, serves the API and the
+`src/server/main.ts` is the whole backend: it runs the Claude turns, serves the API and the
 WebSocket, and hosts the UI. Node runs the TypeScript sources directly, there is no build step for the backend.
 
-Everything that is alive lives in this process, so **restarting it ends all shells and cuts off running Claude
-turns**. Nothing is lost on disk: terminals can be resumed and conversations continued (see
-[terminals.md](terminals.md) and [conversations.md](conversations.md)).
+Everything that is alive lives in this process, so **restarting it cuts off running Claude turns**. Nothing is
+lost on disk: conversations can be continued (see [conversations.md](conversations.md)).
 
-On SIGINT, SIGTERM or SIGHUP it writes an end marker to the log of every running terminal, aborts the running
-turns, stops Vite and exits.
+On SIGINT, SIGTERM or SIGHUP it aborts the running turns, stops Vite and exits.
 
 ### Restarting the backend
 
@@ -53,8 +50,8 @@ reloads the page, instead of sending it to Claude. Only the command on its own c
 message that merely starts with `/restart`, or has images attached, goes to Claude as usual. Claude Code's own
 `/restart` only works in its interactive terminal app, never through the SDK, so this hides nothing.
 
-- When nothing is working (`getRestartImpact` finds no conversation with a running turn or background task, and
-  no terminal running a command), it restarts right away, without asking.
+- When nothing is working (`getRestartImpact` finds no conversation with a running turn or background task), it
+  restarts right away, without asking.
 - Otherwise it asks first, like the About page's button, in a modal dialog **Restart Hooivork?** like the one for Claude's request (see below,
   `askToRestart` in `restart.ts`, shown by `RestartRequestDialog`): what a restart does, and what it would
   interrupt, with the names of the conversations still working, kept up to date while the dialog is open.
@@ -78,7 +75,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 - Every browser shows a modal dialog **Restart Hooivork?** with the reason, who asked, and what a restart would
   interrupt besides the conversation that asked (`getRestartImpact`): how many other conversations are still
   working (a running turn, also one that waits for an answer, or a Claude Code background task that outlived its
-  turn), with their names, and how many terminals are running a command. That is fetched again whenever the
+  turn), with their names. That is fetched again whenever the
   statuses change (the `changed` push), so it stays up to date while the dialog is open.
 - **Restart now** restarts the backend as the About page's button does: that cuts off the turn that asked too, and
   the new backend has no request.
@@ -103,7 +100,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |
 | `api.ts` | The API for the UI |
-| `push.ts` | The WebSocket: what the backend pushes, and the terminal's input |
+| `push.ts` | The WebSocket: what the backend pushes |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
 | `commands.ts` | Hooivork's own slash commands: reads `src/hooivork.yaml`, finds the command a message is and loads its entrypoint (see [commands.md](commands.md)) |
@@ -129,10 +126,9 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |
 | `filelinks.ts` | File references in the chat: resolving links to files in the work folders, and reading those files and their diffs for the inline viewer, only inside the work folders (see "File references in the chat" in ui.md) |
 | `chatlog.ts` | Writes each Claude conversation as a self-contained HTML file into its workspace's folder, and reads it back to download (see "The log in the workspace's folder" in conversations.md) |
-| `claude.ts` | The environment for Claude, `claude --resume`, opening macOS Terminal |
+| `claude.ts` | The environment for Claude, checking that it can start, opening macOS Terminal to log in |
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
-| `terminals.ts`, `bashrc.sh` | Runs the shells and keeps their logs |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
 
@@ -146,7 +142,7 @@ A React application (`src/client`), built by Vite.
   free port and passes every request that isn't for the API or `/ws` on to it, including Vite's own WebSocket for
   hot module reloading. The browser only ever talks to the backend's port, so access control covers the UI too.
 
-Vite is a separate process on purpose: changing the UI must never restart the process that holds the shells.
+Vite is a separate process on purpose: changing the UI must never restart the process that holds the running Claude turns.
 Vite reloads changed modules in the browser by itself. If it exits, the backend starts it again (with an
 increasing delay while it keeps failing). Its output appears in the backend's output, prefixed with `[vite]`.
 While Vite isn't accepting connections yet (eg. right after a restart of the backend, when the page reloads as soon
@@ -163,8 +159,8 @@ entrypoints (see [commands.md](commands.md)).
 |---|---|
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
 | `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its rows for drafts of new conversations, fetching them, following the backend's changes, reporting what you look at, the error bar |
-| `components/ConversationList.tsx` | The list of conversations and terminals, its context menu and the buttons below it |
-| `components/ConversationPane.tsx` | The selected conversation: a terminal, or the chat with the message box (`MessageBox`), and above the chat the changes of a selected git checkout (changed files and diff) |
+| `components/ConversationList.tsx` | The list of conversations, its context menu and the buttons below it |
+| `components/ConversationPane.tsx` | The selected conversation: the chat with the message box (`MessageBox`), and above the chat the changes of a selected git checkout (changed files and diff) |
 | `components/MessageBox.tsx` | The message box with its footer: its drafts, sending, the defaults for new conversations. A component of its own so that typing rerenders only the message box, not the chat and the diff above it |
 | `components/CommandMenu.tsx` | The menu of slash commands above the message box (see "Slash commands" in conversations.md) |
 | `components/FolderList.tsx` | The folders of the selected workspace, by path, in the changes section above a Claude conversation |
@@ -189,7 +185,6 @@ entrypoints (see [commands.md](commands.md)).
 | `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |
 | `components/CacheExpiredOverlay.tsx` | The overlay over the message box once the prompt cache expired (see conversations.md) |
-| `components/TerminalPane.tsx`, `terminal/` | A terminal: React renders the frame, `session.ts` is plain DOM code around xterm.js |
 | `components/Grid.tsx`, `ContextMenu.tsx` | The lists, on React Aria's `Table` (`react-aria-components`), and their context menus (see [ui.md](ui.md)) |
 | `stablecallback.ts` | Callbacks that keep their identity from render to render, for the props of the lists (see below) |
 | `components/WorkspaceDialog.tsx`, `ConversationDialog.tsx`, `Dialog.tsx` | The dialogs, on the browser's `<dialog>` |
@@ -204,9 +199,8 @@ made switching slow. So whoever renders a list passes it stable props: callbacks
 (`stablecallback.ts`), and rows and columns kept with `useMemo`. A new function or array on every render quietly
 undoes this.
 
-The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected workspace, the conversation last selected in each workspace, the column
-widths and order of each list and the width of the terminal's command log are remembered in the browser's
-`localStorage`. The selection is also in the URL's hash, which wins over what is remembered (see "Links to
+The layout (the sizes of the columns, resizable with `react-resizable-panels`, whether the workspaces column is collapsed and whether it lists the conversations of all workspaces), the selected workspace, the conversation last selected in each workspace, and the column
+widths and order of each list are remembered in the browser's `localStorage`. The selection is also in the URL's hash, which wins over what is remembered (see "Links to
 conversations" in [ui.md](ui.md)).
 
 ### Installing as an app
@@ -293,13 +287,10 @@ browser fetches it itself, and the VS Code view asks the extension to fetch and 
 | `settings` | to browser | The global settings changed (also in another browser), with the new settings |
 | `usage` | to browser | Claude's plan usage limits were fetched again, with the new report (see usage.md) |
 | `updates` | to browser | The update status of Hooivork's own checkout changed, with the new status (see "The update indicator" in ui.md) |
-| `notify` | to browser | A conversation or terminal wants attention: the browser may show a desktop notification (see notifications.md) |
+| `notify` | to browser | A conversation wants attention: the browser may show a desktop notification (see notifications.md) |
 | `chat.watch` | to backend | Push the live state of this conversation |
-| `view` | to backend | The conversation or terminal the user has selected, and whether the browser tab is visible (sent again when either changes). Showing it in a visible tab marks it read |
+| `view` | to backend | The conversation the user has selected, and whether the browser tab is visible (sent again when either changes). Showing it in a visible tab marks it read |
 | `chat.live` | to browser | Running, the streaming text, the current tool, the questions and permission requests waiting for the user, `transcriptVersion` and the suggested next prompt |
-| `term.attach` | to backend | Push this terminal's output from an offset in its log |
-| `term.data` | to browser | Output, the new offset, whether a shell is running |
-| `term.open`, `term.input`, `term.resize` | to backend | Start a shell, typed keys, the terminal's size |
 
 **The transport.** The UI makes API calls and opens the WebSocket only through `src/client/transport.ts`. In the
 browser that is `fetch` and a `WebSocket` to the page's own origin, carrying the access token cookie. A host that

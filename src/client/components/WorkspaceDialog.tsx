@@ -98,7 +98,7 @@ export function WorkspaceDialog({ workspaceId, prefill, onClose, onAdded }: { wo
       <div className="field">
         <span className="field__label">Folders</span>
         <div className="hint">
-          Conversations and terminals start in the primary folder. Claude may also work in the other folders, and
+          Conversations start in the primary folder. Claude may also work in the other folders, and
           follows the CLAUDE.md files in them.
         </div>
         <WorkspaceFolders folders={folders} types={types} onChange={setFolders} onAdd={addFolder} />

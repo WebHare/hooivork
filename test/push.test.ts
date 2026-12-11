@@ -43,7 +43,7 @@ class FakeSocket extends EventEmitter {
 
 function setup(script = fakeClaude(async function* () { yield resultMessage(); })) {
   const runner = new ConversationRunner({ query: script.query });
-  const services = { conversations: runner, terminals: new EventEmitter as never };
+  const services = { conversations: runner };
   const push = new PushServer(services);
   const seen: string[] = [];
   push.on("seen", (convId: string) => seen.push(convId));

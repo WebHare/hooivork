@@ -3,11 +3,11 @@
 ## Layout
 
 The window has three columns: the workspaces, the conversations of the selected workspace with the workspace's todo
-list below them, and the selected conversation (a chat log or a terminal). The borders between the parts can be
+list below them, and the selected conversation (its chat log). The borders between the parts can be
 dragged; their sizes are remembered in the browser.
 
 Each workspace keeps its own selected conversation: switching to another workspace and back selects the
-conversation (or terminal) that was selected there before, also after reloading the page (it is remembered in the
+conversation that was selected there before, also after reloading the page (it is remembered in the
 browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
@@ -16,7 +16,7 @@ one went away when you left it. If the remembered conversation no longer exists,
 The UI is light or dark as the OS (or the browser) prefers (`prefers-color-scheme`), and switches along right
 away when that changes, without a reload. There is no setting of its own. Both look the same apart from their
 colours; status colours (working, question, blocked, the usage meter, diffs) keep their meaning, adjusted to stay
-readable on a dark background. The terminal is always dark. The browser's own controls (scrollbars, checkboxes,
+readable on a dark background. The browser's own controls (scrollbars, checkboxes,
 dialogs) follow along through `color-scheme`. In CSS every colour is a `light-dark()` pair; colours used in several
 places are variables in `:root` of `app.css` (`--text`, `--surface`, `--control`, `--popover`, `--bar`,
 `--border`, `--accent`, ...). Add new colours the same way, never as a single fixed colour.
@@ -35,12 +35,12 @@ The message box grows with what you type, from its four lines up to 30% of the h
 then scrolls (`autogrow.ts`). Dragging its corner sizes it by hand until you type again.
 
 **Escape** in the message box stops the conversation's running turn, the same as Stop in the conversation list (see
-"Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog, a menu
-or the terminal is unchanged: the terminal gets it, for the shell.
+"Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog or a menu
+is unchanged.
 
 ### The waiting count
 
-The browser tab shows how many conversations and terminals, across all workspaces, wait for you. So you can see that
+The browser tab shows how many conversations, across all workspaces, wait for you. So you can see that
 something needs you while you work in another tab.
 
 - **What counts.** A conversation that has to be resumed, needs your input (a permission request), has a question
@@ -142,7 +142,7 @@ The title can't be changed in the UI, and saving the draft keeps it.
 The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
 names of the workspaces then appears above the conversations, with a » button that shows the column again.
 Choosing a workspace in the pulldown selects it just like clicking it in the list: the conversations and todo list
-are those of that workspace. Choosing **All workspaces** lists the conversations and terminals of every workspace,
+are those of that workspace. Choosing **All workspaces** lists the conversations of every workspace,
 newest first, with a Workspace column. Selecting one of them also selects its workspace, so the todo list, the
 toolbar buttons and the folder above the list are those of the conversation's workspace, while the list keeps
 showing all of them. Showing the workspaces column again (») goes back to the conversations of the selected
@@ -226,7 +226,7 @@ machine.
 Every workspace and conversation has a link of its own, which opens Hooivork with it selected. The address bar
 always shows the link of the selection, so you can copy it, bookmark it or paste it into a chat.
 
-**Copy link**, in the context menu of a workspace, a conversation (or terminal) and a draft for a new conversation,
+**Copy link**, in the context menu of a workspace, a conversation and a draft for a new conversation,
 copies its full link to the clipboard, without having to select it first. In the VS Code extension, which has no
 address bar, it is the way to get a link: it points to the backend the view talks to.
 
@@ -234,13 +234,13 @@ address bar, it is the way to get a link: it points to the backend the view talk
   `http://127.0.0.1:7775/#!/workspace/<workspace id>/conversation/<conversation id>`, or
   `#!/workspace/<workspace id>` for a workspace without a selected conversation. The ids are Hooivork's own: the
   workspace's UUID and the conversation's 12 hex digits in `workspaces.yml` (see [storage.md](storage.md)), not
-  Claude's session id. Terminals have links too.
+  Claude's session id.
 - **A spot in a conversation.** A link to a conversation can lead to one item in its chat:
   `…/conversation/<conversation id>/item/<anchor>`, where the anchor is the id of a tool call (`toolu_…`, which
   stays the same) or a chat item's key (`<transcript entry id>-<block index>`). Following it selects the
   conversation, scrolls its chat to that item (drawing the chat down to it if it is further up than what was drawn,
   and opening its group of tool calls if it is in one), and outlines it for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
-  transcript was compacted, or it's a terminal), the conversation just opens. The todo list's properties dialog
+  transcript was compacted), the conversation just opens. The todo list's properties dialog
   links this way to the tool call that added or completed an item.
 - **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
   its draft id (see "Drafts" above). Before it's sent the link selects the draft; sending it starts the
@@ -251,7 +251,7 @@ address bar, it is the way to get a link: it points to the backend the view talk
 - **Opening a link**, or changing the hash while Hooivork is open (typing it, Back and Forward, a link in the
   chat), selects that workspace and conversation, instead of the ones remembered in the browser. The backend
   checks the link first (`resolveConversationLink`):
-  - An **archived** conversation opens read-only (see "Archiving conversations and terminals" below). It is listed,
+  - An **archived** conversation opens read-only (see "Archiving conversations" below). It is listed,
     greyed out, while it is selected, also when archived ones are hidden.
   - A conversation that **moved** to another workspace opens there, and the hash is corrected.
   - A conversation that **no longer exists** (nor a draft that becomes it) leaves its workspace selected, without a conversation; a workspace
@@ -322,8 +322,7 @@ For a Claude conversation, the right column shows, above the chat, a section wit
   show there too. A folder that can't be resolved (eg. its plugin is disabled) shows its error, and a worktree that is gone says
   so. A folder of the workspace that isn't a git checkout itself but has checkouts directly inside it (eg. a folder of
   modules that are each a repository) is listed as those checkouts instead, in alphabetical order; only one level deep
-  is looked at, and hidden folders are skipped. The **context menu** of a folder has **Open in Terminal**, which opens macOS Terminal in that folder (not for a
-  folder with an error), **Add folder…** (see "Work locations"), and for a worktree **Forget**. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
+  is looked at, and hidden folders are skipped. The **context menu** of a folder has **Add folder…** (see "Work locations"), and for a worktree **Forget**. Below it the **commit list** and then the **changed files** of the selected entry of that list, when the folder
   is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 
@@ -332,8 +331,7 @@ whole right column; the choice is remembered in the browser, for all workspaces.
 
 Between the section and the chat, and between the columns, the resizers are remembered in the browser, like the other
 layouts. A folder that isn't a git checkout shows "This folder isn't a git checkout" where the changed files would be,
-and no diff. Before a folder is selected, the folder list says "Select a folder". A terminal shows no section: its
-shell takes the whole pane. The list follows the workspace: when Claude lists a worktree, it shows up.
+and no diff. Before a folder is selected, the folder list says "Select a folder". The list follows the workspace: when Claude lists a worktree, it shows up.
 
 A **git checkout** is a folder with a `.git` (a worktree has one too). Its **commit list** shows, newest on top:
 
@@ -424,24 +422,21 @@ conversation, see "Moving a conversation" below.
 The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
 workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),
 `5m`, `2h`, `3d`. It updates as time passes (every 30 seconds) and sorts on the time itself. Hovering it shows the
-exact local date and time of that message, and when the conversation started. The last message is when you sent one, or when a turn ended (for a
-terminal: when a command ended or the shell exited). A conversation from before Hooivork stored this counts from
+exact local date and time of that message, and when the conversation started. The last message is when you sent one, or when a turn ended. A conversation from before Hooivork stored this counts from
 when it started, until its next message.
 
 The menu of a draft for a new conversation: Discard… (removes the row and the message started in it, after asking if
 there is one).
 
-The workspace's menu: New conversation, New terminal, Open in Terminal, the items the enabled plugins add (eg. Open in
+The workspace's menu: New conversation, the items the enabled plugins add (eg. Open in
 VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
 
-**Open in Terminal** (the menu, or the toolbar) opens a new macOS Terminal window in the workspace's primary folder (the
-first one), with `open -a Terminal <folder>`. If that folder can't be resolved (eg. its plugin is disabled), the error bar says why.
-The toolbar also has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
+The toolbar has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
 is selected.
 
-The conversation's menu: Claude in Terminal (Claude conversations), Stop, Dismiss (see "Dismissing" in
-[conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations and terminals" below),
-Copy link, Download log (Claude conversations, see "The log in the workspace's folder" in conversations.md), Settings…,
+The conversation's menu: Stop, Dismiss (see "Dismissing" in
+[conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations" below),
+Copy link, Download log (see "The log in the workspace's folder" in conversations.md), Settings…,
 Move to workspace…, Remove from workspace…
 
 The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
@@ -449,7 +444,7 @@ The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
 ## Workspaces
 
 A workspace is a piece of work: a title, the folders it works in (much like a VS Code workspace), and its
-conversations, terminals and todo list. Older versions called them *tasks*, first in the UI and later only in the
+conversations and todo list. Older versions called them *tasks*, first in the UI and later only in the
 code.
 
 - **New workspace** in the toolbar opens the workspace dialog to add one. There is no other way to add one: a
@@ -458,20 +453,20 @@ code.
   workspace. Nothing is stored until OK, Cancel or Esc leaves everything as it was.
 - **Archive** in the workspace's menu puts it away, like a conversation: it is then read-only and hidden. See
   "Archiving workspaces" below.
-- **Delete** removes the workspace, after confirming: its running Claude turns and shells are stopped and the logs
-  of its conversations and terminals are deleted. Claude's own transcripts and the folders themselves are kept.
+- **Delete** removes the workspace, after confirming: its running Claude turns are stopped and the logs
+  of its conversations are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation and its open todos. The workspace
   updated last is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
   Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
   conversation that is Done, Dismissed or Not started), Background task,
-  Error, Done, Ready, Not started, Shell ended. Draft is yours to finish, but doesn't count as waiting for you (it
+  Error, Done, Not started. Draft is yours to finish, but doesn't count as waiting for you (it
   isn't in the count on the browser tab or the app icon). An archived workspace is listed as Archived, and only
   when **Show archived workspaces** below the list is ticked.
 
 The dialog has the title, the Claude account and the folders. A title is required. Nothing is stored until OK.
 
 **The Claude account** is only shown when there are other accounts than the default one (Settings > Accounts, see
-"Accounts" in [settings.md](settings.md)). It chooses the account the workspace's new conversations and shells run
+"Accounts" in [settings.md](settings.md)). It chooses the account the workspace's new conversations run
 with; the conversations it has stay with their account. Each option shows the account's title, its folder, and its
 session and weekly usage (two small bars with their percentages), or "Not logged in". The closed selector shows the
 chosen one the same way. It is a native select with `appearance: base-select` (a customizable select): in a browser
@@ -490,22 +485,20 @@ page instead of "Select a workspace". It goes away as soon as a workspace exists
 - **A warning when Claude probably can't start.** The backend (`getWelcome`, `checkClaude` in `claude.ts`) looks
   for the Claude Code executable the Agent SDK starts (the native binary in its package for this platform), runs
   its `auth status` with the environment conversations get, and warns when it is missing, can't be started, or
-  isn't logged in, with what to do about it. Without a warning, it notes when there is no `claude` command on the
-  PATH (needed to continue a conversation in a terminal, not for Hooivork's own conversations).
+  isn't logged in, with what to do about it.
 
 ### Folders
 
-- **The primary folder** is the first one, marked Primary. Claude conversations and terminals of the workspace start
-  in it.
+- **The primary folder** is the first one, marked Primary. Claude conversations of the workspace start in it.
 - **The other folders** are given to Claude as additional directories (`--add-dir`, the SDK's
   `additionalDirectories`), and Claude also reads the `CLAUDE.md` files in them (Hooivork sets
-  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code). "Claude in Terminal" passes them along too.
+  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` for Claude Code).
 - A folder is a plain folder (a path, `~` is the home folder) or a folder type a plugin adds, eg. "WebHare module"
   (see [plugins.md](plugins.md)). Each shows the path it resolves to, or why it can't be resolved.
 - **Add folder…** opens the folder picker; its Add folder button (or Enter) adds the folder after the others. A
   workspace can't have the same folder twice. For a new workspace the picker is open right away, and the first
   folder gives the workspace its title (the last part of its path) when you haven't typed one.
-- **Make primary** moves a folder to the front. New conversations and terminals start there; existing ones stay in
+- **Make primary** moves a folder to the front. New conversations start there; existing ones stay in
   the folder they started in (Claude keeps its transcripts per folder), and from their next turn get the new primary
   folder as one of the other folders.
 - **Remove** takes a folder out of the workspace. The primary folder can't be removed directly: make another folder
@@ -513,7 +506,7 @@ page instead of "Select a workspace". It goes away as soon as a workspace exists
 
 Changes to the folders apply to the next turn of every conversation of the workspace: the other folders are
 determined again each time a turn starts. A secondary folder that can't be resolved (eg. its plugin is disabled) is
-left out; only a primary folder that can't be resolved stops a conversation or terminal from starting.
+left out; only a primary folder that can't be resolved stops a conversation from starting.
 
 ### Work locations
 
@@ -543,7 +536,7 @@ such a file gives every workspace a copy of the folders of the shared workspace 
 
 ### Moving a conversation
 
-A Claude conversation or a terminal can move to another workspace, eg. when it was started in the wrong one or the
+A conversation can move to another workspace, eg. when it was started in the wrong one or the
 work split off.
 
 - **Dragging** a row of the conversation list onto a row of the workspace list moves it to that workspace. The row
@@ -553,39 +546,38 @@ work split off.
   keyboard and with the workspaces column collapsed. It is greyed out when there is no other workspace.
 - Afterwards the workspace it went to is selected, with the moved conversation selected in it.
 - **Not while it runs.** A Claude conversation can't move while a turn runs or Claude Code is kept for its
-  background tasks, a terminal can't while its shell runs: those work for the workspace they started in (Claude's
+  background tasks: it works for the workspace it started in (Claude's
   todo tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
   the API refuses with "stop it first". Stop it first, or wait until it's done.
 - What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
-  question it has), and its log or the terminal's folder (`workspaces/<workspace id>/...`, see [storage.md](storage.md)). The
-  log of a Claude conversation is written again, so its header names the new workspace. Both workspaces count it as
+  question it has), and its log (`workspaces/<workspace id>/...`, see [storage.md](storage.md)). The
+  log is written again, so its header names the new workspace. Both workspaces count it as
   an update (it moves to the top of the workspace list).
 - It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
   its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
-  on the new workspace's todo list. A terminal's next shell starts in its last working directory, as before.
+  on the new workspace's todo list.
 
 The dialog is `src/client/components/WorkspaceDialog.tsx`; the API calls are `addWorkspace`, `updateWorkspace`, `getWorkspace` and
 `resolveFolders` in `src/server/api.ts`.
 
-### Archiving conversations and terminals
+### Archiving conversations
 
-Archiving puts away a conversation or terminal you're done with, without removing it: it disappears from the list,
-but its chat or terminal log stays, and you can get it back.
+Archiving puts away a conversation you're done with, without removing it: it disappears from the list, but its chat
+stays, and you can get it back.
 
-- **Archive** in the conversation's menu archives it. Only a Claude conversation that is Done or Dismissed can be
-  archived, and only a terminal whose shell has ended. For others the item is greyed out, and the API refuses.
+- **Archive** in the conversation's menu archives it. Only a conversation that is Done or Dismissed can be
+  archived. For others the item is greyed out, and the API refuses.
 - **Claude** can archive its own conversation with its `archive_this_conversation` tool, but only when you
   explicitly ask it to, and only once the turn ends well (see "Archiving" in [conversations.md](conversations.md)).
-- **Hidden.** Archived conversations and terminals are left out of the conversation list, unless **Show archived
+- **Hidden.** Archived conversations are left out of the conversation list, unless **Show archived
   conversations** in the footer of the list is ticked (its label tells how many there are). Ticked, they are listed
   greyed out, with the status Archived. The choice is remembered in the browser, for all workspaces, and applies to
   the All workspaces list too. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** An archived conversation shows its chat, but instead of the message box there is a line saying
   it is archived, with an Unarchive button. Nothing can be sent to it, its name, permission mode and model can't
-  change (the settings dialog shows them read-only), and Stop, Dismiss and Claude in Terminal are greyed out. An
-  archived terminal shows its log, but its shell can't be resumed: no Resume button, and Enter does nothing. The
+  change (the settings dialog shows them read-only), and Stop and Dismiss are greyed out. The
   backend refuses all of these too, with "unarchive it first". It can still be moved to another workspace or removed.
-- **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done, Dismissed or Shell ended,
+- **Unarchive** (in the menu, or the button below the chat) makes it normal again: Done or Dismissed,
   as it was.
 - It no longer counts for the workspace's status, and archiving marks it read.
 - **A link** to an archived conversation (see "Links to conversations" above) opens it read-only, listed while it
@@ -597,8 +589,8 @@ Archiving puts away a workspace you're done with, the way a conversation is arch
 the workspaces list, and it is read-only along with everything in it. It is stored as `archived` (the date) on the
 workspace in `workspaces.yml`.
 
-- **Archive** in the workspace's menu archives it. That needs each of its conversations to be Done, Dismissed or a
-  terminal whose shell has ended (conversations archived on their own don't count), and no drafts for new
+- **Archive** in the workspace's menu archives it. That needs each of its conversations to be Done or Dismissed
+  (conversations archived on their own don't count), and no drafts for new
   conversations waiting. Otherwise the item is greyed out, and the API refuses and says why.
 - **Hidden.** Archived workspaces are left out of the workspaces list, unless **Show archived workspaces** below the
   list is ticked (its label tells how many there are). Ticked, they are listed greyed out, with the status Archived.
@@ -606,8 +598,8 @@ workspace in `workspaces.yml`.
   collapsed list too, where an archived workspace is marked "(archived)". A selected archived workspace (opened through
   a link) stays listed. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** Nothing in an archived workspace can change: not its title, folders or todo list, no new
-  conversation or terminal, nothing sent to its conversations, and their settings, stop, dismiss, fork, blockers and
-  Claude in Terminal are refused as well. Its conversations show as archived, and their banner says the workspace is
+  conversation, nothing sent to its conversations, and their settings, stop, dismiss, fork and blockers
+  are refused as well. Its conversations show as archived, and their banner says the workspace is
   archived, with an **Unarchive workspace** button. Conversations can't be moved into or out of it, nor removed from it;
   Claude can't add a draft to it or register a blocker there. Deleting it is still possible.
 - **Unarchive** (in the menu, or the banner of a conversation in it) makes it normal again. Its conversations are as they

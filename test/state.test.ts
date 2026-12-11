@@ -53,9 +53,9 @@ test("tasks.yml and tasks/ are renamed after workspaces, unless the new names ex
 
 test("ids that become folder names are validated", () => {
   const workspaceId = state.newWorkspaceId();
-  assert.equal(config.getTerminalDir(workspaceId, "abc123"), path.join(home, "workspaces", workspaceId, "terminals", "abc123"));
+  assert.equal(config.getConversationLogPath(workspaceId, "abc123"), path.join(home, "workspaces", workspaceId, "conversations", "abc123.html"));
   assert.throws(() => config.getWorkspaceDir("../etc"), /Invalid workspace id/);
-  assert.throws(() => config.getTerminalDir(workspaceId, "../x"), /Invalid conversation id/);
+  assert.throws(() => config.getConversationLogPath(workspaceId, "../x"), /Invalid conversation id/);
 });
 
 test("state updates run one at a time and survive a failing update", async () => {
@@ -218,16 +218,24 @@ test("access control", async () => {
   assert.ok(!auth.hasValidCookie(request({})));
 });
 
-test("alignToCharStart doesn't cut UTF-8 characters", async () => {
-  const { alignToCharStart } = await import("../src/server/terminals.ts");
-  const buf = Buffer.from("ab─c😀"); //a b, 3 bytes, c, 4 bytes
-  assert.equal(alignToCharStart(buf, 2), 2, "before ─");
-  assert.equal(alignToCharStart(buf, 3), 2, "inside ─");
-  assert.equal(alignToCharStart(buf, 4), 2, "inside ─");
-  assert.equal(alignToCharStart(buf, 5), 5, "after ─");
-  assert.equal(alignToCharStart(buf, 6), 6, "after c");
-  for (const end of [7, 8, 9])
-    assert.equal(alignToCharStart(buf, end), 6, "inside 😀");
-  assert.equal(alignToCharStart(buf, 10), 10, "the end");
-  assert.equal(alignToCharStart(buf, 0), 0);
+test("the terminals of older versions are dropped, and their logs deleted", async () => {
+  const { mkdir, readFile, writeFile } = await import("node:fs/promises");
+  const YAML = await import("yaml");
+  const saved = await readFile(config.paths.workspacesFile, "utf8");
+  const id = state.newWorkspaceId();
+  const conv = (convId: string, extra: object) => ({ id: convId, sessionId: "", name: convId, prompt: "", started: "2026-01-01T00:00:00.000Z", startFolder: "/x", cwd: "/x", ...extra });
+  await writeFile(config.paths.workspacesFile, YAML.stringify({ workspaces: [{ id, title: id, started: "2026-01-01T00:00:00.000Z", updated: "2026-01-01T00:00:00.000Z", folders: [] }] }));
+  await mkdir(config.getWorkspaceDir(id), { recursive: true });
+  await writeFile(path.join(config.getWorkspaceDir(id), "conversations.yml"), YAML.stringify({ conversations: [conv("c1", { type: "claude" }), conv("t1", { type: "terminal" }), conv("c2", {})] }));
+  const logDir = path.join(config.getWorkspaceDir(id), "terminals", "t1");
+  mkdirSync(logDir, { recursive: true });
+  writeFileSync(path.join(logDir, "output.log"), "$ ls\n");
+
+  const conversations = (await state.readState()).workspaces.find(w => w.id === id)!.conversations;
+  assert.deepEqual(conversations.map(c => c.id), ["c1", "c2"]);
+  assert.ok(conversations.every(c => !("type" in c)), "the type of a conversation is gone too");
+  await state.removeTerminalLogs();
+  assert.ok(!existsSync(path.join(config.getWorkspaceDir(id), "terminals")));
+
+  await writeFile(config.paths.workspacesFile, saved);
 });

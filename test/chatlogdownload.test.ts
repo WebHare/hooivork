@@ -29,8 +29,8 @@ let server: Server;
 let port = 0;
 let cookie = "";
 
-function conversation(id: string, name: string, type?: "terminal") {
-  return { id, name, sessionId: "", prompt: "", started: new Date().toISOString(), startFolder: home, cwd: home, ...type ? { type } : {} };
+function conversation(id: string, name: string) {
+  return { id, name, sessionId: "", prompt: "", started: new Date().toISOString(), startFolder: home, cwd: home };
 }
 
 before(async () => {
@@ -38,7 +38,7 @@ before(async () => {
   await state.updateState(s => {
     s.workspaces.push({
       id: workspaceId, title: "Test", started: "", updated: "", folders: [],
-      conversations: [conversation("withlog", "Fix the \"login\" page: ünïcode/stuff"), conversation("nolog", "Nothing yet"), conversation("shell", "bash", "terminal")]
+      conversations: [conversation("withlog", "Fix the \"login\" page: ünïcode/stuff"), conversation("nolog", "Nothing yet")]
     });
   });
   await mkdir(path.dirname(config.getConversationLogPath(workspaceId, "withlog")), { recursive: true });
@@ -91,7 +91,6 @@ test("invalid ids are refused, a missing log is not found", async () => {
   assert.equal((await get(`/conversation-log/${workspaceId}/withlog/extra`)).status, 404, "not a log path: on to the UI");
   assert.equal((await get(chatLogPath(workspaceId, "nolog"))).status, 404, "no turn has ended yet");
   assert.match(await (await get(chatLogPath(workspaceId, "nolog"))).text(), /no log yet/);
-  assert.equal((await get(chatLogPath(workspaceId, "shell"))).status, 404, "a terminal has no log");
   assert.equal((await get(chatLogPath(workspaceId, "unknown"))).status, 404, "not a conversation of this workspace");
   assert.equal((await get(chatLogPath("11111111-2222-3333-4444-555555555555", "withlog"))).status, 404, "another workspace");
   assert.equal((await get(chatLogPath(workspaceId, "withlog"), { cookie }, "POST")).status, 405);

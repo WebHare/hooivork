@@ -107,7 +107,7 @@ export function useRestartImpact(): RestartImpact | null {
 type About = Awaited<ReturnType<typeof api.getAbout>>;
 
 /** What a restart does, for the question whether to restart */
-export const restartWarning = "Every shell is ended (its terminal can be resumed) and running Claude turns are cut off (their conversations can be continued).";
+export const restartWarning = "Running Claude turns are cut off (their conversations can be continued).";
 
 /** Wait for the backend that replaces the one that started at `startedAt` (it answers with a different start time).
     Returns its About, null when none answered within a minute */
@@ -133,7 +133,7 @@ export async function restartFromCommand(beforeRestart: () => Promise<void>): Pr
   const [about, impact] = await Promise.all([api.getAbout(), api.getRestartImpact()]);
   if (!about.canRestart)
     throw new Error("Hooivork's backend wasn't started by its launcher (npm run dev, npm start or hooivork), so it can't restart itself. Restart it by hand.");
-  if ((impact.conversations.length || impact.terminals) && !await askToRestart())
+  if (impact.conversations.length && !await askToRestart())
     return false;
   await beforeRestart();
   await api.restartBackend();
@@ -154,9 +154,7 @@ export function describeRestartImpact(impact: RestartImpact, besides = ""): stri
   const parts: string[] = [];
   if (impact.conversations.length)
     parts.push(`${impact.conversations.length} conversation${impact.conversations.length === 1 ? " is" : "s are"} still working`);
-  if (impact.terminals)
-    parts.push(`${impact.terminals} terminal${impact.terminals === 1 ? " is" : "s are"} running a command`);
   if (besides)
-    return parts.length ? `${besides}, ${parts.join(" and ")}: a restart would interrupt ${impact.conversations.length + impact.terminals === 1 ? "it" : "them"} too.` : `${besides}, nothing is working right now.`;
-  return parts.length ? `${parts.join(" and ")}: a restart would interrupt ${impact.conversations.length + impact.terminals === 1 ? "it" : "them"}.` : "Nothing is working right now: a restart interrupts no conversation or command.";
+    return parts.length ? `${besides}, ${parts.join(" and ")}: a restart would interrupt ${impact.conversations.length === 1 ? "it" : "them"} too.` : `${besides}, nothing is working right now.`;
+  return parts.length ? `${parts.join(" and ")}: a restart would interrupt ${impact.conversations.length === 1 ? "it" : "them"}.` : "Nothing is working right now: a restart interrupts no conversation.";
 }

@@ -60,7 +60,7 @@ function fakeClassifier(outcomes: Record<string, TurnOutcome>, gate?: Promise<vo
 
 async function setup(script: Script, classify: Classifier) {
   const runner = new ConversationRunner({ query: fakeClaude(script).query, classify, stopGraceMs: 50 });
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const workspaceId = await api.addWorkspace({ title: "Test", folders: [{ type: "folder", value: home }] });
   const convId = await api.startConversation({ workspaceId, prompt: "Go" });
   const status = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;

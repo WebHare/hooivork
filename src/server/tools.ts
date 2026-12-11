@@ -213,7 +213,7 @@ export function workspaceTools(workspaceId: string, convId = "") {
           const isExactId = (conv: Conversation) => words.length === 1 && (conv.id === words[0] || conv.sessionId === words[0]);
           const found = workspaces.filter(workspace => !target || workspace.id === target)
             .flatMap(workspace => workspace.conversations.map(conv => ({ workspace, conv })))
-            .filter(({ workspace, conv }) => conv.type !== "terminal" && (include_archived || (!conv.archived && !workspace.archived) || isExactId(conv)) && matchesQuery(conv, words))
+            .filter(({ workspace, conv }) => (include_archived || (!conv.archived && !workspace.archived) || isExactId(conv)) && matchesQuery(conv, words))
             .sort((a, b) => (b.conv.lastMessage ?? b.conv.started).localeCompare(a.conv.lastMessage ?? a.conv.started));
           const max = limit ?? defaultConversationLimit;
           const shown = found.slice(0, max).map(({ workspace, conv }) => describeConversation(workspace, conv, { workspaceId, convId }));
@@ -325,7 +325,7 @@ export function blockerTool(workspaceId: string, convId: string, approve: () => 
 /** The restart_hooivork tool: asks the user to restart Hooivork's backend (see restart.ts) */
 export function restartTool(workspaceId: string, convId: string) {
   return tool("restart_hooivork",
-    "Ask the user to restart Hooivork's backend: Hooivork shows them a dialog with your reason, and they choose to restart now or cancel. ONLY for when you work on Hooivork's own source code and a change you made needs a restart to take effect: a change to its backend (src/server, src/shared, src/plugins). UI changes (src/client) are hot-reloaded and need no restart. It waits for the user's answer. A restart ends every shell and cuts off every running Claude turn, this one too (the conversation can be continued after it), so call it as the very last step, after you finished and verified your work (the restarted backend must start) and told the user what you did: you may not get to say anything after it. When the user cancels, it tells you so. It refuses (and tells why) when Hooivork can't restart itself; then ask the user to restart it by hand.",
+    "Ask the user to restart Hooivork's backend: Hooivork shows them a dialog with your reason, and they choose to restart now or cancel. ONLY for when you work on Hooivork's own source code and a change you made needs a restart to take effect: a change to its backend (src/server, src/shared, src/plugins). UI changes (src/client) are hot-reloaded and need no restart. It waits for the user's answer. A restart cuts off every running Claude turn, this one too (the conversation can be continued after it), so call it as the very last step, after you finished and verified your work (the restarted backend must start) and told the user what you did: you may not get to say anything after it. When the user cancels, it tells you so. It refuses (and tells why) when Hooivork can't restart itself; then ask the user to restart it by hand.",
     {
       reason: z.string().describe("Why a restart is needed, shown to the user in the dialog, eg. 'The new restart_hooivork tool only exists after a restart of the backend'. One or two sentences, in the language of the conversation")
     },

@@ -1148,7 +1148,7 @@ export class ConversationRunner extends EventEmitter {
   private async applyTitle(convId: string): Promise<"none" | "done" | "changed"> {
     try {
       const conv = findConversation(await readState(), convId);
-      if (!this.sessionTitle || !conv || conv.type === "terminal" || conv.nameSetByUser)
+      if (!this.sessionTitle || !conv || conv.nameSetByUser)
         return "done";
       if (!conv.sessionId)
         return "none";

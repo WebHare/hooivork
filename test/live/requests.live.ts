@@ -50,7 +50,7 @@ async function start(prompt: string, persist = false, extraFiles?: Record<string
     return Object.assign(messages, { setPermissionMode: sdk.setPermissionMode.bind(sdk), setModel: sdk.setModel.bind(sdk), cancelAsyncMessage: cancelAsyncMessage.bind(sdk) });
   };
   const runner = new ConversationRunner({ query, sessionTitle: persist ? getSessionTitle : null });
-  const api = createAPI({ conversations: runner, terminals: {} as never });
+  const api = createAPI({ conversations: runner });
   const cwd = path.join(home, `work-${Math.random().toString(36).slice(2)}`);
   mkdirSync(cwd);
   const folders = [{ type: "folder", value: cwd }];
@@ -291,7 +291,7 @@ test("The permission mode and model can be changed while Claude waits for permis
   await assert.rejects(api.updateConversation({ workspaceId, convId, permissionMode: "bypassPermissions" }), /bypassPermissions/);
   await api.updateConversation({ workspaceId, convId, permissionMode: "acceptEdits", model });
   const row = (await api.listConversations({ workspaceId })).find(c => c.id === convId);
-  assert.ok(row?.type === "claude");
+  assert.ok(row);
   assert.equal(row.permissionMode, "acceptEdits");
 
   await api.answerRequest({ workspaceId, convId, requestId: request.id, allow: true });
@@ -335,7 +335,7 @@ test("Claude puts what you ask it to remind you of on the workspace's todo list,
 });
 
 test("Claude drafts a new conversation in another workspace without starting it, and without asking", { timeout: 2 * turnTimeout }, async () => {
-  const setupApi = createAPI({ conversations: {} as never, terminals: {} as never });
+  const setupApi = createAPI({ conversations: {} as never });
   const frontendId = await setupApi.addWorkspace({ title: "Frontend redesign", folders: [{ type: "folder", value: home }] });
   const { api, wait } = await start("Prepare a new conversation in the 'Frontend redesign' workspace that asks to make the header sticky. Don't do the work here.");
   const done = await wait("the end of the turn", l => !l.running);

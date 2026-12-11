@@ -21,15 +21,14 @@ const { renderMarkdown } = await import("../src/server/chatmodel.ts");
 const { browserUrl } = await import("../vscode-extension/src/backend.ts");
 
 const api = createAPI({
-  conversations: { isActive: () => false, getLive: () => ({ running: false, background: [], requests: [] }), hasRun: () => false } as never,
-  terminals: { isRunning: () => false } as never
+  conversations: { isActive: () => false, getLive: () => ({ running: false, background: [], requests: [] }), hasRun: () => false } as never
 });
 
 const workspaceA = "0b7a3c52-4e1f-4c3b-9a65-2f8d1e0c9b11";
 const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
 /** Add a conversation to a workspace directly, without running it */
-async function addConversation(workspaceId: string, fields: { name: string; prompt?: string; sessionId?: string; archived?: string; lastMessage?: string; type?: "terminal" }) {
+async function addConversation(workspaceId: string, fields: { name: string; prompt?: string; sessionId?: string; archived?: string; lastMessage?: string }) {
   const id = newConversationId();
   await updateState(state => {
     getWorkspace(state, workspaceId).conversations.push({ id, sessionId: "", prompt: "", started: "2026-11-01T10:00:00.000Z", startFolder: home, cwd: home, ...fields });
@@ -115,14 +114,13 @@ test("Claude can find conversations, with their links", async () => {
   const current = await addConversation(own, { name: "Current", prompt: "What are we doing", lastMessage: "2026-11-05T10:00:00.000Z" });
   const login = await addConversation(other, { name: "Login page", prompt: "Fix the login page:\n  the button\tis misaligned", sessionId: "11111111-2222-3333-4444-555555555555", lastMessage: "2026-11-04T10:00:00.000Z" });
   const oldLogin = await addConversation(other, { name: "Old login work", prompt: "Login redesign " + "x".repeat(400), sessionId: "66666666-2222-3333-4444-555555555555", archived: "2026-11-03T10:00:00.000Z" });
-  await addConversation(other, { name: "Login shell", type: "terminal" });
   const { listConversations, listWorkspaces } = workspaceTools(own, current);
   const list = async (params: { workspace_id?: string; query?: string; include_archived?: boolean; limit?: number }) => text(await listConversations.handler({ workspace_id: undefined, query: undefined, include_archived: undefined, limit: undefined, ...params }, undefined));
 
-  //All workspaces, newest first; archived ones and terminals left out
+  //All workspaces, newest first; archived ones left out
   const all = await list({});
   assert.ok(all.indexOf("- Current (this conversation)") < all.indexOf("- Login page"));
-  assert.doesNotMatch(all, /Old login work|Login shell/);
+  assert.doesNotMatch(all, /Old login work/);
   assert.ok(all.includes([
     "- Login page",
     `  link: http://127.0.0.1:7781/#!/workspace/${other}/conversation/${login}`,

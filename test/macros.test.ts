@@ -24,8 +24,7 @@ const api = createAPI({
   conversations: {
     interrupt() {}, isActive: () => false, moveToWorkspace() {}, getLive: () => ({ running: false, background: [], requests: [] }), hasRun: () => false,
     startTurn: (options: typeof startedTurns[number]) => void startedTurns.push(options)
-  } as never,
-  terminals: { killWorkspace() {} } as never
+  } as never
 });
 
 setBaseUrl("127.0.0.1", 7790);

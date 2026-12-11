@@ -27,7 +27,7 @@ function QuestionDialog({ question }: { question: RestartQuestion }) {
       <div className="restart-request">
         <div className="hint">{restartWarning}</div>
         {impact
-          ? <div className={impact.conversations.length || impact.terminals ? "restart-request__impact" : "hint"}>
+          ? <div className={impact.conversations.length ? "restart-request__impact" : "hint"}>
             {describeRestartImpact(impact)}
             {impact.conversations.length > 0 && <ul>
               {impact.conversations.map(c => <li key={c.convId}>{c.name || "Untitled"} <span className="hint">({c.workspaceTitle})</span></li>)}
@@ -59,9 +59,9 @@ function RequestDialog({ request }: { request: RestartRequest }) {
       <div className="restart-request">
         <div>Claude asks to restart Hooivork's backend, in {asker}:</div>
         <blockquote className="restart-request__reason">{request.reason}</blockquote>
-        <div className="hint">A restart ends every shell (its terminal can be resumed) and cuts off running Claude turns (their conversations can be continued).</div>
+        <div className="hint">A restart cuts off running Claude turns (their conversations can be continued).</div>
         {others
-          ? <div className={others.conversations.length || others.terminals ? "restart-request__impact" : "hint"}>
+          ? <div className={others.conversations.length ? "restart-request__impact" : "hint"}>
             {describeRestartImpact(others, "Besides the conversation that asked, which waits for your answer")}
             {others.conversations.length > 0 && <ul>
               {others.conversations.map(c => <li key={c.convId}>{c.name || "Untitled"} <span className="hint">({c.workspaceTitle})</span></li>)}

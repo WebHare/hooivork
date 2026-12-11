@@ -37,8 +37,8 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
   draftId: string;
   /** Increase to put the focus in the message box */
   focusRequest: number;
-  /** The last focusRequest that was handled, kept by the parent: the message box goes away for a terminal or an
-      archived conversation, and coming back must not take the focus for a request that was handled before */
+  /** The last focusRequest that was handled, kept by the parent: the message box goes away for an archived
+      conversation, and coming back must not take the focus for a request that was handled before */
   handledFocusRequest: RefObject<number>;
   /** The selected conversation's context and prompt cache, for the context meter (see ChatPane's onContext) */
   context?: { stats: ContextStats | null; running: boolean } | null;
@@ -88,7 +88,7 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
   useAutoGrow(draft.textareaRef, message);
   /** The prompt cache of the selected Claude conversation expired: an overlay covers the message box until you
       dismiss it (CacheExpiredOverlay.tsx) */
-  const cacheExpired = useCacheExpiredOverlay(conversation?.id ?? "", conversation?.type === "claude" ? context : null);
+  const cacheExpired = useCacheExpiredOverlay(conversation?.id ?? "", conversation ? context : null);
   const overlayButton = useRef<HTMLButtonElement>(null);
   /** The hidden file input of the message box, opened by the Attach button in the footer */
   const fileInput = useRef<HTMLInputElement>(null);
@@ -164,7 +164,7 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
 
   /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
      right away, or without a selected conversation the defaults for new conversations */
-  const claudeConversation = conversation?.type === "claude" ? conversation : null;
+  const claudeConversation = conversation ?? null;
   const footerSettings = claudeConversation ?? newConversationDefaults;
   const changeFooterSetting = (change: Partial<NewConversationDefaults>) => {
     if (claudeConversation)
@@ -172,7 +172,7 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     else
       setNewConversationDefaults(change);
   };
-  const shownSuggestion = conversation?.type === "claude" && canSend ? suggestion : "";
+  const shownSuggestion = conversation && canSend ? suggestion : "";
   /** The menu of slash commands while the message is "/" and the start of a name (CommandMenu.tsx) */
   const commandMenu = useCommandMenu({ workspaceId, convId: conversation?.id ?? "", message, enabled: hasWorkspace && !cacheExpired.covered, insert: text => {
     draft.setText(text);

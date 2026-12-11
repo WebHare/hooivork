@@ -15,7 +15,7 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const { createAPI } = await import("../src/server/api.ts");
 const { addWorkLocation, listWorkLocations, removeWorkLocation } = await import("../src/server/worklocations.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 /** Add a Claude conversation to a workspace, and return its id */
 async function addConversation(workspaceId: string): Promise<string> {

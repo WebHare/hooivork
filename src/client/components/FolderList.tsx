@@ -35,7 +35,6 @@ function FolderListImpl({ workspaceId, convId, folders, selected, onSelect, run 
         <Grid id="folders" columns={columns} rows={folders ?? []} rowKey={f => f.id} selected={selected} onSelect={onSelect}
           emptyMenu={() => workspaceId && convId ? [addItem] : []}
           menu={f => [
-            ...f.error ? [] : [{ label: "Open in Terminal", action: () => void run(() => api.openFolderInTerminal({ workspaceId, folder: f.id })) }],
             ...convId ? [addItem] : [],
             ...f.kind === "worktree" ? [{ label: "Forget", action: () => void run(() => api.removeWorkLocation({ workspaceId, convId, location: f.id })) }] : []
           ]}

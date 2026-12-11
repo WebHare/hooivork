@@ -896,7 +896,7 @@ function AboutPage() {
         {restart?.state === "restarting" ? "Restarting…" : "Restart backend"}
       </button></div>
       <div className="hint">{about.canRestart
-        ? "Starts Hooivork's backend again, eg. to load a new version. Every shell is ended and running Claude turns are cut off; nothing on disk is lost."
+        ? "Starts Hooivork's backend again, eg. to load a new version. Running Claude turns are cut off; nothing on disk is lost."
         : "The backend wasn't started by Hooivork's launcher (npm run dev, npm start or hooivork), so it can't restart itself. Restart it by hand."}</div>
       {about.canRestart && impact && restart?.state !== "restarting" && <div className="hint">{describeRestartImpact(impact)}</div>}
       {restart && restart.state !== "restarting" && <div className={restart.state === "failed" ? "error" : "hint"}>{restart.message}</div>}

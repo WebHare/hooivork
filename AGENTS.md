@@ -1,7 +1,7 @@
 # Hooivork
 
 A standalone web application for managing workspaces (pieces of coding work, each with its own folders) and the
-Claude Code conversations and terminals working on them. One Node process (the backend) runs the shells and the Claude Agent SDK and hosts a React UI.
+Claude Code conversations working on them. One Node process (the backend) runs the Claude Agent SDK and hosts a React UI.
 
 Read `doc/architecture.md` before changing how the parts talk to each other. The other documents in `doc/` are
 listed in `doc/README.md`. Keep them up to date in the same change as the code they describe.
@@ -48,12 +48,12 @@ and also run `npm run test:live`.
   if the working tree has uncommitted changes that belong to a different feature than the one you're working on,
   warn the user about them and ask how to handle them (eg. commit them separately first), rather than silently
   building on them or committing them along with your own change.
-- **Restarting the backend ends every shell and cuts off running Claude turns.** Never restart a backend that
+- **Restarting the backend cuts off running Claude turns.** Never restart a backend that
   someone is using to try out a change. To test backend changes, start a second one with its own data folder and
   port: `HOOIVORK_HOME=<some temporary folder> node src/server/main.ts --dev --bypass-lock --port 7799`
   (`--bypass-lock` lets its Vite start next to the one of the backend that is already running). UI changes need no
   restart at all, Vite hot-reloads them.
-- **Never test against `~/.hooivork`.** It holds the user's real workspaces and terminal logs. Use `HOOIVORK_HOME`.
+- **Never test against `~/.hooivork`.** It holds the user's real workspaces and conversation logs. Use `HOOIVORK_HOME`.
 - The backend runs TypeScript directly in Node, without a build step. So in `src/server`, `src/shared`,
   `src/plugins`: only type syntax that can be erased (no `enum`, no parameter properties, no
   namespaces), and imports with the `.ts` extension. `tsconfig.json` enforces this (`erasableSyntaxOnly`).
@@ -68,8 +68,6 @@ and also run `npm run test:live`.
   that skips it, and validate ids that become file paths (`config.ts`).
 - New API calls go into `src/server/api.ts`; the client gets them typed automatically. Things the backend has to
   push go over the WebSocket: add the message to `src/shared/protocol.ts`.
-- The terminal (`src/client/terminal/session.ts`) is deliberately plain DOM code around xterm.js. Don't turn its
-  rendering into React state.
 - Everything calls them **workspaces**: the UI, the names on disk (`workspaces.yml`, `workspaces/<workspace id>/`),
   the API and the code (`Workspace`, `workspaceId`). Don't use "task" for them, not even in new code: older versions
   did, which is why a few migrations (old files, localStorage keys) still mention tasks. "Task" in the code is only

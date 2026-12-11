@@ -77,7 +77,7 @@ export function runCommandLine(argv: string[]): Promise<void> {
   return new Promise(resolve => {
     const run = runCli({
       name: "hooivork",
-      description: "Hooivork: workspaces with the Claude Code conversations and terminals working on them. Without a command, `hooivork [--port <port>]` starts it",
+      description: "Hooivork: workspaces with the Claude Code conversations working on them. Without a command, `hooivork [--port <port>]` starts it",
       subCommands: {
         run: {
           shortDescription: "Run a macro: start a new conversation with its prompt",

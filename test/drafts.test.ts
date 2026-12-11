@@ -21,8 +21,7 @@ const api = createAPI({
   conversations: {
     interrupt() {}, isActive: () => false, moveToWorkspace() {}, getLive: () => ({ running: false, background: [], requests: [] }), hasRun: () => false,
     startTurn: (options: typeof startedTurns[number]) => void startedTurns.push(options)
-  } as never,
-  terminals: { killWorkspace() {} } as never
+  } as never
 });
 
 /** Add a Claude conversation to the workspace directly, without starting it */

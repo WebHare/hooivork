@@ -16,7 +16,7 @@ const plugins = await import("../src/server/plugins.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { ensureExtension, extensionBuild, extensionId, installExtension, slugify, updateWorkspaceFile, vsixPath, writeWorkspaceFile } = await import("../src/plugins/vscode/index.ts");
 
-const api = createAPI({ conversations: {} as never, terminals: {} as never });
+const api = createAPI({ conversations: {} as never });
 
 test("commands are edited as one line, with quotes around arguments with spaces", () => {
   assert.deepEqual(parseCommand(`open -a "Visual Studio Code"`), ["open", "-a", "Visual Studio Code"]);
@@ -211,13 +211,6 @@ test("the VS Code plugin's settings page has a button that installs its extensio
   await plugins.updatePlugin("vscode", { enabled: false });
   await assert.rejects(api.runSettingsAction({ actionId: "vscode:reinstall" }), /is its plugin enabled/);
   assert.deepEqual((await plugins.listPlugins()).find(p => p.name === "vscode")!.settingsActions, []);
-});
-
-test("Open in Terminal needs a primary folder that resolves (the folder itself is not opened in a test)", async () => {
-  await plugins.updatePlugin("webhare", { enabled: true, settings: { command: ["/nonexistent/wh"] } });
-  const gone = await api.addWorkspace({ title: "Gone", folders: [{ type: "webhare:module", value: "gone" }] });
-  await assert.rejects(api.openWorkspaceInTerminal({ workspaceId: gone }), /'wh getmoduledir gone' failed/);
-  await plugins.updatePlugin("webhare", { enabled: false });
 });
 
 test("the YAML settings of a VS Code workspace are merged into its file, and only valid YAML is applied", async () => {

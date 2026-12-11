@@ -1,9 +1,9 @@
-/* What a conversation or terminal wants the user to know: the "attention" events of the ConversationRunner and the
-   TerminalRunner, which push.ts sends to the browsers as notifications. See doc/notifications.md */
+/* What a conversation wants the user to know: the "attention" events of the ConversationRunner (and the
+   BlockerRunner), which push.ts sends to the browsers as notifications. See doc/notifications.md */
 
 import type { AttentionKind } from "../shared/protocol.ts";
 
-/** What a conversation or terminal wants the user to know, for a notification (see push.ts) */
+/** What a conversation wants the user to know, for a notification (see push.ts) */
 export interface Attention {
   kind: AttentionKind;
   /** What happened, eg. "Has a question: Which branch?" */

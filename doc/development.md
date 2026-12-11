@@ -15,17 +15,16 @@ Open the URL it prints. `npm run dev` is `node src/server/launcher.ts --dev` (th
 
 | You change | What happens |
 |---|---|
-| The UI (`src/client`) | Vite hot-reloads it in the browser. The backend, the shells and the Claude turns are not touched |
+| The UI (`src/client`) | Vite hot-reloads it in the browser. The backend and the Claude turns are not touched |
 | `vite.config.ts`, `vite.commands.ts` | Vite restarts itself. The backend keeps running |
 | The backend (`src/server`, `src/plugins`, `src/shared`) | Nothing, until you restart the backend (`/restart` in the message box, Settings → About → Restart backend, or by hand) |
 | `src/hooivork.yaml` (see [commands.md](commands.md)) | Vite reloads the page with the new commands. The backend uses them after a restart |
 | The launcher (`src/server/launcher.ts`) | Nothing, until you stop and start Hooivork by hand: a restart keeps the launcher |
 | `~/.hooivork/config.yml` | Nothing, until you restart the backend |
 
-Restarting the backend ends all shells (their terminals show a divider and can be resumed) and cuts off running
-Claude turns. That is why the backend is deliberately not started with `node --watch`.
+Restarting the backend cuts off running Claude turns. That is why the backend is deliberately not started with `node --watch`.
 
-To try out backend changes without losing the shells you are working in, start a second backend with its own data
+To try out backend changes without cutting off the conversations you are working in, start a second backend with its own data
 folder and port:
 
 ```sh
@@ -37,8 +36,7 @@ To try out restarting, start it with `node src/server/launcher.ts` instead, with
 `--bypass-lock` is passed on to Vite: it refuses to start a second dev server for the same project ("Found another
 Vite dev process for this project") unless it gets that flag.
 
-Hot-reloading the terminal's or the chat's own code creates that pane again: a terminal replays its log, a chat
-fetches its items. Editing `src/client/socket.ts` reconnects the WebSocket.
+Hot-reloading the chat's own code creates that pane again: the chat fetches its items again. Editing `src/client/socket.ts` reconnects the WebSocket.
 
 The VS Code extension isn't part of this: build it with `npm run build:vscode` and reload its window, see
 [vscode-extension.md](vscode-extension.md).
@@ -53,13 +51,13 @@ npm run test:live  # the live tests with the real Claude, see below
 
 `./test.sh` runs the checks every change must pass, in order: `npm run check`, `npm test` and `npm run build`. It
 expects the dependencies to be installed already. GitHub Actions (`.github/workflows/build.yml`, on Linux and macOS)
-and GitLab CI (`.gitlab-ci.yml`, in a `node:24` container on Linux) run `npm ci` and then `./test.sh`, so a check
-that should run in CI goes into `test.sh`, not into the CI files. The live tests need a Claude login, so CI doesn't
+runs `npm ci` and then `./test.sh`, so a check that should run in CI goes into `test.sh`, not into the CI file. The
+live tests need a Claude login, so CI doesn't
 run them.
 
 `npm test` covers what needs no browser or real Claude: the state file, working folders, ids, access control,
-rendering the conversation log, running conversations (with a fake Claude) and the terminal statuses (with real
-shells). The tests run against a temporary `HOOIVORK_HOME`. The UI was tested by hand in the browser.
+rendering the conversation log, and running conversations (with a fake Claude). The tests run against a temporary
+`HOOIVORK_HOME`. The UI was tested by hand in the browser.
 
 ### Conversations without Claude
 
@@ -92,10 +90,6 @@ a test never reaches the real Claude by accident. `test/turnoutcome.test.ts` pas
 `test/push.test.ts` drives the push server with fake WebSockets (browsers sending `view`), to test which
 conversations count as seen and how that makes them unread.
 
-`test/terminals.test.ts` runs real bash shells through node-pty, as the app does, to test the terminal statuses:
-commands running and ending, the bell, unread, and the workspace status. The shells load your own bash startup files.
-`test/shellstate.test.ts` tests the output parsing by itself.
-
 ### Live tests
 
 `npm run test:live` runs `test/live/*.live.ts` with the real Claude, on your Claude login, with Haiku (set
@@ -115,14 +109,13 @@ and removes its transcript afterwards.
   without a working API; always use the backend's URL.
 - If the backend is killed with SIGKILL or crashes, the Vite subprocess is left behind. It is harmless (a new
   backend starts its own on another port) but has to be killed by hand.
-- The build warns that the bundle is larger than 500 kB. That is xterm.js and React in one chunk, and not a problem
+- The build warns that the bundle is larger than 500 kB. That is React and React Aria in one chunk, and not a problem
   for a local application.
 
 ## Known limitations
 
-- macOS is what it was developed and tested on. The shell is `/bin/bash`, and "Claude in Terminal" and "Open in Terminal" need macOS.
-- One user, one machine. No accounts, and two browser windows typing in the same terminal just both type.
-- A terminal's log only grows. There is no size limit; attaching replays at most the last 4 MB.
+- macOS is what it was developed and tested on. Logging in to an account from Settings opens macOS Terminal.
+- One user, one machine.
 - See also the limitations in [conversations.md](conversations.md).
 
 ## Ideas
@@ -131,9 +124,6 @@ and removes its transcript afterwards.
 - Archive or close workspaces instead of only deleting them.
 - Start conversations in a git worktree per workspace.
 - Update the conversation's log during long turns too.
-- Terminals: snapshots (`@xterm/headless` + serialize addon) so attaching doesn't replay megabytes of log; a size
-  limit for logs; renaming terminals; timestamps and durations in the command log (bash 3.2 has no cheap way to get
-  the time, so this needs `date` or a newer bash); search in the scrollback.
 - Load plugins from outside this repository.
 - Wrap it in Electron for a window of its own.
 
@@ -144,11 +134,10 @@ Hooivork is published to npm as `hooivork`, so it can be installed with `npm ins
 
 - Node refuses to strip types from files in `node_modules`, so the package can't run `src/server` directly as a
   checkout does. `npm run build` therefore also compiles the backend (`src/server`, `src/shared`, `src/plugins`)
-  into `dist/` with `tsconfig.server.json`, rewriting the `.ts` imports to `.js`, and copies `bashrc.sh` next to it.
+  into `dist/` with `tsconfig.server.json`, rewriting the `.ts` imports to `.js`.
   `dist/server/launcher.js` is the `hooivork` command; it runs `dist/server/main.js`, which finds the UI in
   `dist/client` just as `src/server/main.ts` does.
 - The package only contains `dist/` (plus `package.json`, `README.md` and `LICENSE`). `--dev` doesn't work from it.
-- npm may skip node-pty's install scripts; the backend restores the execute bit of node-pty's `spawn-helper` itself.
 
 ### Releasing
 

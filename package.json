@@ -1,11 +1,10 @@
 {
   "name": "hooivork",
   "version": "0.1.0",
-  "description": "Manage workspaces and the Claude Code conversations and terminals working on them, in the browser",
+  "description": "Manage workspaces and the Claude Code conversations working on them, in the browser",
   "keywords": [
     "claude",
     "claude-code",
-    "terminal",
     "workspaces",
     "agent"
   ],
@@ -32,7 +31,7 @@
   "scripts": {
     "dev": "node src/server/launcher.ts --dev",
     "build": "vite build && npm run build:server && npm run build:vsix",
-    "build:server": "rm -rf dist/server dist/shared dist/plugins && tsc -p tsconfig.server.json && cp src/server/bashrc.sh dist/server/ && cp src/hooivork.yaml dist/",
+    "build:server": "rm -rf dist/server dist/shared dist/plugins && tsc -p tsconfig.server.json && cp src/hooivork.yaml dist/",
     "build:vscode": "vite build --config vite.vscode.config.ts && esbuild vscode-extension/src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=vscode-extension/dist/extension.cjs",
     "build:vsix": "npm run build:vscode && mkdir -p dist/vscode && cd vscode-extension && vsce package --no-dependencies --skip-license --out ../dist/vscode/hooivork-vscode.vsix",
     "start": "node src/server/launcher.ts",
@@ -47,10 +46,7 @@
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@webhare/cli": "^0.600.0",
-    "@xterm/addon-fit": "^0.11.0",
-    "@xterm/xterm": "^6.0.0",
     "markdown-it": "^15.0.3",
-    "node-pty": "^1.1.0",
     "react": "^19.3.1",
     "react-aria-components": "^1.22.1",
     "react-dom": "^19.3.1",
