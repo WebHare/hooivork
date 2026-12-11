@@ -206,3 +206,14 @@ test("Thinking with a summary is an item of its own; thinking with only a signat
   assert.equal(items[1].html, `<details class="chat-thinking"><summary><span class="chat-thinking__label">Thinking</span> <span class="chat-thinking__preview">I&#39;m factoring 9991 as \`100² − 3²\`.</span></summary>`
     + `<div class="chat-thinking__text"><p>I'm factoring 9991 as <code>100² − 3²</code>.</p>\n<p>So it's &lt;not&gt; prime.</p>\n</div></details>`);
 });
+
+test("report_open_question calls aren't shown in the chat", async () => {
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "rename a file" }, origin: { kind: "human" } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "mcp__hooivork__report_open_question", input: { question: "Which file?" } }] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_q", content: "Recorded." }] } },
+    { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Which file should I rename?" }] } }
+  ]);
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.role), ["user", "assistant"]);
+});

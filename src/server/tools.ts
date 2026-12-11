@@ -34,6 +34,7 @@ import { requestRestart, type RestartAnswer } from "./restart.ts";
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
 export const showPageToolName = `mcp__${toolServerName}__show_page`;
+export const openQuestionToolName = `mcp__${toolServerName}__report_open_question`;
 
 /** The tools that never need permission: they only read a file or the list of workspaces, show a page in the chat
     (the user decides what to do in it), tell the conversation's status, or only change the workspace's

@@ -1088,7 +1088,8 @@ work.
 - When Claude ends the turn without text after the call, the `result` has no text: its final message (for the
   notification) is then Claude's last text of the turn.
 - The tool refuses (an error) when no turn of the conversation runs, or without a question.
-- The chat shows the call as an ordinary tool call.
+- The chat doesn't show the call (nor its result): the status shows what Claude reported, and its reply has the
+  question.
 - Prompt suggestions (see "Suggested next prompt") still come: Claude Code makes them after a turn that called the
   tool too.
 
