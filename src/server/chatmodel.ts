@@ -6,7 +6,7 @@ import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
 import { addFileLinkRules, resolveFileRef, type FileLinkEnv } from "./filelinks.ts";
 import { imageTypes } from "./imagetool.ts";
-import { showImageToolName, showPageToolName } from "./tools.ts";
+import { openQuestionToolName, showImageToolName, showPageToolName } from "./tools.ts";
 import { getOwnHosts } from "./config.ts";
 import { getPageInfo, type PageInfo } from "../shared/pages.ts";
 import { loadModels } from "./models.ts";
@@ -354,6 +354,9 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
         items.push(item);
         if (block.id)
           questionItems.set(block.id, item);
+      } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === openQuestionToolName) {
+        //Not shown: what Claude reported is the conversation's status (Has a question), and Claude's reply has the
+        //question. Its result has no item to go to, so it isn't shown either
       } else if (block.type === "tool_use" && msg.type === "assistant") {
         const name = block.name ?? "tool";
         const toolDiff = getToolDiff(name, block.input);
