@@ -85,6 +85,12 @@ has 📎, its name and its size; hovering it tells what sending does with it.
 - They belong to the message being written, like its text: they stay with the draft of their conversation
   (see "Drafts" below), and sending clears them.
 
+A message from another conversation that you **attached** (with Attach on its card above the message box) is listed
+there too, as 📨 Message from *conversation*, "(edited)" if you edited it; hovering it shows its text. Its **×** takes
+it back: it is a card again. It goes along with your message, below your text (see "Messages between conversations"
+in [conversations.md](conversations.md)). A message may be only such attached messages: Send is enabled then too. The
+backend keeps that it is attached, not the draft, so it stays attached across a reload.
+
 ### Drafts
 
 What you type in the message box is a draft that belongs to the selected conversation, or to one of the

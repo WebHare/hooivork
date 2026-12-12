@@ -19,6 +19,8 @@ export type ChangedFile = Awaited<ReturnType<API["getChangedFiles"]>>[number];
 export type CommitListInfo = Awaited<ReturnType<API["getCommitList"]>>;
 export type ChatItem = Awaited<ReturnType<API["getChat"]>>["items"][number];
 export type TurnUsage = Awaited<ReturnType<API["getChat"]>>["turns"][number];
+/** A message from another conversation that waits in a conversation or draft (see server/inbox.ts) */
+export type InboxMessage = Awaited<ReturnType<API["getInbox"]>>[number];
 
 async function call(method: string, params: unknown): Promise<unknown> {
   const response = await getTransport().call(method, JSON.stringify(params ?? null));

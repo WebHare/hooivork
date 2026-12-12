@@ -27,6 +27,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .item > :last-child { margin-bottom: 0; }
 .user { align-self: flex-end; max-width: 80%; background: #dbe9ff; padding: 8px 14px; }
 .assistant { background: #fff; padding: 10px 16px; box-shadow: 0 1px 2px rgb(0 0 0 / 8%); }
+.message { align-self: flex-end; max-width: 80%; background: #fff6dc; padding: 6px 14px; border: 1px solid #ecd9a0; }
+.chat-message > summary { cursor: pointer; font-size: 12px; color: #666; }
 .notice { align-self: center; padding: 2px 10px; font-size: 12px; font-style: italic; color: #666; }
 .tool { align-self: flex-start; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .tool__name { font-weight: 600; }

@@ -6,6 +6,8 @@
      plugins.yml                      the enabled plugins and their settings, see plugins.ts
      workspaces.yml                   the workspaces and their folders, see state.ts
      token                            the access token, see auth.ts
+     inbox.yml                        the messages between conversations, see inbox.ts
+     inbox/<message id>/              the files attached to such a message, see inbox.ts
      workspaces/<workspace id>/            everything else of one workspace
        conversations.yml              its conversations, see state.ts
        todos.yml                      its todo list, see state.ts
@@ -66,7 +68,9 @@ export const paths = {
   models: path.join(homeDir, "models.json"),
   workspacesFile: path.join(homeDir, "workspaces.yml"),
   token: path.join(homeDir, "token"),
-  workspacesDir: path.join(homeDir, "workspaces")
+  workspacesDir: path.join(homeDir, "workspaces"),
+  inbox: path.join(homeDir, "inbox.yml"),
+  inboxDir: path.join(homeDir, "inbox")
 };
 
 const workspaceIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -136,6 +140,19 @@ export function getDraftFilesDir(workspaceId: string, draftId: string) {
   if (!isValidNewDraftId(draftId))
     throw new Error(`Invalid draft id '${draftId}'`);
   return path.join(getWorkspaceDir(workspaceId), "drafts", draftId);
+}
+
+const inboxMessageIdPattern = /^[0-9a-f]{12}$/;
+
+export function isValidInboxMessageId(id: unknown): id is string {
+  return typeof id === "string" && inboxMessageIdPattern.test(id);
+}
+
+/** The files attached to a message from another conversation, see inbox.ts */
+export function getInboxFilesDir(messageId: string) {
+  if (!isValidInboxMessageId(messageId))
+    throw new Error(`Invalid message id '${messageId}'`);
+  return path.join(paths.inboxDir, messageId);
 }
 
 /** The drafts of a workspace's messages, see drafts.ts */

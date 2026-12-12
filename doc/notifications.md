@@ -34,6 +34,7 @@ thing, so it doesn't notify you then.
 | A turn failed | Error: *the error* |
 | A check found a blocker resolved, or its time came (see "Blockers" in [conversations.md](conversations.md)) | Unblocked: *the summary* (*what the check found*) |
 | A blocker stopped after the maximum number of checks | Blocker stopped after *n* checks: *the summary* |
+| Another conversation sent it a message (see "Messages between conversations" in [conversations.md](conversations.md)) | Message from *the sending conversation*: *the start of the message* |
 
 - There's no notification when you stop a turn yourself, or when a turn is cut off because the
   conversation was removed or Hooivork stops.
