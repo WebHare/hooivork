@@ -17,8 +17,14 @@ in the chat, in your own browser, and Claude can't see into it.
   (see "Layout" in [ui.md](ui.md)). When the browser opens while you look at the conversation, it switches to the
   Browser tab. When it closes while that tab is shown, it switches back to the chat. Which tab is shown is kept per conversation while the page is loaded. The message box stays
   below both, so you can talk to Claude while you look at the page.
-- It closes with the **×** on its tab (or a middle click on the tab), Claude's `browser_close`, or by itself after 30 minutes in which nobody
-  had its Browser tab open and Claude didn't use it. Stopping or restarting the backend closes all of them.
+- It closes with the **×** on its tab (or a middle click on the tab), Claude's `browser_close`, or by itself when
+  the conversation's **prompt cache expires** (see "Context and prompt cache" in [conversations.md](conversations.md)):
+  the moment the message box covers itself with the "prompt cache expired" overlay. Claude is done with the page for
+  now then, and going on costs writing the whole context to the cache again anyway. It doesn't close by itself while
+  a turn runs, nor while a Browser tab shows it (its screencast, or the native view in the Electron app): then it
+  closes at the first check after that, every 30 seconds. A conversation without a response yet counts as if its cache
+  was written when the browser was last used, with the shortest lifetime (5 minutes). A conversation that is gone
+  (removed) closes its browser at the next check. Stopping or restarting the backend closes all of them.
 - It keeps its cookies, storage and logins in the conversation's folder (`<conversation id>.browser/`, see
   [storage.md](storage.md)), so you log in to a site once per conversation. Conversations don't share them. When it
   opens again without an address, it goes back to where it was when it closed (as long as the backend kept running).
@@ -129,7 +135,10 @@ input ──┘      └── browser.frame, browser.state ──▶ /ws ──
 ```
 
 - `src/server/browser.ts`: `BrowserManager` (the singleton `browsers`) keeps the open browsers by conversation and
-  emits `state` when one opens, navigates, changes its title or size, or closes. `ConversationBrowser` is one of
+  emits `state` when one opens, navigates, changes its title or size, or closes. It closes them when their
+  conversation's prompt cache expires (`closeExpired`), with the expiry from `browserexpiry.ts`: the transcript's, as
+  the context meter works it out (`getContextStats`). It only reads the transcript again once the expiry it knows has
+  passed, as an expiry only moves later. `ConversationBrowser` is one of
   them: a Chrome process with a persistent profile, its page, and a CDP session on it.
 - Chrome is started by Playwright over a pipe (`--remote-debugging-pipe`): there is no debugging port that other
   processes or pages on the machine could reach. The page has no access to Hooivork's cookie, and requests from it to
@@ -159,4 +168,5 @@ work the same: the backend drives the view with the same Playwright code, over C
 
 - Opening the browser yourself, without asking Claude (eg. a button in the conversation).
 - Keeping the open browsers over a restart of the backend.
-- Closing a conversation's browser when the conversation is archived or removed (now it closes when idle).
+- Closing a conversation's browser right away when the conversation is archived (now it closes when its cache
+  expires).

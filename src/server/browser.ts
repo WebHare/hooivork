@@ -35,13 +35,24 @@ interface BrowserHost {
   setSize(size: { width: number; height: number }): Promise<void>;
   /** Close the page (and its Chrome) */
   close(): Promise<void>;
+  /** In the Electron app: whether its view is shown in the Electron window (and so being looked at) */
+  isShown?(): boolean;
 }
 
 /** Gets the frames of a screencast */
 export type FrameSink = (frame: BrowserFrame) => void;
 
-/** The browser is closed after this long without anyone watching it or using it */
-export const idleTimeout = 30 * 60_000;
+/** The shortest lifetime of a prompt cache: a browser whose conversation has no response yet closes this long after
+    it was last used, as if its cache had been written then */
+export const shortestCacheLifetime = 5 * 60_000;
+
+/** What decides when the browsers close by themselves (see browserexpiry.ts) */
+export interface BrowserExpiryPolicy {
+  /** When the conversation's prompt cache expires (ms), null if it has none yet. Throws when the conversation is gone */
+  promptCacheExpiry(convId: string): Promise<number | null>;
+  /** Whether a turn of the conversation runs: its cache doesn't expire meanwhile */
+  isRunning(convId: string): boolean;
+}
 const defaultSize = { width: 1280, height: 800 };
 /** How many console messages and network requests are kept for the browser tools */
 const logLimit = 300;
@@ -121,6 +132,8 @@ export class ConversationBrowser {
   private networkLog: NetworkEntry[] = [];
   private closed = false;
   lastUsed = Date.now();
+  /** When it closes by itself as last worked out (see BrowserManager.closeExpired): it's only worked out again then */
+  expires = 0;
 
   constructor(manager: BrowserManager, workspaceId: string, convId: string, host: BrowserHost, context: BrowserContext, page: Page, cdp: CDPSession) {
     this.manager = manager;
@@ -287,8 +300,9 @@ export class ConversationBrowser {
     this.lastUsed = Date.now();
   }
 
+  /** Someone looks at it: a Browser tab watches its screencast, or shows it natively in the Electron app */
   isWatched() {
-    return this.sinks.size > 0;
+    return this.sinks.size > 0 || Boolean(this.host.isShown?.());
   }
 
   async navigate(url: string) {
@@ -448,13 +462,21 @@ export class ConversationBrowser {
 }
 
 /** The open browsers, one per conversation. Emits "state" (convId, BrowserState | null) whenever one opens, closes,
-    navigates or changes its size */
+    navigates or changes its size.
+    A browser closes by itself when its conversation's prompt cache expires (setExpiryPolicy), unless a turn runs or
+    someone looks at it */
 export class BrowserManager extends EventEmitter {
   private browsers = new Map<string, ConversationBrowser>();
   private opening = new Map<string, Promise<ConversationBrowser>>();
   /** Where each conversation's browser was when it closed, to open it there again */
   private lastUrls = new Map<string, string>();
-  private idleTimer: ReturnType<typeof setInterval> | null = null;
+  private expiryTimer: ReturnType<typeof setInterval> | null = null;
+  private policy: BrowserExpiryPolicy | null = null;
+
+  /** Without one, a browser closes shortestCacheLifetime after its last use */
+  setExpiryPolicy(policy: BrowserExpiryPolicy | null) {
+    this.policy = policy;
+  }
 
   get(convId: string) {
     return this.browsers.get(convId);
@@ -490,7 +512,7 @@ export class BrowserManager extends EventEmitter {
     if (useElectronBrowsers()) {
       const view = await openElectronView(convId, dir);
       context = view.browser.contexts()[0];
-      host = { setSize: async size => view.resize(size.width, size.height), close: () => view.close() };
+      host = { setSize: async size => view.resize(size.width, size.height), close: () => view.close(), isShown: () => view.isShown() };
     } else {
       const launched = await launchChromium(dir);
       context = launched;
@@ -506,8 +528,8 @@ export class BrowserManager extends EventEmitter {
     }
     const browser = new ConversationBrowser(this, workspaceId, convId, host, context, page, cdp);
     this.browsers.set(convId, browser);
-    this.idleTimer ??= setInterval(() => this.closeIdle(), 60_000);
-    this.idleTimer.unref?.();
+    this.expiryTimer ??= setInterval(() => void this.closeExpired(), 30_000);
+    this.expiryTimer.unref?.();
     this.emit("state", convId, browser.getState());
     return browser;
   }
@@ -521,9 +543,9 @@ export class BrowserManager extends EventEmitter {
       this.lastUrls.set(browser.convId, url);
     this.browsers.delete(browser.convId);
     this.emit("state", browser.convId, null);
-    if (!this.browsers.size && this.idleTimer) {
-      clearInterval(this.idleTimer);
-      this.idleTimer = null;
+    if (!this.browsers.size && this.expiryTimer) {
+      clearInterval(this.expiryTimer);
+      this.expiryTimer = null;
     }
   }
 
@@ -531,10 +553,22 @@ export class BrowserManager extends EventEmitter {
     await this.browsers.get(convId)?.close();
   }
 
-  private closeIdle() {
-    for (const browser of this.browsers.values())
-      if (!browser.isWatched() && Date.now() - browser.lastUsed > idleTimeout)
-        void browser.close();
+  /** Close the browsers whose conversation's prompt cache expired, unless a turn runs or someone looks at them. The
+      expiry is only worked out again once the last one known has passed: it only ever moves later */
+  async closeExpired(now = Date.now()) {
+    for (const browser of [...this.browsers.values()]) {
+      if (browser.isWatched() || this.policy?.isRunning(browser.convId) || now < browser.expires)
+        continue;
+      let expires: number | null;
+      try {
+        expires = this.policy ? await this.policy.promptCacheExpiry(browser.convId) : null;
+      } catch {
+        expires = 0; //the conversation is gone
+      }
+      browser.expires = expires ?? browser.lastUsed + shortestCacheLifetime;
+      if (now >= browser.expires)
+        await browser.close();
+    }
   }
 
   async closeAll() {

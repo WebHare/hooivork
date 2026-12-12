@@ -206,6 +206,13 @@ ipcMain.on("hooivork:showBrowser", (event, convId: unknown, rect: unknown) => {
   for (const id of new Set([previous, convId]))
     if (id && views.has(id))
       placeView(views.get(id)!);
+  //While it is shown, someone looks at it: the backend doesn't close it by itself
+  if (previous !== shown?.convId) {
+    if (previous)
+      toBackend({ type: "browser.shown", convId: previous, shown: false });
+    if (shown)
+      toBackend({ type: "browser.shown", convId: shown.convId, shown: true });
+  }
 });
 
 /* --- The conversations' views --- */
@@ -264,6 +271,8 @@ async function openView(convId: string, dir: string) {
     contents.debugger.attach("1.3");
     entry.ready = true;
     placeView(entry);
+    if (shown?.convId === convId) //the Browser tab asked before the view was there
+      toBackend({ type: "browser.shown", convId, shown: true });
   } catch (e) {
     closeView(convId);
     throw e;

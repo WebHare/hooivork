@@ -81,14 +81,23 @@ export interface ElectronView {
   browser: Browser;
   /** The size Browser tabs in browsers ask for, used while the view isn't shown in the Electron window */
   resize(width: number, height: number): void;
+  /** Whether the view is shown in the Electron window */
+  isShown(): boolean;
   close(): Promise<void>;
 }
 
 /** Ask the Electron app for conversation `convId`'s view, with its profile in `dir`, and connect Playwright to it */
 export async function openElectronView(convId: string, dir: string): Promise<ElectronView> {
+  //The app may say the view is shown before it says it is open: the Browser tab may have asked for it already
+  let shown = false;
+  const stopShown = listen(convId, msg => {
+    if (msg.type === "browser.shown")
+      shown = msg.shown;
+  });
   await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
       stop();
+      stopShown();
       reject(new Error("The Electron app did not open the browser"));
     }, 30_000);
     const stop = listen(convId, msg => {
@@ -96,9 +105,10 @@ export async function openElectronView(convId: string, dir: string): Promise<Ele
         return;
       clearTimeout(timer);
       stop();
-      if (msg.error)
+      if (msg.error) {
+        stopShown();
         reject(new Error(`Cannot open the browser: ${msg.error}`));
-      else
+      } else
         resolve();
     });
     send({ type: "browser.open", convId, dir });
@@ -109,11 +119,14 @@ export async function openElectronView(convId: string, dir: string): Promise<Ele
     browser = await chromium.connectOverCDP(new ElectronTransport(convId), { timeout: 30_000 });
   } catch (e) {
     send({ type: "browser.close", convId });
+    stopShown();
     throw e;
   }
+  browser.on("disconnected", stopShown);
   return {
     browser,
     resize: (width, height) => send({ type: "browser.resize", convId, width, height }),
+    isShown: () => shown,
     async close() {
       send({ type: "browser.close", convId });
       await browser.close().catch(() => { });

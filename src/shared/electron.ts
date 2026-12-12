@@ -23,7 +23,10 @@ export type ElectronToBackend =
   /** A CDP message for Playwright from the conversation's view */
   | { type: "browser.cdp"; convId: string; message: CdpMessage }
   /** The view is gone (eg. its renderer crashed) */
-  | { type: "browser.closed"; convId: string };
+  | { type: "browser.closed"; convId: string }
+  /** The view is shown in the Electron window, or not any more: while shown, someone looks at it (it doesn't close by
+      itself then) */
+  | { type: "browser.shown"; convId: string; shown: boolean };
 
 /** A CDP message: a command (id, method), its answer (id, result or error) or an event (method, no id) */
 export interface CdpMessage {
@@ -44,7 +47,7 @@ export function isElectronToBackend(msg: unknown): msg is ElectronToBackend {
   if (typeof msg !== "object" || msg === null)
     return false;
   const { type, convId } = msg as { type?: unknown; convId?: unknown };
-  return typeof convId === "string" && (type === "browser.opened" || type === "browser.cdp" || type === "browser.closed");
+  return typeof convId === "string" && (type === "browser.opened" || type === "browser.cdp" || type === "browser.closed" || type === "browser.shown");
 }
 
 export function isBackendToElectron(msg: unknown): msg is BackendToElectron {

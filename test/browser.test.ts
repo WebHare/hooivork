@@ -239,3 +239,61 @@ test("The Browser tab gets the screencast, also once the browser opens, and its 
   await browsers.close("conv2");
   assert.ok(tab.sent.some(msg => msg.type === "browser.state" && msg.convId === "conv2" && msg.state === null));
 });
+
+test("A browser closes by itself when its conversation's prompt cache expires, unless a turn runs or someone looks", async t => {
+  if (!canBrowse)
+    return t.skip("no browser");
+  const { shortestCacheLifetime } = await import("../src/server/browser.ts");
+  let expiry: number | null = Date.now() + 60_000;
+  let running = false;
+  let gone = false;
+  let lookups = 0;
+  browsers.setExpiryPolicy({
+    promptCacheExpiry: async () => {
+      lookups++;
+      if (gone)
+        throw new Error("No conversation");
+      return expiry;
+    },
+    isRunning: () => running
+  });
+  t.after(() => browsers.setExpiryPolicy(null));
+  const now = Date.now();
+
+  await browsers.open(workspaceId, "expiring", siteUrl);
+  await browsers.closeExpired(now);
+  assert.ok(browsers.get("expiring"), "open while its cache is warm");
+  await browsers.closeExpired(now + 30_000);
+  assert.equal(lookups, 1, "the expiry is only looked up again once it has passed");
+
+  running = true;
+  await browsers.closeExpired(now + 61_000);
+  assert.ok(browsers.get("expiring"), "open while a turn runs");
+  running = false;
+
+  const stop = browsers.get("expiring")!.watch(() => { });
+  await browsers.closeExpired(now + 61_000);
+  assert.ok(browsers.get("expiring"), "open while a Browser tab shows it");
+  stop();
+
+  expiry = now + 120_000; //a turn ended in between: the cache was used again
+  await browsers.closeExpired(now + 61_000);
+  assert.ok(browsers.get("expiring"), "a later expiry keeps it open");
+  await browsers.closeExpired(now + 121_000);
+  assert.equal(browsers.get("expiring"), undefined, "closed once the cache expired");
+
+  //Without a response yet: as if the cache was written at its last use, with the shortest lifetime
+  expiry = null;
+  await browsers.open(workspaceId, "expiring", siteUrl);
+  const lastUsed = browsers.get("expiring")!.lastUsed;
+  await browsers.closeExpired(lastUsed + shortestCacheLifetime - 1000);
+  assert.ok(browsers.get("expiring"));
+  await browsers.closeExpired(lastUsed + shortestCacheLifetime);
+  assert.equal(browsers.get("expiring"), undefined);
+
+  //The conversation is gone
+  gone = true;
+  await browsers.open(workspaceId, "expiring", siteUrl);
+  await browsers.closeExpired(Date.now());
+  assert.equal(browsers.get("expiring"), undefined);
+});
