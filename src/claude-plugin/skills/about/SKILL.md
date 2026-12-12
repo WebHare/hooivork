@@ -34,7 +34,7 @@ The user starts work, goes elsewhere, and Hooivork shows them right away which c
 - **The rest needs nothing from the user right now**: Working, Blocked (Hooivork checks the blocker on a schedule),
   Background task (you continue by yourself when it ends), Done, Draft (a message the user started typing).
 - **The waiting count**: the browser tab's title, its favicon badge and the installed app's dock icon show how
-  many conversations wait for the user, across all workspaces. **Desktop notifications** can tell them when one does.
+  many conversations wait for the user, across all workspaces. **Desktop notifications** can tell them when one does: Hooivork offers them once, when the user sends their first message, and they can be turned on or off in Settings.
 - **All workspaces**: the conversation list can list the conversations of every workspace at once.
 
 So be precise about this status: call `report_open_question` when your turn ends waiting for the user, and not when

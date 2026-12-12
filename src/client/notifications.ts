@@ -32,6 +32,26 @@ export function setNotificationsOn(on: boolean) {
   }
 }
 
+/** Offer notifications once, when the user sends their first message: the moment they start waiting for Claude, and
+    a click or key press, which browsers require for the permission request. Only if the user never chose in Settings
+    (nothing stored yet): what the browser answers is stored, so it isn't asked again. Where the permission is granted
+    already (eg. in the Electron app), they're simply turned on. Call it synchronously from the click or key handler */
+export function offerNotificationsOnce() {
+  try {
+    if (localStorage.getItem(storageKey) !== null)
+      return;
+  } catch {
+    return;
+  }
+  const support = getNotificationSupport();
+  if (support === "granted")
+    setNotificationsOn(true);
+  else if (support === "default")
+    void Notification.requestPermission().then(permission => setNotificationsOn(permission === "granted"), () => {});
+  else
+    setNotificationsOn(false); //denied or unsupported: nothing to offer, and no reason to try again
+}
+
 /** Ask the browser for permission. Must be called from a click (or similar), or browsers ignore it */
 export async function requestNotificationPermission(): Promise<NotificationSupport> {
   if (getNotificationSupport() === "default")
