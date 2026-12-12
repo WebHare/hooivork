@@ -1,0 +1,133 @@
+# The conversation's browser
+
+Each conversation can have a browser of its own: a real Chrome page that runs in the backend. Claude opens and drives
+it with its browser tools, and you see and use the same page in the conversation's **Browser** tab, in any browser
+that shows Hooivork (also a second window, or another computer through a listener). It's meant for work on web
+pages and apps: Claude opens the site you are working on, looks at it, clicks through it, reads the console and the
+network requests, and you watch and take over when you like.
+
+`show_page` (see "Web pages in the chat" in [conversations.md](conversations.md)) is something else: it embeds a page
+in the chat, in your own browser, and Claude can't see into it.
+
+## Opening it
+
+- **Claude opens it** with `browser_open` when you ask for a browser or for a page to be opened, looked at, tested or
+  debugged (the tool server's instructions say so). Hooivork never opens one by itself.
+- While a conversation's browser is open, its pane has two tabs above it: **Chat** and **Browser: \<title\>**. When
+  the browser opens while you look at the conversation, it switches to the Browser tab. When it closes, it switches
+  back to the chat. Which tab is shown is kept per conversation while the page is loaded. The message box stays
+  below both, so you can talk to Claude while you look at the page.
+- It closes with the toolbar's **Close**, Claude's `browser_close`, or by itself after 30 minutes in which nobody
+  had its Browser tab open and Claude didn't use it. Stopping or restarting the backend closes all of them.
+- It keeps its cookies, storage and logins in the conversation's folder (`<conversation id>.browser/`, see
+  [storage.md](storage.md)), so you log in to a site once per conversation. Conversations don't share them. When it
+  opens again without an address, it goes back to where it was when it closed (as long as the backend kept running).
+
+## The Browser tab
+
+- A toolbar with Back, Forward, Reload, the address (Enter goes there; without `http(s)://` it adds `https://`;
+  Escape undoes your edit) and Close. The tab's title is the page's, also when the page changes it without loading
+  (checked every second while the tab is open).
+- Below it the page, as a screencast: the backend sends a JPEG frame whenever the page changes. While the tab is
+  shown, the page is sized to fit it (in CSS pixels). When it is open in several places, the last one to open or
+  resize the tab sets the size, and the others show the page scaled to fit.
+- Your mouse (move, buttons, double click, wheel), keyboard and pasted text go to the page. Click the page first to
+  give it the keyboard (a blue outline shows it has it). F12 stays Hooivork's own. Ctrl+V / Cmd+V pastes your
+  clipboard's text into the page (the browser may ask for permission to read the clipboard).
+- Switching to the Chat tab, or to another conversation, stops the screencast. Coming back shows the last frame until
+  a new one arrives.
+
+### Limitations
+
+- A screencast isn't a native view: scrolling and typing are a bit less smooth than in a real window.
+- Text input methods (IME, eg. for Chinese or Japanese) and dragging files into the page don't work. File pickers
+  don't open.
+- One page per conversation: a link that opens a new tab or window, or a popup, opens in the page itself.
+- Dialogs (`alert`, `confirm`, `prompt`) don't show: alerts are accepted, `confirm` and `prompt` are cancelled. Each
+  is logged in the console (`browser_console`), so Claude can tell.
+- Keyboard shortcuts with Cmd on macOS (eg. Cmd+A to select all) don't do what they do in a real Chrome window.
+- No audio.
+
+## Claude's browser tools
+
+In Hooivork's tool server (`src/server/browsertools.ts`). They all work on the conversation's one page.
+
+| Tool | What it does | Asks permission |
+|---|---|---|
+| `browser_open({ url? })` | Opens the browser (and the Browser tab) at the address, or where it was | No |
+| `browser_navigate({ url? , action? })` | Goes to an address, or `back`, `forward`, `reload`. Reports an HTTP error status | No |
+| `browser_snapshot({ selector? })` | The page (or a part) as its accessibility tree, in YAML: cheaper than a screenshot | No |
+| `browser_screenshot({ full_page? })` | A PNG of the page in view, or of all of it | No |
+| `browser_click({ selector \| x, y, double?, button? })` | Clicks an element (a Playwright selector, eg. `role=button[name="Save"]`) or a point | Yes |
+| `browser_type({ selector?, text, submit? })` | Fills a field (or types at the focus), Enter with `submit` | Yes |
+| `browser_press({ key })` | Presses a key or combination, eg. `Escape`, `Shift+Tab` | Yes |
+| `browser_evaluate({ expression })` | Runs JavaScript in the page, as in the console; returns the result as JSON | Yes |
+| `browser_console({ errors_only?, clear? })` | The console: logs, errors, uncaught exceptions and dialogs (the last 300) | No |
+| `browser_network({ failed_only?, filter? })` | The network requests with their status (the last 300) | No |
+| `browser_close()` | Closes the browser and the tab | No |
+
+- Looking, opening, navigating and closing need no permission (they are in `allowedTools`, see conversations.md).
+  Acting in the page goes through the permission mode like any other tool: the page has your logins, so a click can
+  submit a form, delete something or buy something as you.
+- Only `browser_open` is always loaded. The others are deferred behind ToolSearch until Claude needs them, so
+  conversations that never use a browser don't carry their descriptions in every turn.
+- The tools need the browser to be open: otherwise they answer that Claude should call `browser_open` first.
+- Only `http:` and `https:` addresses (and `about:blank`) can be opened: no `file:`, `javascript:`, `data:` or
+  `chrome:`.
+- Text results are cut off at 40,000 characters.
+
+## Which browser
+
+The backend starts it with Playwright (`playwright-core`, which brings no browser of its own), headless, in this
+order:
+
+1. The Chrome or Chromium at the path in the environment variable `HOOIVORK_BROWSER`, if set.
+2. The installed Google Chrome.
+3. Playwright's own Chromium, if it was installed with `npx playwright install chromium`.
+
+If none of them starts, `browser_open` fails with an error that says so.
+
+## How it works
+
+```
+Claude ─ browser_ tools ─┐
+                         ▼
+     backend: BrowserManager (browser.ts) ── Playwright, over a pipe ──▶ Chrome (headless, one per open conversation)
+        ▲      │
+input ──┘      └── browser.frame, browser.state ──▶ /ws ──▶ Browser tab (BrowserPane.tsx), in every Hooivork window
+```
+
+- `src/server/browser.ts`: `BrowserManager` (the singleton `browsers`) keeps the open browsers by conversation and
+  emits `state` when one opens, navigates, changes its title or size, or closes. `ConversationBrowser` is one of
+  them: a Chrome process with a persistent profile, its page, and a CDP session on it.
+- Chrome is started by Playwright over a pipe (`--remote-debugging-pipe`): there is no debugging port that other
+  processes or pages on the machine could reach. The page has no access to Hooivork's cookie, and requests from it to
+  the backend fail the Origin check like any other site's (see "Access control" in architecture.md).
+- The screencast is CDP's `Page.startScreencast`, started while at least one Browser tab watches the page and stopped
+  when none does. Each frame is acknowledged right away; a WebSocket that still has more than 2 MB to send skips
+  frames, so a slow connection gets fewer frames instead of a growing delay. A tab that starts watching gets the last
+  frame (or a screenshot) right away, because the screencast only sends a frame when the page changes.
+- The Browser tab sends `browser.watch` (the conversation and the tab's size) while it is shown, and `browser.input`
+  with the user's input. The backend checks every field of the input (`isBrowserInput` in `src/shared/browser.ts`)
+  before it passes it on as CDP `Input.*` commands. A `browser.watch` for a conversation without an open browser
+  waits for it: the frames start when Claude opens it. See `src/shared/protocol.ts`.
+- `browser.state` goes to every connection, and on each (re)connect the UI fetches all of them (`listBrowsers`), so
+  every window knows which conversations have a Browser tab (`src/client/browser.ts`).
+- The API has `listBrowsers`, `openBrowser`, `navigateBrowser` (the toolbar) and `closeBrowser`.
+
+### The seam for a native view
+
+Everything above the page goes through CDP. `ConversationPage` (`send` and `on`) is the part of the page the
+screencast and the input need. It is the seam for another implementation: when Hooivork runs in Electron, the page
+could be a `WebContentsView` that the Electron window shows natively over the Browser tab, driven through
+`webContents.debugger`, while browsers keep getting its screencast. The spike in `spikes/electron-webview` (pull
+request #57) found that such a view must stay in the window (off-screen when not shown): a view removed from the
+window stops rendering.
+
+## Not yet
+
+- The native view in Electron (above).
+- Opening the browser yourself, without asking Claude (eg. a button in the conversation).
+- Showing dialogs to the user instead of answering them.
+- Keeping the open browsers over a restart of the backend.
+- Closing a conversation's browser when the conversation is archived or removed (now it closes when idle).

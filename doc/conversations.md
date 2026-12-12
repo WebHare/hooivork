@@ -31,6 +31,10 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   created for each Claude Code process, for the workspace of the conversation):
   - `show_image` shows an image file in the chat (see below), `show_page` embeds a web page in it (see "Web pages in
     the chat").
+  - The `browser_` tools open and drive the conversation's own browser, which the user sees in its Browser tab (see
+    [browser.md](browser.md)). Looking at it, opening, navigating and closing it are in `allowedTools`; clicking,
+    typing, pressing keys and running JavaScript in it are not, and go through the permission mode. Only
+    `browser_open` is always loaded.
   - `add_todo` adds an item to the workspace's todo list (see "Workspace todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
     completes an item by its id, or makes a completed one to do again (`done` false). `add_todo` and

@@ -4,7 +4,8 @@
 
 The window has three columns: the workspaces, the conversations of the selected workspace with the workspace's todo
 list below them, and the selected conversation (its chat log). The borders between the parts can be
-dragged; their sizes are remembered in the browser.
+dragged; their sizes are remembered in the browser. While the conversation's browser is open, Chat and Browser tabs
+above the chat switch between the chat and that browser (see [browser.md](browser.md)).
 
 Each workspace keeps its own selected conversation: switching to another workspace and back selects the
 conversation that was selected there before, also after reloading the page (it is remembered in the

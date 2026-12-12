@@ -53,6 +53,8 @@ import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
+import { browsers } from "./browser.ts";
+import type { BrowserState } from "../shared/browser.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "message" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "archived" | "draft";
@@ -1649,6 +1651,40 @@ export function createAPI(services: Services) {
     async getListeners(): Promise<{ main: Listener | null; listeners: ListenerStatus[] }> {
       const { main = null, listeners } = services.listeners ?? {};
       return { main, listeners: listeners ? await listeners.getStatus() : [] };
+    },
+
+    /** The conversations' open browsers (see doc/browser.md). Changes are pushed as browser.state */
+    async listBrowsers(): Promise<BrowserState[]> {
+      return browsers.list().map(browser => browser.getState());
+    },
+
+    /** Open a conversation's browser (its Browser tab), at `url` or where it was */
+    async openBrowser({ workspaceId, convId, url }: { workspaceId: string; convId: string; url?: string }): Promise<BrowserState> {
+      getChangeableConversation(await readState(), workspaceId, convId);
+      return (await browsers.open(workspaceId, convId, typeof url === "string" && url.trim() ? url : undefined)).getState();
+    },
+
+    /** Go to an address in a conversation's open browser, or back, forward or reload */
+    async navigateBrowser({ convId, url, action }: { convId: string; url?: string; action?: "back" | "forward" | "reload" }) {
+      const browser = browsers.get(String(convId));
+      if (!browser)
+        throw new Error("The browser of this conversation isn't open");
+      if (action === "back")
+        await browser.goBack().catch(() => { }); //a page that doesn't load isn't the API's error: the tab shows it
+      else if (action === "forward")
+        await browser.goForward().catch(() => { });
+      else if (action === "reload")
+        await browser.reload().catch(() => { });
+      else if (typeof url === "string")
+        await browser.navigate(url).catch((e: Error) => {
+          if (/^(Not a valid|Only http)/.test(e.message))
+            throw e;
+        });
+    },
+
+    /** Close a conversation's browser and its Browser tab */
+    async closeBrowser({ convId }: { convId: string }) {
+      await browsers.close(String(convId));
     },
 
     /** Try the extra listeners that failed again (eg. once the network they're on is up) */

@@ -8,6 +8,7 @@
 | [conversations.md](conversations.md) | How Claude conversations are run and shown |
 | [commands.md](commands.md) | Slash commands: Hooivork's own (`src/hooivork.yaml`, their entrypoints, adding one) and Claude Code's |
 | [settings.md](settings.md) | The global settings, changed in the UI, and what each one does |
+| [browser.md](browser.md) | The conversation's browser: the Browser tab, Claude's browser tools, the screencast |
 | [usage.md](usage.md) | The usage meter: Claude's 5-hour, weekly and model-specific plan limits |
 | [notifications.md](notifications.md) | Desktop notifications when a conversation wants you |
 | [vscode-extension.md](vscode-extension.md) | The VS Code extension: one workspace in a VS Code view, on the same backend |
