@@ -5,8 +5,15 @@ don't have to keep an eye on its tab.
 
 ## Turning them on
 
-Notifications are off until you turn them on in **Settings**, with "Show a desktop notification when ...".
+Notifications are off until you turn them on in **Settings**, with "Show a desktop notification when ...", or
+until Hooivork offers them the first time you send a message.
 
+- **Offered once, at your first message.** When you send a message (or start a conversation) and haven't chosen in
+  Settings yet in this browser, Hooivork asks the browser for permission right then: that's when you start waiting
+  for Claude, and browsers only ask from a click or key press. Your answer turns them on or off, and is stored, so
+  it doesn't ask again (you can still change it in Settings). Where the permission is granted already, eg. in the
+  Electron app, which doesn't ask, they're turned on without a question. Where they were denied before, or aren't
+  available, they stay off.
 - Turning them on asks the browser for permission. If you refuse it, or have blocked notifications for Hooivork
   before, the checkbox can't be turned on, and the dialog explains how to allow them in the browser.
 - The setting is kept per browser, in its `localStorage`, not in `settings.yml` like the other settings: the

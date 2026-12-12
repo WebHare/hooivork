@@ -27,6 +27,7 @@ import type { ContextStats, InboxMessage } from "../api.ts";
 import { useInbox } from "../inbox.ts";
 import { InboxBar } from "./InboxBar.tsx";
 import { useStableCallback } from "../stablecallback.ts";
+import { offerNotificationsOnce } from "../notifications.ts";
 
 export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
@@ -132,7 +133,13 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
   const isSending = sending.has(draftKey);
 
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
-  const sendMessage = () => run(async () => {
+  const sendMessage = () => {
+    //Before run(): the browser only asks for permission from within the click or key press
+    if (workspaceId && (message.trim() || attachments.length || files.length || attachedMessages.length))
+      offerNotificationsOnce();
+    return sendTheMessage();
+  };
+  const sendTheMessage = () => run(async () => {
     if ((!message.trim() && !attachments.length && !files.length && !attachedMessages.length) || !workspaceId || sendingRef.current.has(draftKey))
       return;
     const key = draftKey;
