@@ -9,9 +9,18 @@ export interface BrowserState {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** A dialog of the page that waits for an answer (the page is blocked until then) */
+  dialog: BrowserDialog | null;
   /** The size of the page, in CSS pixels. Frames and input coordinates use it */
   width: number;
   height: number;
+}
+
+export interface BrowserDialog {
+  type: string;
+  message: string;
+  /** The text a prompt starts with */
+  defaultValue: string;
 }
 
 /** One frame of the screencast: a JPEG of the page at `width` by `height` CSS pixels (the image itself may be

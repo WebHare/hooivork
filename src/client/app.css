@@ -2206,3 +2206,16 @@ textarea {
   object-fit: contain;
   user-select: none;
 }
+
+.browser__dialog {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: light-dark(#fff4ce, #3d3418);
+
+  .browser__dialog-message {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+  }
+}

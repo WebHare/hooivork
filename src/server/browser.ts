@@ -13,8 +13,8 @@
 
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
-import { chromium, type BrowserContext, type CDPSession, type Page } from "playwright-core";
-import type { BrowserFrame, BrowserInput, BrowserState } from "../shared/browser.ts";
+import { chromium, type BrowserContext, type CDPSession, type Dialog, type Page } from "playwright-core";
+import type { BrowserDialog, BrowserFrame, BrowserInput, BrowserState } from "../shared/browser.ts";
 import { browserSizeRange } from "../shared/browser.ts";
 import { getConversationBrowserDir } from "./config.ts";
 
@@ -99,6 +99,10 @@ export class ConversationBrowser {
   private history = { canGoBack: false, canGoForward: false };
   private loading = false;
   private title = "";
+  /** The dialog that waits for an answer, if any */
+  private dialog: Dialog | null = null;
+  /** Who waits for the next dialog, see nextDialog */
+  private dialogWaiters = new Set<() => void>();
   /** While someone watches: checks the title, which pages also change without loading (document.title) */
   private titleTimer: ReturnType<typeof setInterval> | null = null;
   private consoleLog: ConsoleEntry[] = [];
@@ -129,11 +133,19 @@ export class ConversationBrowser {
     page.on("requestfailed", request => this.log(this.networkLog, {
       time: new Date().toISOString(), method: request.method(), url: request.url(), resourceType: request.resourceType(), status: 0, failure: request.failure()?.errorText ?? "failed"
     }));
-    /* Dialogs would block the page until answered. Nobody answers them here: alerts are accepted, confirm and prompt
-       dismissed (as Cancel), and logged so Claude can tell */
+    /* A dialog (alert, confirm, prompt) blocks the page until it is answered: by Claude (browser_handle_dialog) or the
+       user (the bar in the Browser tab, see handleDialog). Leaving a page (beforeunload) is always allowed */
     page.on("dialog", dialog => {
-      this.log(this.consoleLog, { time: new Date().toISOString(), type: "dialog", text: `${dialog.type()}: ${dialog.message()} (${dialog.type() === "alert" || dialog.type() === "beforeunload" ? "accepted" : "dismissed"})` });
-      void (dialog.type() === "alert" || dialog.type() === "beforeunload" ? dialog.accept() : dialog.dismiss()).catch(() => { });
+      this.log(this.consoleLog, { time: new Date().toISOString(), type: "dialog", text: `${dialog.type()}: ${dialog.message()}` });
+      if (dialog.type() === "beforeunload") {
+        void dialog.accept().catch(() => { });
+        return;
+      }
+      this.dialog = dialog;
+      for (const waiter of this.dialogWaiters)
+        waiter();
+      this.dialogWaiters.clear();
+      this.changed();
     });
     //One page per conversation: a popup or a link to a new tab opens in the page itself
     context.on("page", popup => {
@@ -163,7 +175,48 @@ export class ConversationBrowser {
   }
 
   private async updateTitle() {
-    this.title = await this.page.title().catch(() => this.title);
+    if (!this.dialog) //the page doesn't answer while a dialog is open
+      this.title = await this.page.title().catch(() => this.title);
+  }
+
+  /** The title as last seen: reading it from the page waits while a dialog is open */
+  getTitle() {
+    return this.title;
+  }
+
+  getDialog(): BrowserDialog | null {
+    return this.dialog ? { type: this.dialog.type(), message: this.dialog.message(), defaultValue: this.dialog.defaultValue() } : null;
+  }
+
+  /** Answer the open dialog: accept (with the text for a prompt) or dismiss (Cancel) */
+  /** Runs `action` until it ends or a dialog opens, whichever comes first: an action that opens a dialog
+      (eg. a click on a button that confirms) only ends once the dialog is answered */
+  async untilDialog<T>(action: Promise<T>): Promise<T | void> {
+    let waiter: (() => void) | undefined;
+    const opened = new Promise<void>(resolve => {
+      waiter = resolve;
+      this.dialogWaiters.add(resolve);
+    });
+    action.catch(() => { }); //it may fail after the dialog, when no one waits for it any more
+    try {
+      return await Promise.race([action, opened]);
+    } finally {
+      this.dialogWaiters.delete(waiter!);
+    }
+  }
+
+  async handleDialog(accept: boolean, promptText?: string) {
+    this.touch();
+    const dialog = this.dialog;
+    if (!dialog)
+      throw new Error("There is no dialog open");
+    this.dialog = null;
+    this.log(this.consoleLog, { time: new Date().toISOString(), type: "dialog", text: `${dialog.type()} ${accept ? "accepted" : "dismissed"}` });
+    try {
+      await (accept ? dialog.accept(promptText ?? dialog.defaultValue()) : dialog.dismiss());
+    } finally {
+      this.changed();
+    }
   }
 
   private setLoading(loading: boolean) {
@@ -195,6 +248,7 @@ export class ConversationBrowser {
       url: this.page.url(),
       title: this.title,
       loading: this.loading,
+      dialog: this.getDialog(),
       ...this.history,
       ...this.size
     };

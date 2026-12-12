@@ -3,7 +3,7 @@
    and pasted text back. While the tab is active the page is sized to fit it */
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import type { BrowserFrame, BrowserInput, BrowserState } from "../../shared/browser.ts";
+import type { BrowserDialog, BrowserFrame, BrowserInput, BrowserState } from "../../shared/browser.ts";
 import { api } from "../api.ts";
 import { socket } from "../socket.ts";
 
@@ -165,6 +165,7 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
           onBlur={() => setEditing(false)} />
         <button title="Close the browser. It keeps its cookies and logins" onClick={() => run(() => api.closeBrowser({ convId }))}>Close</button>
       </div>
+      {state.dialog && <BrowserDialogBar convId={convId} dialog={state.dialog} run={run} />}
       <div ref={screen} className="browser__screen" tabIndex={0}
         onMouseDown={e => onMouse(e, "mousePressed")}
         onMouseUp={e => onMouse(e, "mouseReleased")}
@@ -182,6 +183,21 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
           ? <img ref={image} className="browser__frame" src={`data:image/jpeg;base64,${frame.data}`} alt={state.title || state.url} draggable={false} />
           : <div className="empty">Loading…</div>}
       </div>
+    </div>
+  );
+}
+
+/** The dialog (alert, confirm, prompt) the page waits for: answer it here, or Claude does with browser_handle_dialog */
+function BrowserDialogBar({ convId, dialog, run }: { convId: string; dialog: BrowserDialog; run: (action: () => Promise<unknown>) => void }) {
+  const [promptText, setPromptText] = useState(dialog.defaultValue);
+  useEffect(() => setPromptText(dialog.defaultValue), [dialog]);
+  const answer = (accept: boolean) => run(() => api.handleBrowserDialog({ convId, accept, promptText: dialog.type === "prompt" ? promptText : undefined }));
+  return (
+    <div className="pane__bar browser__dialog" role="alertdialog" aria-label={`The page's ${dialog.type}`}>
+      <span className="browser__dialog-message">{dialog.message || `The page shows a ${dialog.type}`}</span>
+      {dialog.type === "prompt" && <input type="text" value={promptText} onChange={e => setPromptText(e.target.value)} onKeyDown={e => e.key === "Enter" && answer(true)} />}
+      <button onClick={() => answer(true)}>OK</button>
+      {dialog.type !== "alert" && <button onClick={() => answer(false)}>Cancel</button>}
     </div>
   );
 }
