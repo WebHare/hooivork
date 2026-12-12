@@ -69,6 +69,8 @@ export interface BrowserRect {
 export interface HooivorkElectron {
   /** Show conversation `convId`'s browser natively at `rect`, or hide it (null). Only one shows at a time */
   showBrowser(convId: string, rect: BrowserRect | null): void;
+  /** Show `count` (the conversations waiting for the user) on the app's dock icon, nothing for 0 */
+  setBadgeCount(count: number): void;
 }
 
 export function isBrowserRect(rect: unknown): rect is BrowserRect {

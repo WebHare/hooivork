@@ -1,6 +1,10 @@
 /* Shows how many conversations wait for you (see listWorkspaces' `waiting`) in the browser tab: in its title, eg.
    "(3) Hooivork", and as a badge on the favicon. An installed app also gets the number on its dock or taskbar icon,
-   where the browser supports that. See doc/ui.md */
+   where the browser supports that, and so does the Electron app. See doc/ui.md */
+
+import type { HooivorkElectron } from "../shared/electron.ts";
+
+const electron = (window as { hooivorkElectron?: HooivorkElectron }).hooivorkElectron;
 
 const appName = "Hooivork";
 const iconUrl = "/icon.svg";
@@ -71,8 +75,11 @@ export async function showWaitingCount(count: number) {
 
   document.title = count ? `(${count}) ${appName}` : appName;
 
-  //The dock or taskbar badge of an installed app (Chromium-based browsers; others don't have it)
-  if ("setAppBadge" in navigator)
+  //The dock or taskbar badge: the Electron app's (through its preload), or that of an installed web app
+  //(Chromium-based browsers; others don't have it)
+  if (electron)
+    electron.setBadgeCount(count);
+  else if ("setAppBadge" in navigator)
     (count ? navigator.setAppBadge(count) : navigator.clearAppBadge()).catch(() => {});
 
   const href = count ? await drawBadgedIcon(count) : iconUrl;

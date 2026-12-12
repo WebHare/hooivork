@@ -232,6 +232,14 @@ function placeView(entry: ConversationView) {
   }
 }
 
+/* The dock icon's badge: the number of conversations waiting for the user (src/client/attentionbadge.ts). Electron
+   doesn't have the page's navigator.setAppBadge, which an installed web app uses for it */
+ipcMain.on("hooivork:setBadgeCount", (event, count: unknown) => {
+  if (!window || event.sender !== window.webContents || typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > 99_999)
+    return;
+  app.setBadgeCount(count);
+});
+
 ipcMain.on("hooivork:showBrowser", (event, convId: unknown, rect: unknown) => {
   if (!window || event.sender !== window.webContents || typeof convId !== "string")
     return;
