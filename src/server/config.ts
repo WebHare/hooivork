@@ -115,6 +115,13 @@ export function getConversationFilesDir(workspaceId: string, convId: string) {
   return path.join(getWorkspaceDir(workspaceId), "conversations", `${convId}.files`);
 }
 
+/** The profile of a conversation's browser (cookies, storage, cache), see browser.ts */
+export function getConversationBrowserDir(workspaceId: string, convId: string) {
+  if (!isValidConversationId(convId))
+    throw new Error(`Invalid conversation id '${convId}'`);
+  return path.join(getWorkspaceDir(workspaceId), "conversations", `${convId}.browser`);
+}
+
 /** The history of the checks of a conversation's blockers, a folder per blocker (see blockers.ts) */
 export function getBlockersDir(workspaceId: string, convId: string) {
   if (!isValidConversationId(convId))

@@ -1,7 +1,9 @@
 /* The selected conversation: a chat with the message box below it. With a draft for a new conversation
-   selected (or nothing), the message box (MessageBox) starts a new one */
+   selected (or nothing), the message box (MessageBox) starts a new one. While the conversation's browser is open
+   (see doc/browser.md), tabs above switch between the chat and the Browser tab: it switches to the Browser tab by
+   itself when the browser opens */
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ContextStats, type FolderRow } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { restoreToDraft } from "../drafts.ts";
@@ -14,6 +16,8 @@ import { FolderList } from "./FolderList.tsx";
 import { Layout } from "./Layout.tsx";
 import { QuestionBar } from "./QuestionBar.tsx";
 import { MessageBox } from "./MessageBox.tsx";
+import { BrowserPane } from "./BrowserPane.tsx";
+import { useBrowserState } from "../browser.ts";
 import { fromPromptFiles, fromPromptImages } from "./PromptInput.tsx";
 
 export interface ConversationPaneProps {
@@ -69,6 +73,29 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   /** The commit list of the selected git checkout, and the entry shown in it */
   const commitEntries = useCommitEntries(workspaceId, diffFolder, changesRefreshKey);
   const shownCommit = shownEntryKey(commitEntries.entries, selectedCommit);
+  const convId = conversation?.id ?? "";
+  const browser = useBrowserState(conversation?.id);
+  const browserOpen = Boolean(browser);
+  /** The tab shown per conversation: the Browser tab's conversations. The chat for the others */
+  const [browserTabs, setBrowserTabs] = useState<ReadonlySet<string>>(new Set);
+  const showBrowserTab = useCallback((id: string, show: boolean) => setBrowserTabs(tabs => {
+    if (tabs.has(id) === show)
+      return tabs;
+    const changed = new Set(tabs);
+    if (show)
+      changed.add(id);
+    else
+      changed.delete(id);
+    return changed;
+  }), []);
+  //Show the Browser tab when the browser opens (Claude's browser_open, while you look), the chat when it closes
+  const wasOpen = useRef({ convId, open: browserOpen });
+  useEffect(() => {
+    if (wasOpen.current.convId === convId && wasOpen.current.open !== browserOpen)
+      showBrowserTab(convId, browserOpen);
+    wasOpen.current = { convId, open: browserOpen };
+  }, [convId, browserOpen, showBrowserTab]);
+  const browserShown = Boolean(browser) && browserTabs.has(convId);
 
   const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ workspaceId, convId: conversation.id, messageId })))}
@@ -99,10 +126,23 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
     ]}</Layout>
   );
 
+  const conversationView = browser
+    ? <>
+      <div className="conversation__tabs" role="tablist">
+        <button role="tab" aria-selected={!browserShown} className={browserShown ? "" : "conversation__tab--current"} onClick={() => showBrowserTab(convId, false)}>Chat</button>
+        <button role="tab" aria-selected={browserShown} className={browserShown ? "conversation__tab--current" : ""} title={browser.url} onClick={() => showBrowserTab(convId, true)}>
+          Browser{browser.title ? `: ${browser.title}` : ""}
+        </button>
+      </div>
+      <div className="conversation__view" hidden={browserShown}>{changesSection || chat}</div>
+      <div className="conversation__view" hidden={!browserShown}><BrowserPane state={browser} active={browserShown} run={run} /></div>
+    </>
+    : changesSection || chat;
+
   return (
     <div className="pane">
       {conversation
-        ? changesSection || chat
+        ? conversationView
         : <div className="empty">{!workspaceId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation && <BlockerBar conversation={conversation} run={run} />}
       {conversation && <QuestionBar conversation={conversation} run={run} />}

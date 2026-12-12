@@ -2139,3 +2139,70 @@ textarea {
 .welcome__claude {
   margin-bottom: 12px;
 }
+
+/* The Chat and Browser tabs of a conversation whose browser is open (ConversationPane), and the Browser tab
+   (BrowserPane, see doc/browser.md) */
+
+.conversation__tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px 10px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bar);
+
+  button {
+    max-width: 40ch;
+    overflow: hidden;
+    border-bottom: 0;
+    border-radius: 5px 5px 0 0;
+    background: transparent;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .conversation__tab--current {
+    margin-bottom: -1px;
+    border-bottom: 1px solid var(--surface);
+    background: var(--surface);
+  }
+}
+
+.conversation__view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.browser__toolbar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.browser__address {
+  flex: 1;
+  min-width: 0;
+}
+
+.browser__screen {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  background: light-dark(#e4e4e7, #111113);
+  outline: none;
+
+  &:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+}
+
+.browser__frame {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}

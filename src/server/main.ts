@@ -41,6 +41,7 @@ import { findConversation, readState, removeTerminalLogs, setLastMessage } from 
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
 import { createRequestHandler, sendText } from "./http.ts";
+import { browsers } from "./browser.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -144,7 +145,9 @@ async function main() {
     services.usage?.stop();
     services.updates?.stop();
     vite?.stop();
-    process.exit(0);
+    //The conversations' browsers are child processes: don't leave them behind
+    void browsers.closeAll().finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
   }
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

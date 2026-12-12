@@ -9,6 +9,7 @@ VS Code webview ─▶ extension ─┘
                                ├─ api.ts            POST /api/<call>
                                ├─ http.ts           GET /conversation-log/… (and the access control)
                                ├─ push.ts           WebSocket /ws
+                               ├─ browser.ts        the conversations' browsers ──▶ headless Chrome (one per open browser)
                                └─ the UI            dist/client, or in development ──▶ Vite (subprocess)
 ```
 
@@ -20,7 +21,8 @@ WebSocket, and hosts the UI. Node runs the TypeScript sources directly, there is
 Everything that is alive lives in this process, so **restarting it cuts off running Claude turns**. Nothing is
 lost on disk: conversations can be continued (see [conversations.md](conversations.md)).
 
-On SIGINT, SIGTERM or SIGHUP it aborts the running turns, stops Vite and exits.
+On SIGINT, SIGTERM or SIGHUP it aborts the running turns, stops Vite, closes the conversations' browsers (see
+[browser.md](browser.md)) and exits.
 
 ### Restarting the backend
 
@@ -131,6 +133,8 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
+| `browser.ts` | The conversations' browsers: a headless Chrome per conversation with an open browser, its screencast and the user's input (see [browser.md](browser.md)) |
+| `browsertools.ts` | Claude's `browser_` tools on the conversation's browser |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
 
 ## The UI

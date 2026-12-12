@@ -5,6 +5,7 @@ import type { Settings } from "./settings.ts";
 import type { UsageReport } from "./usage.ts";
 import type { UpdateStatus } from "./updates.ts";
 import type { RestartRequest } from "./restart.ts";
+import type { BrowserFrame, BrowserInput, BrowserState } from "./browser.ts";
 
 /** Browser to backend */
 export type ClientMessage =
@@ -12,7 +13,12 @@ export type ClientMessage =
   | { type: "chat.watch"; convId: string | null }
   /** The conversation the user has selected, and whether they can see it (the browser tab isn't
       hidden). Sent again when either changes. Showing a conversation in a visible tab marks it read */
-  | { type: "view"; convId: string | null; visible: boolean };
+  | { type: "view"; convId: string | null; visible: boolean }
+  /** Send the screencast of this conversation's browser (null: of none), also once it opens, and show its page at
+      this size (the Browser tab's, in CSS pixels). Sent again when the size changes. See doc/browser.md */
+  | { type: "browser.watch"; convId: string | null; width: number; height: number }
+  /** The user's mouse, keyboard or pasted text in the Browser tab of this conversation */
+  | { type: "browser.input"; convId: string; input: BrowserInput };
 
 /** Backend to browser */
 export type ServerMessage =
@@ -29,6 +35,10 @@ export type ServerMessage =
   | { type: "updates"; status: UpdateStatus }
   /** Claude asked to restart the backend (the restart_hooivork tool), or that request was answered (null) */
   | { type: "restart.request"; request: RestartRequest | null }
+  /** A conversation's browser opened, navigated or changed (state), or closed (null). Sent to every browser */
+  | { type: "browser.state"; convId: string; state: BrowserState | null }
+  /** A frame of the screencast of the browser this connection watches (browser.watch) */
+  | { type: "browser.frame"; convId: string; frame: BrowserFrame }
   | ChatLiveMessage
   | NotifyMessage
   /** A draft was written by something else than a browser: Claude's draft_new_conversation tool (convId: the id of
