@@ -61,8 +61,8 @@ export interface DraftFile {
 
 /** Why a conversation wants the user's attention. input: a question or permission request. question: a turn ended
     with a question. done: a turn ended. error: it failed (or a blocker stopped). unblocked: a check found a blocker
-    of the conversation resolved */
-export type AttentionKind = "input" | "question" | "done" | "error" | "unblocked";
+    of the conversation resolved. message: another conversation sent it a message (see server/inbox.ts) */
+export type AttentionKind = "input" | "question" | "done" | "error" | "unblocked" | "message";
 
 /** Something happened that the user may want to know about. Sent to every browser; a browser shows it as a desktop
     notification if the user turned those on and isn't looking at Hooivork (see doc/notifications.md) */

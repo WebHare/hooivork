@@ -14,14 +14,16 @@ import { getConversationSessions, parseResumePrompt, type ConversationSession, t
 import { getContextStats } from "./contextstats.ts";
 import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
 import { readEditPatches, type EditPatches } from "./editpatches.ts";
+import { parseConversationMessages, type MessagePart } from "./inbox.ts";
 
 export interface ChatItem {
   key: string;
   /** "image": images Claude showed (show_image), "page": a web page Claude embedded (show_page), "userimage": images
-      the user sent along with a message, "summary":
+      the user sent along with a message, "message": a message from another conversation that the user sent along with
+      theirs (see inbox.ts), "summary":
       the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep),
       "thinking": the summary of Claude's thinking, shown only with the setting showThinking */
-  role: "user" | "userimage" | "assistant" | "tool" | "image" | "page" | "question" | "notice" | "summary" | "thinking";
+  role: "user" | "userimage" | "message" | "assistant" | "tool" | "image" | "page" | "question" | "notice" | "summary" | "thinking";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
   html: string;
   /** For a message the user typed (role "user"): the id of its transcript entry, to fork the conversation from (see
@@ -191,6 +193,42 @@ export function renderNotice(text: string) {
   return renderUserText(short);
 }
 
+/** A message from another conversation that went along with the user's message: folded, with where it comes from.
+    Its link leads to that conversation */
+export function renderConversationMessage(part: Extract<MessagePart, { kind: "message" }>, folders: readonly string[] = []) {
+  const from = part.link ? `<a href="${escapeHTML(part.link)}">${escapeHTML(part.from || part.convId)}</a>` : escapeHTML(part.from || part.convId);
+  const workspace = part.workspace ? ` <span class="chat-message__workspace">(${escapeHTML(part.workspace)})</span>` : "";
+  const edited = part.edited ? ` <span class="chat-message__edited">· edited by you</span>` : "";
+  return `<details class="chat-message"><summary><span class="tool__name">Message from</span> ${from}${workspace}${edited}</summary>`
+    + `<div class="chat-message__text">${renderMarkdown(part.text, folders)}</div></details>`;
+}
+
+/** The note that told Claude what became of the messages its conversation sent to others */
+function renderSentMessageNote(text: string) {
+  const lines = text.split("\n").filter(line => line.startsWith("- "));
+  return `<details><summary><span class="tool__name">Hooivork</span> told Claude what became of ${lines.length === 1 ? "a message" : `${lines.length} messages`} it sent to other conversations</summary>`
+    + `${lines.map(line => `<div>${escapeHTML(line.slice(2))}</div>`).join("")}</details>`;
+}
+
+/** The items of a text the user sent (`messageId`: its transcript entry, to fork from): their own text, and the
+    messages from other conversations and the note about sent messages that Hooivork added to it (see inbox.ts) */
+export function userTextItems(text: string, key: string, messageId: string | undefined, folders: readonly string[] = []): ChatItem[] {
+  const parts = parseConversationMessages(text);
+  if (!parts)
+    return [{ key, role: "user", html: renderUserText(text), ...messageId && { messageId } }];
+  let ownText = false;
+  return parts.map((part, idx): ChatItem => {
+    const partKey = `${key}-${idx}`;
+    if (part.kind === "message")
+      return { key: partKey, role: "message", html: renderConversationMessage(part, folders) };
+    if (part.kind === "note")
+      return { key: partKey, role: "notice", html: renderSentMessageNote(part.text) };
+    const first = !ownText;
+    ownText = true;
+    return { key: partKey, role: "user", html: renderUserText(part.text), ...first && messageId && { messageId } };
+  });
+}
+
 /** "$0.0123" under a dollar, "$1.23" from a dollar on, with a "+" when the prices of some models aren't known */
 function formatCost(usage: StoredUsage) {
   return `$${usage.costUsd.toFixed(usage.costUsd < 1 ? 4 : 2)}${usage.unpricedModels?.length ? "+" : ""}`;
@@ -341,7 +379,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
         else if (msg.type === "user" && parseResumePrompt(block.text) !== null)
           items.push({ key, role: "summary", html: renderSummaryStep(parseResumePrompt(block.text)!, step, folders) });
         else if (msg.type === "user")
-          items.push({ key, role: "user", html: renderUserText(block.text), messageId: uuid });
+          items.push(...userTextItems(block.text, key, uuid, folders));
         else if (msg.type === "assistant")
           items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
       } else if (block.type === "thinking" && msg.type === "assistant" && block.thinking?.trim()) {

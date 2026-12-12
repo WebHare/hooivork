@@ -70,6 +70,30 @@
   padding: 8px 14px;
 }
 
+/* A message from another conversation that went along with the user's message (see server/inbox.ts): folded */
+.chat__item--message {
+  align-self: flex-end;
+  max-width: 80%;
+  background: light-dark(#fff6dc, #3a3220);
+  border: 1px solid light-dark(#ecd9a0, #5e5030);
+  padding: 6px 14px;
+
+  .chat-message > summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: light-dark(#555, #c0c0c6);
+  }
+
+  .chat-message__workspace,
+  .chat-message__edited {
+    color: light-dark(#777, #a0a0a6);
+  }
+
+  .chat-message__text > :last-child {
+    margin-bottom: 0;
+  }
+}
+
 .chat__item--assistant {
   align-self: stretch;
   background: var(--surface);

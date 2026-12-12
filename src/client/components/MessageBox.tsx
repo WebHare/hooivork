@@ -1,6 +1,7 @@
 /* The message box below the selected conversation (or, without one, the box that starts a new conversation), with
    the footer below it: the permission mode and model, the usage meter and Send. It keeps the drafts of the message
-   box (drafts.ts) and the permission mode and model for new conversations.
+   box (drafts.ts) and the permission mode and model for new conversations. Above it, the messages from other
+   conversations that wait in the conversation or draft (InboxBar), and the ones you attached are chips in it.
 
    It is a component of its own so that typing only rerenders the message box: its draft is its state, and
    rerendering the whole ConversationPane on each key (the chat, the diff) made typing lag */
@@ -16,13 +17,16 @@ import { lastUsed } from "../../shared/settings.ts";
 import { useSettings } from "../settings.ts";
 import { useStoredState } from "../storedstate.ts";
 import { ModelSelect, PermissionModeSelect, validDefaults, type NewConversationDefaults } from "./ConversationDialog.tsx";
-import { PromptInput, toPromptFiles, toPromptImages } from "./PromptInput.tsx";
+import { PromptInput, toPromptFiles, toPromptImages, type AttachedMessage } from "./PromptInput.tsx";
 import { describeSendKey, isSendKey } from "./SettingsDialog.tsx";
 import { UsageMeter } from "./UsageMeter.tsx";
 import { ContextMeter } from "./ContextMeter.tsx";
 import { CacheExpiredOverlay, useCacheExpiredOverlay } from "./CacheExpiredOverlay.tsx";
 import { CommandMenu, useCommandMenu } from "./CommandMenu.tsx";
-import type { ContextStats } from "../api.ts";
+import type { ContextStats, InboxMessage } from "../api.ts";
+import { useInbox } from "../inbox.ts";
+import { InboxBar } from "./InboxBar.tsx";
+import { useStableCallback } from "../stablecallback.ts";
 
 export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
@@ -92,6 +96,18 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
   const overlayButton = useRef<HTMLButtonElement>(null);
   /** The hidden file input of the message box, opened by the Attach button in the footer */
   const fileInput = useRef<HTMLInputElement>(null);
+  /** The messages from other conversations that wait in the selected conversation or draft: cards above the message
+      box, or chips in it when you attached them (they go along with the message) */
+  const inbox = useInbox(workspaceId);
+  const inboxTarget = conversation?.id ?? draftId;
+  const waiting = inboxTarget ? inbox.filter(message => message.target === inboxTarget) : [];
+  const cards = waiting.filter(message => !message.attached);
+  const attachedMessages = waiting.filter(message => message.attached);
+  const chips: AttachedMessage[] = attachedMessages.map(message => ({
+    id: message.id,
+    label: `Message from ${message.from.name || "another conversation"}${message.editedText !== null ? " (edited)" : ""}`,
+    title: message.editedText ?? message.text
+  }));
 
   useEffect(() => {
     if (!focusRequest || focusRequest === handledFocusRequest.current)
@@ -117,7 +133,7 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
 
   /** Send the message to the selected conversation. Without one, it starts a new conversation */
   const sendMessage = () => run(async () => {
-    if ((!message.trim() && !attachments.length && !files.length) || !workspaceId || sendingRef.current.has(draftKey))
+    if ((!message.trim() && !attachments.length && !files.length && !attachedMessages.length) || !workspaceId || sendingRef.current.has(draftKey))
       return;
     const key = draftKey;
     sendingRef.current.add(key);
@@ -134,7 +150,7 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     const sent = { workspaceId, convId: conversation?.id ?? draftId };
     //One of Hooivork's commands that runs in the browser (eg. /restart, see hooivork.yaml): instead of sending it.
     //Not with attachments: then it goes to Claude
-    const command = attachments.length || files.length ? null : matchCommand(clientCommands.map(c => ({ ...c.definition, run: c.run })), message);
+    const command = attachments.length || files.length || attachedMessages.length ? null : matchCommand(clientCommands.map(c => ({ ...c.definition, run: c.run })), message);
     if (command) {
       await command.command.run({
         args: command.args,
@@ -149,11 +165,12 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     }
     const images = toPromptImages(attachments);
     const sentFiles = toPromptFiles(attachments);
+    const inboxIds = attachedMessages.map(attached => attached.id);
     if (conversation) {
-      await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles });
+      await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles, inboxIds });
       draft.clear(sent);
     } else {
-      const newConvId = await api.startConversation({ workspaceId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId } });
+      const newConvId = await api.startConversation({ workspaceId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId, inboxIds } });
       setOneOff({});
       draft.clear(sent);
       onStarted(newConvId);
@@ -161,6 +178,22 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
   };
 
   const canSend = Boolean(workspaceId) && (conversation ? conversation.canSend : true) && !cacheExpired.covered && !isSending;
+  /** Send now on a message's card sends it right away only when that can't cut in on anything: the message box is
+      empty and no turn runs. Otherwise it attaches it */
+  const canSendNow = canSend && !message.trim() && !attachments.length && !files.length && !attachedMessages.length && !conversation?.canStop;
+  const sendNow = useStableCallback((incoming: InboxMessage) => void run(async () => {
+    const ids = { workspaceId, messageId: incoming.id };
+    if (!canSendNow)
+      return await api.setInboxMessageAttached({ ...ids, attached: true });
+    if (conversation)
+      await api.sendMessage({ workspaceId, convId: conversation.id, text: "", inboxIds: [incoming.id] });
+    else if (draftId) {
+      const newConvId = await api.startConversation({ workspaceId, prompt: "", ...newConversationDefaults, draftId, inboxIds: [incoming.id] });
+      setOneOff({});
+      draft.clear({ workspaceId, convId: draftId });
+      onStarted(newConvId);
+    }
+  }));
 
   /* The footer below the message box: the selected Claude conversation's permission mode and model, which change it
      right away, or without a selected conversation the defaults for new conversations */
@@ -179,7 +212,8 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     draft.textareaRef.current?.focus();
   } });
 
-  return (
+  return (<>
+    <InboxBar workspaceId={workspaceId} messages={cards} canSendNow={canSendNow} onSendNow={sendNow} run={run} />
     <div className="pane__bar pane__bar--bottom">
       <div className="message__input">
         <div className="message__covered" inert={cacheExpired.covered}>
@@ -194,6 +228,7 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
                 draft.onChange(text);
             }} onSelect={draft.onSelect}
             fileInputRef={fileInput} files={files} onRemoveFile={file => void run(() => removeDraftFile({ workspaceId, convId: draftId }, file.name))}
+            messages={chips} onRemoveMessage={chip => void run(() => api.setInboxMessageAttached({ workspaceId, messageId: chip.id, attached: false }))}
             attachments={attachments} onAttachmentsChange={update => {
               if (!conversation && !draftId)
                 writeDraft({ workspaceId, convId: onNewConversation() }, { attachments: update([]) });
@@ -239,8 +274,8 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
         {claudeConversation && context && <ContextMeter context={context.stats} running={context.running} />}
         {/* The account the conversation runs with, or a new one would */}
         <UsageMeter account={claudeConversation ? claudeConversation.account : workspaceAccount} />
-        <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length)} onClick={() => void sendMessage()}>Send</button>
+        <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length && !attachedMessages.length)} onClick={() => void sendMessage()}>Send</button>
       </div>
     </div>
-  );
+  </>);
 }

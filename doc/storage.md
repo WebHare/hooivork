@@ -22,6 +22,9 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   models.json                        the context window Claude Code last reported per model (the backend writes this)
   workspaces.yml                     the workspaces and their folders
   token                              the access token
+  inbox.yml                          the messages between conversations, see below
+  inbox/
+    <message id>/                    the files attached to such a message, see below
   workspaces/
     <workspace id>/                       everything else of one workspace
       conversations.yml              its conversations, see "workspaces.yml" below
@@ -81,6 +84,17 @@ is sent (`src/server/promptfiles.ts`): at most 20 per message, of at most 10 MB 
 last part of their name, with ` (2)`, ` (3)` … when the folder has that name already. They stay as long as the
 conversation, like the files of a draft. Only the files of a queued message you cancel are deleted again (and the
 folder, if that leaves it empty).
+
+`inbox.yml` holds the **messages between conversations** (see "Messages between conversations" in
+[conversations.md](conversations.md)), for all workspaces in one file, as a message can go from one workspace to
+another. `messages`: the ones that wait, each with its `id` (12 hex digits), the `workspaceId` and `target` (a
+conversation id, or a draft's id `new-<hex>`) it waits in, `from` (workspace, conversation and its name), `text`,
+`received`, and as the user handles it `editedText`, `editing`, `attached` and a `newer` version. `history`: a
+record per message sent (who to, a snippet, and once it's handled its `outcome` and whether the sender was told), for
+`list_sent_messages`; records of handled messages are kept for 14 days. Files attached to a message are copied (with
+the limits of a draft's attachments) to `inbox/<message id>/`, and when the message is sent along they are stored with
+the conversation like files sent with a message (below); a message that is dismissed or replaced takes its folder
+with it. Written by `src/server/inbox.ts` only, one write at a time and atomically (through `inbox.yml.tmp`).
 
 Claude's transcripts are not here. Claude Code keeps them itself in `~/.claude/projects/`; a conversation only
 records its session id. What the workspace's folder does hold is a readable log of each Claude conversation, one

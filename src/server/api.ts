@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { findForkPoint, getContextTokens, readTranscript, renderSummaryStep, sessionsToChatItems, renderUserText, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, getContextTokens, readTranscript, renderSummaryStep, sessionsToChatItems, userTextItems, type ChatItem } from "./chatmodel.ts";
 import { getConversationSessions, parseResumePrompt, type SummaryResume } from "./summaryresume.ts";
 import { findCommand } from "./commands.ts";
 import type { SlashCommandSource } from "./slashcommands.ts";
@@ -26,7 +26,9 @@ import { randomBytes } from "node:crypto";
 import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
-import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles } from "./promptfiles.ts";
+import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
+import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type InboxSummary, type OutgoingInboxMessage } from "./inbox.ts";
+import type { SentFile } from "../shared/files.ts";
 import { getBaseUrl, homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
@@ -53,7 +55,7 @@ import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
-export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "archived" | "draft";
+export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "message" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "archived" | "draft";
 
 const statusLabels: Record<StatusKey, string> = {
   resume: "Resume",
@@ -61,6 +63,7 @@ const statusLabels: Record<StatusKey, string> = {
   input: "Needs your input",
   question: "Has a question",
   unblocked: "Unblocked",
+  message: "Message waiting",
   unread: "Unread",
   background: "Background task",
   blocked: "Blocked",
@@ -115,7 +118,8 @@ const resumeLabels: Record<TurnState, string> = {
 /** A resolved or stopped blocker that waits for you */
 const isEnded = (blocker: Blocker) => blocker.state === "resolved" || blocker.state === "stopped";
 
-function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): StatusKey {
+/** `messages`: how many messages from other conversations wait in it (see inbox.ts) */
+function getStatus(conv: Conversation, live: LiveState, hasRun: boolean, messages: number): StatusKey {
   if (live.requests.length)
     return "input";
   if (live.running)
@@ -131,6 +135,8 @@ function getStatus(conv: Conversation, live: LiveState, hasRun: boolean): Status
     return "unblocked";
   if (blockers.some(b => b.state === "proposed")) //you have to accept or reject it
     return "question";
+  if (messages) //you send it along or dismiss it
+    return "message";
   if (live.background.length)
     return "background";
   if (blockers.some(b => b.state === "active"))
@@ -151,21 +157,24 @@ function withDraft<T extends { status: StatusKey; label: string; detail: string 
 }
 
 /** The status of a Claude conversation, with its label and detail: what Claude wants, what the background tasks do,
-    or the summaries of the blockers */
-function getClaudeStatus(conv: Conversation, conversations: ConversationRunner) {
+    the summaries of the blockers, or where the messages that wait in it come from (`inbox`, see getInboxSummary) */
+function getClaudeStatus(conv: Conversation, conversations: ConversationRunner, inbox: InboxSummary) {
   const live = conversations.getLive(conv.id);
-  const status = getStatus(conv, live, conversations.hasRun(conv.id));
+  const messages = inbox.get(conv.id);
+  const status = getStatus(conv, live, conversations.hasRun(conv.id), messages?.count ?? 0);
   const blockers = openBlockers(conv);
   const active = blockers.filter(b => b.state === "active");
   const label = status === "resume" ? `Resume - ${resumeLabels[conv.turnState!]}`
     : status === "background" && live.background.length > 1 ? `${live.background.length} background tasks`
     : status === "unblocked" && !blockers.some(b => b.state === "resolved") ? "Blocker stopped"
     : status === "blocked" && active.length > 1 ? `${active.length} blockers`
+    : status === "message" && messages!.count > 1 ? `${messages!.count} messages waiting`
     : statusLabels[status];
   const detail = status === "question" ? conv.question ?? `accept blocker ${blockers.find(b => b.state === "proposed")?.summary ?? ""}`
     : status === "background" ? live.background.join("; ")
     : status === "unblocked" ? blockers.filter(isEnded).map(b => b.summary).join("; ")
     : status === "blocked" ? active.map(b => b.summary).join("; ")
+    : status === "message" ? `from ${messages!.sources.join(", ")}`
     : "";
   return { status, label, detail, live };
 }
@@ -229,11 +238,12 @@ function getArchiveProblem(newDrafts: number, statuses: StatusKey[]): string {
     as unread, unless it has to be resumed, needs input, has a question or is working. A dismissed one counts as done */
 /* "draft": the workspace has drafts for new conversations. Below what waits for you and what Claude is working on:
    it's yours to finish, but doesn't count as waiting */
-const workspaceStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "unread", "working", "draft", "background", "blocked", "error", "done", "new"];
+const workspaceStatusOrder: StatusKey[] = ["resume", "input", "question", "unblocked", "message", "unread", "working", "draft", "background", "blocked", "error", "done", "new"];
 const workspaceStatusLabels: Partial<Record<StatusKey, string>> = { working: "Working" };
 
-/** The statuses with which a conversation waits for you: a turn to resume, a permission request or a question */
-const waitingStatuses: StatusKey[] = ["resume", "input", "question", "unblocked"];
+/** The statuses with which a conversation waits for you: a turn to resume, a permission request, a question, an
+    ended blocker or a message from another conversation */
+const waitingStatuses: StatusKey[] = ["resume", "input", "question", "unblocked", "message"];
 
 /** A conversation waits for you when it has one of those statuses, or when it is unread and not working */
 function isWaiting(status: StatusKey, unread: boolean) {
@@ -243,7 +253,7 @@ function isWaiting(status: StatusKey, unread: boolean) {
 function rankStatus(status: StatusKey, unread: boolean) {
   if (status === "dismissed")
     status = "done";
-  return workspaceStatusOrder.indexOf(unread && !["resume", "input", "question", "unblocked", "working"].includes(status) ? "unread" : status);
+  return workspaceStatusOrder.indexOf(unread && !["resume", "input", "question", "unblocked", "message", "working"].includes(status) ? "unread" : status);
 }
 
 function checkWorkFolder(workFolder: WorkFolder): WorkFolder {
@@ -439,6 +449,32 @@ export interface AccountInfo {
 const hooivorkVersion = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const backendStarted = new Date().toISOString();
 
+/** The files to store with a message: the user's own (`files`), then those of the messages from other conversations
+    that go along with it */
+function withOutgoingFiles(files: CheckedFile[], outgoing: OutgoingInboxMessage[]): CheckedFile[] {
+  return [...files, ...outgoing.flatMap(message => message.files)];
+}
+
+/** The text Claude gets: the user's own `text`, then each message from another conversation that goes along with it
+    (in a block that says where it comes from, see formatConversationMessage), then `note` (see formatSenderNote).
+    `stored`: the files as storePromptFiles stored them, the user's own first (`ownFiles` of them), then those of the
+    messages in their order: the names they got */
+function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingInboxMessage[], stored: SentFile[], ownFiles: number, note = "") {
+  let next = ownFiles;
+  const blocks = outgoing.map(({ message, edited, text: messageText, files }) => {
+    const fileNames = stored.slice(next, next += files.length).map(file => file.name);
+    const workspace = state.workspaces.find(w => w.id === message.from.workspaceId);
+    const name = findConversation(state, message.from.convId)?.name || message.from.name;
+    return formatConversationMessage({
+      source: { ...message.from, name },
+      workspaceTitle: workspace?.title ?? "",
+      link: conversationUrl(getBaseUrl(), { workspaceId: message.from.workspaceId, convId: message.from.convId }),
+      text: messageText, edited, fileNames
+    });
+  });
+  return [text.trim() ? text : "", ...blocks, note].filter(Boolean).join("\n\n");
+}
+
 /** Starts of conversations (see startConversation) run one after another. Two starts from the same draft would otherwise
     both see its conversation id as free and both take it */
 let startTail: Promise<void> = Promise.resolve();
@@ -455,12 +491,13 @@ export function createAPI(services: Services) {
   const api = {
     async listWorkspaces() {
       const state = await readState();
+      const inbox = await getInboxSummary();
       //In the order of the list (see order.ts)
       return await Promise.all(getListOrder(state.workspaces, workspaceDefaultOrder).map(async workspace => {
         //Archived conversations are done with, and so is an archived workspace: they don't count
         const active = workspace.archived ? [] : workspace.conversations.filter(conv => !conv.archived);
         const drafts = await getDraftSummary(workspace.id);
-        const plain = active.map(conv => getClaudeStatus(conv, conversations));
+        const plain = active.map(conv => getClaudeStatus(conv, conversations, inbox));
         const statuses = plain.map((s, idx) => withDraft(s, drafts.withText.has(active[idx].id)));
         const working = statuses.filter(s => s.status === "working").length;
         const unread = active.filter(conv => conv.unread).length;
@@ -470,8 +507,9 @@ export function createAPI(services: Services) {
           ranks.push(workspaceStatusOrder.indexOf("draft"));
         const best = Math.min(...ranks);
         const status: StatusKey | "" = workspace.archived ? "archived" : workspaceStatusOrder[best] ?? "";
-        /** For a blocked or unblocked workspace: the summaries of the blockers, of the conversations with that status */
-        const statusDetail = status === "blocked" || status === "unblocked"
+        /** For a blocked or unblocked workspace: the summaries of the blockers, of the conversations with that status.
+            With waiting messages: where they come from */
+        const statusDetail = status === "blocked" || status === "unblocked" || status === "message"
           ? statuses.filter(s => s.status === status).map(s => s.detail).filter(Boolean).join("; ")
           : "";
         return {
@@ -548,10 +586,11 @@ export function createAPI(services: Services) {
     /** What a restart would cut off now: the conversations with a running turn or background task */
     async getRestartImpact(): Promise<RestartImpact> {
       const impact: RestartImpact = { conversations: [] };
+      const inbox = await getInboxSummary();
       for (const workspace of (await readState()).workspaces)
         for (const conv of workspace.conversations)
           //A running turn (also one that waits for an answer), or a background task that outlived its turn
-          if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations).status === "background")
+          if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations, inbox).status === "background")
             impact.conversations.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
       return impact;
     },
@@ -784,17 +823,19 @@ export function createAPI(services: Services) {
         state.workspaces = state.workspaces.filter(t => t.id !== workspaceId);
       });
       await rm(getWorkspaceDir(workspaceId), { recursive: true, force: true });
+      await dropWorkspaceInboxMessages(workspaceId);
     },
 
     async listConversations({ workspaceId }: { workspaceId: string }) {
       const workspace = getWorkspace(await readState(), workspaceId);
       const settings = await readSettings();
       const drafts = await getDraftSummary(workspaceId);
+      const inbox = await getInboxSummary();
       //In the order of the list (see order.ts)
       return await Promise.all(getListOrder(workspace.conversations, conversationDefaultOrder).map(async conv => {
         //An archived workspace makes everything in it read-only, like an archived conversation
         const archivedSince = conv.archived || workspace.archived || "";
-        const claudeStatus = getClaudeStatus(conv, conversations);
+        const claudeStatus = getClaudeStatus(conv, conversations, inbox);
         const { live, status: baseStatus } = claudeStatus; //what you can do with it ignores the draft, see withDraft
         const { status, label, detail } = withDraft(claudeStatus, drafts.withText.has(conv.id));
         return {
@@ -866,11 +907,12 @@ export function createAPI(services: Services) {
       if (pending) {
         //The summary a new session starts from (/resume-after-summary) is shown as a step, like the transcript's
         const summary = parseResumePrompt(pending);
-        const item: ChatItem = summary !== null
-          ? { key: "pending", role: "summary", html: renderSummaryStep(summary, getPendingStep(conv.summaryResumes?.at(-1), sessions), folders) }
-          : { key: "pending", role: "user", html: renderUserText(pending) };
-        if (items.findLast(found => found.role === item.role)?.html !== item.html)
-          items.push(item);
+        const pendingItems: ChatItem[] = summary !== null
+          ? [{ key: "pending", role: "summary", html: renderSummaryStep(summary, getPendingStep(conv.summaryResumes?.at(-1), sessions), folders) }]
+          : userTextItems(pending, "pending", undefined, folders);
+        const first = pendingItems[0];
+        if (first && items.findLast(found => found.role === first.role)?.html !== first.html)
+          items.push(...pendingItems);
       }
       return { convId, transcriptVersion: live.transcriptVersion, items, context, turns };
     },
@@ -897,7 +939,7 @@ export function createAPI(services: Services) {
         are any. The files are stored with the conversation, and their paths are added to the prompt.
         `draftId`: the draft for a new conversation it is started from. That draft is removed, and its files go to the
         conversation: their paths are added to the prompt, the images among them are sent along too */
-    async startConversation(data: { workspaceId: string; prompt: string; images?: PromptImage[]; files?: PromptFile[]; name?: string; permissionMode?: string; model?: string; draftId?: string }) {
+    async startConversation(data: { workspaceId: string; prompt: string; images?: PromptImage[]; files?: PromptFile[]; name?: string; permissionMode?: string; model?: string; draftId?: string; inboxIds?: string[] }) {
       using lock = await startLock();
       void lock;
       const images = checkPromptImages(data.images);
@@ -907,12 +949,16 @@ export function createAPI(services: Services) {
       const command = await findCommand(prompt);
       if (command?.command)
         throw new Error(`/${command.definition.name} is for a conversation that has started: send it to that conversation`);
+      if (data.inboxIds !== undefined && !data.draftId)
+        throw new Error("Messages from other conversations can only go along from a draft they wait in");
       if (!prompt.trim() && !images.length && !sentFiles.length && !data.draftId)
         throw new Error("A conversation needs a prompt");
       checkPermissionMode(data.permissionMode);
       checkModel(data.model);
       const startState = await readState();
       checkNotArchived(getWorkspace(startState, data.workspaceId));
+      //The messages from other conversations that wait in the draft, attached by the user
+      const outgoing = data.draftId ? await getOutgoingInboxMessages(data.workspaceId, data.draftId, data.inboxIds) : [];
       //A draft for a new conversation has its conversation id already (see shared/links.ts), so links to it lead here.
       //Unless another conversation has it: eg. every workspace's draft from older versions had the same id
       const draftConvId = data.draftId ? conversationIdOfDraft(data.draftId) : "";
@@ -926,7 +972,8 @@ export function createAPI(services: Services) {
       //A title given now wins over the draft's
       const name = data.name?.trim() || draft.name;
       const draftImages = draftFiles.length ? (await describeHandedOverFiles(draftFiles, images.length)).images : [];
-      const stored = await savePromptFiles(data.workspaceId, convId, sentFiles);
+      const stored = await savePromptFiles(data.workspaceId, convId, withOutgoingFiles(sentFiles, outgoing));
+      prompt = composeMessage(startState, prompt, outgoing, stored, sentFiles.length);
       if (draftFiles.length || stored.length) {
         const described = describeSentFiles([...draftFiles, ...stored].map(file => file.path), draftImages.length > 0);
         prompt = prompt.trim() ? `${prompt}\n\n${described}` : described;
@@ -954,6 +1001,10 @@ export function createAPI(services: Services) {
         touchWorkspace(workspace);
       });
       conversations.startTurn({ workspaceId: data.workspaceId, convId, sessionId: "", cwd: startFolder, claudeConfigDir, additionalDirectories: additional, prompt, images, model: data.model ?? "", permissionMode: data.permissionMode ?? "" });
+      await markInboxMessagesSent(outgoing);
+      //The other messages that waited in the draft now wait in the conversation
+      if (data.draftId)
+        await retargetInboxMessages(data.draftId, data.workspaceId, convId);
       return convId;
     },
 
@@ -1040,14 +1091,16 @@ export function createAPI(services: Services) {
 
     /** Send a message to a Claude conversation, with images and other files. The files are stored with the
         conversation, and Claude gets their paths below the text */
-    async sendMessage({ workspaceId, convId, text, images: sentImages, files: sentFiles }: { workspaceId: string; convId: string; text: string; images?: PromptImage[]; files?: PromptFile[] }) {
+    async sendMessage({ workspaceId, convId, text, images: sentImages, files: sentFiles, inboxIds }: { workspaceId: string; convId: string; text: string; images?: PromptImage[]; files?: PromptFile[]; inboxIds?: string[] }) {
       const images = checkPromptImages(sentImages);
       const checkedFiles = checkPromptFiles(sentFiles);
-      if (!text.trim() && !images.length && !checkedFiles.length)
+      //The messages from other conversations that the user attached (or sent with Send now): they go along
+      const outgoing = await getOutgoingInboxMessages(workspaceId, convId, inboxIds);
+      if (!text.trim() && !images.length && !checkedFiles.length && !outgoing.length)
         return;
       //One of Hooivork's own commands (see hooivork.yaml and commands.ts), eg. /blocked: it runs instead of the turn.
-      //It may refuse the message right away
-      const found = await findCommand(text);
+      //It may refuse the message right away. Not with messages from other conversations: then it goes to Claude
+      const found = outgoing.length ? null : await findCommand(text);
       const command = found?.command?.({ args: found.args, images, files: checkedFiles, conversations }) ?? null;
       const conv = await updateState(state => {
         const found = getConversation(state, workspaceId, convId);
@@ -1061,12 +1114,15 @@ export function createAPI(services: Services) {
       //A conversation stays in the folder it started in (Claude keeps its transcripts per folder), but gets the
       //workspace's other folders as they are now
       //Before the additional folders are determined: the folder with the files is one of them once it exists
-      const files = await savePromptFiles(workspaceId, convId, checkedFiles);
+      const files = await savePromptFiles(workspaceId, convId, withOutgoingFiles(checkedFiles, outgoing));
       const additional = await getAdditionalFolders(workspaceId, convId, conv.cwd);
+      //What became of the messages this conversation sent to others, that it wasn't told yet (see takeSenderNotes)
+      const notes = command ? [] : await takeSenderNotes(convId);
+      const prompt = command ? text : composeMessage(await readState(), text, outgoing, files, checkedFiles.length, notes.length ? formatSenderNote(notes) : "");
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt: text, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
+      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
       try {
         if (command)
           await command.run(turn);
@@ -1076,6 +1132,7 @@ export function createAPI(services: Services) {
         await removeSentFiles(files); //eg. Claude is stopping: the message stays in the message box, with its files
         throw e;
       }
+      await markInboxMessagesSent(outgoing);
     },
 
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
@@ -1140,7 +1197,7 @@ export function createAPI(services: Services) {
         questions and permission requests (that stops the turn). Its status becomes Dismissed */
     async dismissConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
       const conv = getChangeableConversation(await readState(), workspaceId, convId);
-      if (!dismissable.includes(getClaudeStatus(conv, conversations).status))
+      if (!dismissable.includes(getClaudeStatus(conv, conversations, await getInboxSummary()).status))
         throw new Error("This conversation doesn't wait for you");
       //Resolved and stopped blockers are over, proposals are rejected
       await handleBlockers(convId, true);
@@ -1156,7 +1213,7 @@ export function createAPI(services: Services) {
       if (conv.archived)
         return;
       checkNotArchived(getWorkspace(state, workspaceId));
-      if (!archivable.includes(getClaudeStatus(conv, conversations).status))
+      if (!archivable.includes(getClaudeStatus(conv, conversations, await getInboxSummary()).status))
         throw new Error("Only a conversation that is Done or Dismissed can be archived");
       await updateState(state => {
         const found = getConversation(state, workspaceId, convId);
@@ -1182,7 +1239,8 @@ export function createAPI(services: Services) {
       if (workspace.archived)
         return;
       const drafts = await getDraftSummary(workspaceId);
-      const statuses = workspace.conversations.filter(conv => !conv.archived).map(conv => getClaudeStatus(conv, conversations).status);
+      const inbox = await getInboxSummary();
+      const statuses = workspace.conversations.filter(conv => !conv.archived).map(conv => getClaudeStatus(conv, conversations, inbox).status);
       const problem = getArchiveProblem(drafts.newDrafts, statuses);
       if (problem)
         throw new Error(problem);
@@ -1219,6 +1277,7 @@ export function createAPI(services: Services) {
       await rm(getConversationFilesDir(workspaceId, convId), { recursive: true, force: true });
       await removeBlockerHistory(workspaceId, convId);
       await removeDraft(workspaceId, convId);
+      await dropInboxMessages(convId);
     },
 
     /** Move a conversation to another workspace, with its log. Not while Claude Code runs for it: it works for the
@@ -1266,6 +1325,7 @@ export function createAPI(services: Services) {
         }
       }
       await moveDraft(workspaceId, convId, targetWorkspaceId);
+      await retargetInboxMessages(convId, targetWorkspaceId);
       //its header names the workspace
       await writeChatLog(targetWorkspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));
     },
@@ -1359,6 +1419,54 @@ export function createAPI(services: Services) {
     /** Throw away a draft for a new conversation, with the files attached to it */
     async discardDraft({ workspaceId, draftId }: { workspaceId: string; draftId: string }) {
       await discardDraft(workspaceId, draftId);
+      await dropInboxMessages(draftId);
+    },
+
+    /** The messages from other conversations that wait in the workspace's conversations and drafts for new
+        conversations (see inbox.ts), oldest first. `target` is the conversation or draft they wait in */
+    async getInbox({ workspaceId }: { workspaceId: string }) {
+      getWorkspace(await readState(), workspaceId);
+      return (await getInbox(workspaceId)).map(message => ({
+        id: message.id,
+        target: message.target,
+        from: message.from,
+        text: message.text,
+        editedText: message.editedText ?? null,
+        editing: Boolean(message.editing),
+        attached: Boolean(message.attached),
+        files: message.files ?? [],
+        received: message.received,
+        newer: message.newer ? { text: message.newer.text, files: message.newer.files ?? [], received: message.newer.received } : null
+      }));
+    },
+
+    /** Store your version of a message from another conversation, or with null go back to its original text. It
+        ends editing it */
+    async editInboxMessage({ workspaceId, messageId, text }: { workspaceId: string; messageId: string; text: string | null }) {
+      if (text !== null && typeof text !== "string")
+        throw new Error("Invalid text");
+      await editInboxMessage(workspaceId, messageId, text);
+    },
+
+    /** You started or stopped editing a message from another conversation: a newer message from the same
+        conversation doesn't replace it meanwhile */
+    async setInboxMessageEditing({ workspaceId, messageId, editing }: { workspaceId: string; messageId: string; editing: boolean }) {
+      await setInboxMessageEditing(workspaceId, messageId, Boolean(editing));
+    },
+
+    /** Attach a message from another conversation to your next message (or take it back) */
+    async setInboxMessageAttached({ workspaceId, messageId, attached }: { workspaceId: string; messageId: string; attached: boolean }) {
+      await setInboxMessageAttached(workspaceId, messageId, Boolean(attached));
+    },
+
+    /** Drop a message from another conversation without sending it */
+    async dismissInboxMessage({ workspaceId, messageId }: { workspaceId: string; messageId: string }) {
+      await dismissInboxMessage(workspaceId, messageId);
+    },
+
+    /** For a message you edited that has a newer version from the same conversation: keep yours, or take the newer one */
+    async resolveNewerInboxMessage({ workspaceId, messageId, take }: { workspaceId: string; messageId: string; take: boolean }) {
+      await resolveNewerInboxMessage(workspaceId, messageId, Boolean(take));
     },
 
     /** Remove a file attached to a draft for a new conversation */

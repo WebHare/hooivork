@@ -76,7 +76,16 @@ function formatSize(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function PromptInput({ value, onChange, attachments, onAttachmentsChange, files, onRemoveFile, fileInputRef, className, rows, placeholder, required, autoFocus, disabled, onKeyDown, onSelect, textareaRef }: {
+/** A message from another conversation attached to the message (see components/InboxBar.tsx): a chip, like a file */
+export interface AttachedMessage {
+  id: string;
+  /** Eg. "Message from Proxy planning" */
+  label: string;
+  /** Its text, shown as the chip's tooltip */
+  title: string;
+}
+
+export function PromptInput({ value, onChange, attachments, onAttachmentsChange, files, onRemoveFile, messages, onRemoveMessage, fileInputRef, className, rows, placeholder, required, autoFocus, disabled, onKeyDown, onSelect, textareaRef }: {
   value: string;
   onChange: (value: string) => void;
   attachments: Attachment[];
@@ -85,6 +94,10 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
   /** The files Claude attached to the draft, which go along with the message */
   files?: DraftFile[];
   onRemoveFile?: (file: DraftFile) => void;
+  /** The messages from other conversations attached to it, which go along with the message */
+  messages?: AttachedMessage[];
+  /** Take a message back: it is a card above the message box again */
+  onRemoveMessage?: (message: AttachedMessage) => void;
   /** Give it to have a hidden file input: click() it (eg. from an Attach button) to choose files to attach */
   fileInputRef?: Ref<HTMLInputElement>;
   /** Class of the textarea */
@@ -183,7 +196,7 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
 
   return (
     <div className={`prompt${dragging ? " prompt--dragging" : ""}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-      <textarea ref={textareaRef} className={className} rows={rows} value={value} placeholder={placeholder} required={required && !attachments.length} autoFocus={autoFocus} disabled={disabled}
+      <textarea ref={textareaRef} className={className} rows={rows} value={value} placeholder={placeholder} required={required && !attachments.length && !messages?.length} autoFocus={autoFocus} disabled={disabled}
         onChange={event => onChange(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} onSelect={onSelect} />
       {fileInputRef && <input ref={fileInputRef} type="file" multiple hidden disabled={disabled} onChange={event => {
         const chosen = [...event.target.files ?? []];
@@ -191,7 +204,11 @@ export function PromptInput({ value, onChange, attachments, onAttachmentsChange,
         if (chosen.length)
           void addFiles(chosen, false);
       }} />}
-      {(attachments.length > 0 || Boolean(files?.length)) && <ul className="prompt__attachments">
+      {(attachments.length > 0 || Boolean(files?.length) || Boolean(messages?.length)) && <ul className="prompt__attachments">
+        {messages?.map(message => <li key={`message:${message.id}`} className="prompt__attachment prompt__message" title={message.title}>
+          <span className="prompt__name">📨 {message.label}</span>
+          {onRemoveMessage && <button type="button" className="prompt__remove" title="Take it back: it is a card above the message box again" aria-label={`Remove ${message.label}`} onClick={() => onRemoveMessage(message)}>×</button>}
+        </li>)}
         {files?.map(file => <li key={`file:${file.name}`} className="prompt__attachment prompt__file" title={`Attached by Claude: ${file.name} (${formatSize(file.size)}). Sending gives the new conversation its path`}>
           <span className="prompt__name">📎 {file.name} <span className="hint">{formatSize(file.size)}</span></span>
           {onRemoveFile && <button type="button" className="prompt__remove" title={`Remove ${file.name}`} aria-label={`Remove ${file.name}`} onClick={() => onRemoveFile(file)}>×</button>}
