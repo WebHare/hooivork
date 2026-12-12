@@ -1,0 +1,13 @@
+{
+  "name": "hooivork-electron-webview-spike",
+  "private": true,
+  "description": "Spike: a native Electron webview per conversation, screencast and driven over CDP. Not part of Hooivork",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}
