@@ -2140,8 +2140,8 @@ textarea {
   margin-bottom: 12px;
 }
 
-/* The Chat and Browser tabs of a conversation whose browser is open (ConversationPane), and the Browser tab
-   (BrowserPane, see doc/browser.md) */
+/* The Chat, Changes and Browser tabs of a conversation (ConversationPane), and the Browser tab (BrowserPane, see
+   doc/browser.md) */
 
 .conversation__tabs {
   display: flex;
@@ -2164,6 +2164,31 @@ textarea {
     margin-bottom: -1px;
     border-bottom: 1px solid var(--surface);
     background: var(--surface);
+  }
+
+  /* The Browser tab and its close button, as one tab */
+  .conversation__tab-group {
+    display: flex;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 5px 5px 0 0;
+
+    button {
+      margin-bottom: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+  }
+
+  .conversation__tab-close {
+    padding: 0 8px;
+    color: var(--muted);
+
+    &:hover {
+      color: inherit;
+    }
   }
 }
 

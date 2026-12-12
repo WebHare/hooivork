@@ -1,7 +1,8 @@
 /* The selected conversation: a chat with the message box below it. With a draft for a new conversation
-   selected (or nothing), the message box (MessageBox) starts a new one. While the conversation's browser is open
-   (see doc/browser.md), tabs above switch between the chat and the Browser tab: it switches to the Browser tab by
-   itself when the browser opens */
+   selected (or nothing), the message box (MessageBox) starts a new one. Tabs above switch between the chat, the
+   Changes tab (the workspace's folders, their commits, changed files and diffs, see "Folders and changes" in
+   doc/ui.md) and, while the conversation's browser is open (see doc/browser.md), the Browser tab. It switches to the
+   Browser tab by itself when the browser opens; the Browser tab's × closes the browser */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type ContextStats, type FolderRow } from "../api.ts";
@@ -27,8 +28,6 @@ export interface ConversationPaneProps {
   workspaceAccount?: string;
   /** The workspace exists (it is in the list): without it the message box is disabled */
   hasWorkspace: boolean;
-  /** Whether the git changes above a Claude conversation are shown (the toolbar's Changes button) */
-  changesShown?: boolean;
   /** The selected conversation, if any (a draft for a new conversation isn't one) */
   conversation: ConversationItem | undefined;
   /** The id of the selected draft for a new conversation, "" if none is selected */
@@ -65,7 +64,10 @@ export interface ConversationPaneProps {
   run: Run;
 }
 
-export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorkspace, changesShown = true, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
+/** The tabs of a conversation */
+type ConversationTab = "chat" | "changes" | "browser";
+
+export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
   const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
@@ -76,26 +78,31 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   const convId = conversation?.id ?? "";
   const browser = useBrowserState(conversation?.id);
   const browserOpen = Boolean(browser);
-  /** The tab shown per conversation: the Browser tab's conversations. The chat for the others */
-  const [browserTabs, setBrowserTabs] = useState<ReadonlySet<string>>(new Set);
-  const showBrowserTab = useCallback((id: string, show: boolean) => setBrowserTabs(tabs => {
-    if (tabs.has(id) === show)
-      return tabs;
-    const changed = new Set(tabs);
-    if (show)
-      changed.add(id);
-    else
-      changed.delete(id);
+  /** The tab shown per conversation, while the page is loaded. The chat when none was chosen */
+  const [tabs, setTabs] = useState<ReadonlyMap<string, ConversationTab>>(new Map);
+  const showTab = useCallback((id: string, tab: ConversationTab) => setTabs(current => {
+    if ((current.get(id) ?? "chat") === tab)
+      return current;
+    const changed = new Map(current);
+    changed.set(id, tab);
     return changed;
   }), []);
   //Show the Browser tab when the browser opens (Claude's browser_open, while you look), the chat when it closes
   const wasOpen = useRef({ convId, open: browserOpen });
   useEffect(() => {
-    if (wasOpen.current.convId === convId && wasOpen.current.open !== browserOpen)
-      showBrowserTab(convId, browserOpen);
+    if (wasOpen.current.convId === convId && wasOpen.current.open !== browserOpen) {
+      if (browserOpen)
+        showTab(convId, "browser");
+      else
+        setTabs(current => current.get(convId) === "browser" ? new Map(current).set(convId, "chat") : current);
+    }
     wasOpen.current = { convId, open: browserOpen };
-  }, [convId, browserOpen, showBrowserTab]);
-  const browserShown = Boolean(browser) && browserTabs.has(convId);
+  }, [convId, browserOpen, showTab]);
+  /** The Changes tab: for a Claude conversation, where the workspace's folders are known */
+  const hasChanges = folders !== undefined && Boolean(conversation);
+  let tab = tabs.get(convId) ?? "chat";
+  if ((tab === "browser" && !browser) || (tab === "changes" && !hasChanges))
+    tab = "chat";
 
   const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ workspaceId, convId: conversation.id, messageId })))}
@@ -105,39 +112,44 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
       restoreToDraft({ workspaceId, convId: conversation.id }, text, [...fromPromptImages(images), ...fromPromptFiles(files)]);
     })} />;
 
-  /* For a Claude conversation, above the chat: the folders, the commit list and the changed files on the left, the diff
-     of the selected file on the right. The resizer between this and the chat is remembered (Layout) */
+  /* The Changes tab: the folders, the commit list and the changed files on the left, the diff of the selected file on
+     the right. The resizers are remembered (Layout). Only there while it is shown: it fetches the changes */
   const selectedFolderRow = folders?.find(f => f.id === selectedFolder);
-  const changesSection = folders !== undefined && changesShown && conversation && chat && (
-    <Layout id="conversation-changes" orientation="vertical" sizes={[40, 60]}>{[
-      <Layout key="top" id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
-        <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[
-          <FolderList key="folders" workspaceId={workspaceId} convId={conversation.id} folders={folders} selected={selectedFolder} onSelect={onFolderSelect} run={run} />,
-          diffFolder
-            ? <CommitList key="commits" entries={commitEntries.entries} error={commitEntries.error} selected={shownCommit} onSelect={onCommitSelect} />
-            : <div key="commits" className="pane"><div className="empty">{selectedFolderRow ? "This folder isn't a git checkout" : "Select a folder"}</div></div>,
-          diffFolder
-            ? <ChangedFiles key="files" workspaceId={workspaceId} folder={diffFolder} source={shownCommit} selectedFile={selectedFile} onFileChange={onFileChange} refreshKey={changesRefreshKey} />
-            : <div key="files" className="pane" />
-        ]}</Layout>,
-        <FileDiff key="diff" workspaceId={workspaceId} folder={diffFolder} source={shownCommit} file={diffFolder ? selectedFile : ""} refreshKey={changesRefreshKey} />
+  const changesView = hasChanges && tab === "changes" && conversation && (
+    <Layout id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
+      <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[
+        <FolderList key="folders" workspaceId={workspaceId} convId={conversation.id} folders={folders!} selected={selectedFolder} onSelect={onFolderSelect} run={run} />,
+        diffFolder
+          ? <CommitList key="commits" entries={commitEntries.entries} error={commitEntries.error} selected={shownCommit} onSelect={onCommitSelect} />
+          : <div key="commits" className="pane"><div className="empty">{selectedFolderRow ? "This folder isn't a git checkout" : "Select a folder"}</div></div>,
+        diffFolder
+          ? <ChangedFiles key="files" workspaceId={workspaceId} folder={diffFolder} source={shownCommit} selectedFile={selectedFile} onFileChange={onFileChange} refreshKey={changesRefreshKey} />
+          : <div key="files" className="pane" />
       ]}</Layout>,
-      <div key="chat" className="pane">{chat}</div>
+      <FileDiff key="diff" workspaceId={workspaceId} folder={diffFolder} source={shownCommit} file={diffFolder ? selectedFile : ""} refreshKey={changesRefreshKey} />
     ]}</Layout>
   );
 
-  const conversationView = browser
+  const closeBrowser = () => run(() => api.closeBrowser({ convId }));
+  const tabButton = (key: ConversationTab, label: string, title?: string) => (
+    <button role="tab" aria-selected={tab === key} className={tab === key ? "conversation__tab--current" : ""} title={title} onClick={() => showTab(convId, key)}
+      onAuxClick={e => key === "browser" && e.button === 1 && closeBrowser()}>{label}</button>
+  );
+  const conversationView = hasChanges || browser
     ? <>
       <div className="conversation__tabs" role="tablist">
-        <button role="tab" aria-selected={!browserShown} className={browserShown ? "" : "conversation__tab--current"} onClick={() => showBrowserTab(convId, false)}>Chat</button>
-        <button role="tab" aria-selected={browserShown} className={browserShown ? "conversation__tab--current" : ""} title={browser.url} onClick={() => showBrowserTab(convId, true)}>
-          Browser{browser.title ? `: ${browser.title}` : ""}
-        </button>
+        {tabButton("chat", "Chat")}
+        {hasChanges && tabButton("changes", "Changes", "The workspace's folders: their commits, changed files and diffs")}
+        {browser && <span className={`conversation__tab-group${tab === "browser" ? " conversation__tab--current" : ""}`}>
+          {tabButton("browser", `Browser${browser.title ? `: ${browser.title}` : ""}`, browser.url)}
+          <button className="conversation__tab-close" title="Close the browser. It keeps its cookies and logins" aria-label="Close the browser" onClick={closeBrowser}>×</button>
+        </span>}
       </div>
-      <div className="conversation__view" hidden={browserShown}>{changesSection || chat}</div>
-      <div className="conversation__view" hidden={!browserShown}><BrowserPane state={browser} active={browserShown} run={run} /></div>
+      <div className="conversation__view" hidden={tab !== "chat"}>{chat}</div>
+      {changesView && <div className="conversation__view">{changesView}</div>}
+      {browser && <div className="conversation__view" hidden={tab !== "browser"}><BrowserPane state={browser} active={tab === "browser"} run={run} /></div>}
     </>
-    : changesSection || chat;
+    : chat;
 
   return (
     <div className="pane">

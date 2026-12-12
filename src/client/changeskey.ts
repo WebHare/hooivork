@@ -1,4 +1,4 @@
-/* When the changes above a conversation (the commit list, the changed files, the diff) are fetched again: whenever the
+/* When the changes in a conversation's Changes tab (the commit list, the changed files, the diff) are fetched again: whenever the
    chat's change key changes (see ChatPane's onChangeKey). The first key a conversation reports after it is selected
    is where it starts, not a change: the changes were just fetched for the selection itself. Without that, selecting
    a conversation fetched them three times (for the selection, for the chat's "" while it has no live state yet, and
