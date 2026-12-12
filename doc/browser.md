@@ -24,10 +24,13 @@ in the chat, in your own browser, and Claude can't see into it.
   a turn runs, nor while a Browser tab shows it (its screencast, or the native view in the Electron app): then it
   closes at the first check after that, every 30 seconds. A conversation without a response yet counts as if its cache
   was written when the browser was last used, with the shortest lifetime (5 minutes). A conversation that is gone
-  (removed) closes its browser at the next check. Stopping or restarting the backend closes all of them.
+  (removed) closes its browser right away. Stopping or restarting the backend closes all of them, also one that is
+  still starting.
 - It keeps its cookies, storage and logins in the conversation's folder (`<conversation id>.browser/`, see
   [storage.md](storage.md)), so you log in to a site once per conversation. Conversations don't share them. When it
-  opens again without an address, it goes back to where it was when it closed (as long as the backend kept running).
+  opens again without an address, it goes back to where it was when it closed (as long as the backend kept running);
+  if that page doesn't load any more, it still opens, showing why. Removing the conversation deletes the profile;
+  moving it to another workspace closes its browser and moves the profile along.
 
 ## The Browser tab
 

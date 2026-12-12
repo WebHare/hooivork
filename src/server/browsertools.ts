@@ -292,7 +292,14 @@ export function browserTools(workspaceId: string, convId: string) {
           const browser = getBrowser();
           if (browser.getDialog())
             throw new Error(`The page waits for its dialog to be answered first.\n${await describe(browser)}`);
-          const result = await browser.cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true, replMode: true, timeout: 30_000 }) as { result: { value?: unknown; description?: string; type: string }; exceptionDetails?: { exception?: { description?: string }; text: string } };
+          type Evaluated = { result: { value?: unknown; description?: string; type: string }; exceptionDetails?: { exception?: { description?: string }; text: string } };
+          //replMode: top-level await, and declarations (let/const) that can be declared again in the next call
+          const evaluate = async (source: string, replMode: boolean) => await browser.cdp.send("Runtime.evaluate", { expression: source, awaitPromise: true, returnByValue: true, userGesture: true, replMode, timeout: 30_000 }) as Evaluated;
+          let result = await evaluate(expression, true);
+          /* A function body with return: a return isn't allowed at the top level, so run it as one (an async one, so
+             it can await; not in replMode, which doesn't wait for the promise that the function returns) */
+          if (/Illegal return statement/.test(result.exceptionDetails?.exception?.description ?? ""))
+            result = await evaluate(`(async () => {\n${expression}\n})()`, false);
           if (result.exceptionDetails)
             throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
           const value = result.result.value !== undefined ? JSON.stringify(result.result.value, null, 2) : result.result.description ?? result.result.type;

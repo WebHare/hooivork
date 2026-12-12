@@ -172,8 +172,7 @@ export class ConversationBrowser {
       this.dialogWaiters.clear();
       this.changed();
     });
-    /* A dialog answered elsewhere: in Electron the page's dialog also shows as a native message box, and the user
-       may answer it there */
+    /* A dialog answered elsewhere, eg. over another CDP session of the page, or one that closed with its page */
     void this.cdp.send("Page.enable").catch(() => { });
     this.cdp.on("Page.javascriptDialogClosed", () => {
       if (this.dialog) {
@@ -230,7 +229,6 @@ export class ConversationBrowser {
     return this.dialog ? { type: this.dialog.type(), message: this.dialog.message(), defaultValue: this.dialog.defaultValue() } : null;
   }
 
-  /** Answer the open dialog: accept (with the text for a prompt) or dismiss (Cancel) */
   /** Runs `action` until it ends or a dialog opens, whichever comes first: an action that opens a dialog
       (eg. a click on a button that confirms) only ends once the dialog is answered */
   async untilDialog<T>(action: Promise<T>): Promise<T | void> {
@@ -247,6 +245,7 @@ export class ConversationBrowser {
     }
   }
 
+  /** Answer the open dialog: accept (with the text for a prompt) or dismiss (Cancel) */
   async handleDialog(accept: boolean, promptText?: string) {
     this.touch();
     const dialog = this.dialog;
@@ -389,7 +388,10 @@ export class ConversationBrowser {
     if (this.lastFrame || !this.screencasting || !this.sinks.size)
       return;
     try {
-      const size = { ...this.size };
+      //The page's own size: it may differ from the one asked for (eg. shown in the Electron window, or a resize failed)
+      const metrics = await this.cdp.send("Page.getLayoutMetrics").catch(() => null) as { cssLayoutViewport?: { clientWidth: number; clientHeight: number } } | null;
+      const viewport = metrics?.cssLayoutViewport;
+      const size = viewport && viewport.clientWidth > 0 && viewport.clientHeight > 0 ? { width: Math.round(viewport.clientWidth), height: Math.round(viewport.clientHeight) } : { ...this.size };
       const data = await this.page.screenshot({ type: "jpeg", quality: 70, timeout: 10_000 });
       if (this.lastFrame || !this.screencasting)
         return; //a real frame came first
@@ -490,6 +492,7 @@ export class BrowserManager extends EventEmitter {
       started opens where it was when it closed */
   async open(workspaceId: string, convId: string, url?: string) {
     let browser = this.browsers.get(convId);
+    let restore: string | undefined;
     if (!browser) {
       let opening = this.opening.get(convId);
       if (!opening) {
@@ -497,11 +500,12 @@ export class BrowserManager extends EventEmitter {
         this.opening.set(convId, opening);
       }
       browser = await opening;
-      if (!url && this.lastUrls.get(convId))
-        url = this.lastUrls.get(convId);
+      restore = url ? undefined : this.lastUrls.get(convId);
     }
     if (url)
       await browser.navigate(url);
+    else if (restore) //where it was: that it doesn't load (any more) doesn't make opening fail, the page shows why
+      await browser.navigate(restore).catch(() => { });
     return browser;
   }
 
@@ -549,7 +553,9 @@ export class BrowserManager extends EventEmitter {
     }
   }
 
+  /** Close the conversation's browser, also one that is still starting */
   async close(convId: string) {
+    await this.opening.get(convId)?.catch(() => { });
     await this.browsers.get(convId)?.close();
   }
 
@@ -572,6 +578,7 @@ export class BrowserManager extends EventEmitter {
   }
 
   async closeAll() {
+    await Promise.all([...this.opening.values()].map(opening => opening.catch(() => { })));
     await Promise.all(this.list().map(browser => browser.close()));
   }
 }

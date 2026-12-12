@@ -29,7 +29,7 @@ import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
 import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type InboxSummary, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
-import { getBaseUrl, homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
+import { getBaseUrl, homeDir, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -1277,6 +1277,9 @@ export function createAPI(services: Services) {
       });
       await removeChatLog(workspaceId, convId);
       await rm(getConversationFilesDir(workspaceId, convId), { recursive: true, force: true });
+      //and its browser, with its profile (cookies, logins)
+      await browsers.close(convId);
+      await rm(getConversationBrowserDir(workspaceId, convId), { recursive: true, force: true });
       await removeBlockerHistory(workspaceId, convId);
       await removeDraft(workspaceId, convId);
       await dropInboxMessages(convId);
@@ -1318,8 +1321,10 @@ export function createAPI(services: Services) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
           throw e;
       }
-      //and the files handed over with it, and the history of its blockers
-      for (const dir of [getConversationFilesDir, getBlockersDir]) {
+      //and the files handed over with it, the history of its blockers and its browser's profile (closed first: it is
+      //in use while open, and its state names the workspace)
+      await browsers.close(convId);
+      for (const dir of [getConversationFilesDir, getBlockersDir, getConversationBrowserDir]) {
         const [dirFrom, dirTo] = [dir(workspaceId, convId), dir(targetWorkspaceId, convId)];
         if (existsSync(dirFrom)) {
           await rm(dirTo, { recursive: true, force: true });

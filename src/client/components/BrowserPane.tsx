@@ -140,8 +140,9 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
     socket.send({ type: "browser.input", convId, input });
   }
 
-  /** The point in the page (CSS pixels) under the mouse, null outside it. The image is scaled to fit (contain) */
-  function toPage(e: { clientX: number; clientY: number }) {
+  /** The point in the page (CSS pixels) under the mouse, null outside it (`clamp`: the nearest point of the page
+      instead). The image is scaled to fit (contain) */
+  function toPage(e: { clientX: number; clientY: number }, clamp = false) {
     const shown = frameRef.current;
     const img = image.current;
     if (!shown || !img)
@@ -150,13 +151,18 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
     const scale = Math.min(rect.width / shown.width, rect.height / shown.height);
     const left = rect.left + (rect.width - shown.width * scale) / 2;
     const top = rect.top + (rect.height - shown.height * scale) / 2;
-    const x = (e.clientX - left) / scale;
-    const y = (e.clientY - top) / scale;
+    let x = (e.clientX - left) / scale;
+    let y = (e.clientY - top) / scale;
+    if (clamp) {
+      x = Math.min(shown.width, Math.max(0, x));
+      y = Math.min(shown.height, Math.max(0, y));
+    }
     return x >= 0 && y >= 0 && x <= shown.width && y <= shown.height ? { x: Math.round(x), y: Math.round(y) } : null;
   }
 
   function onMouse(e: MouseEvent, type: "mousePressed" | "mouseReleased" | "mouseMoved") {
-    const point = toPage(e);
+    //A drag that leaves the page still moves, and is let go of, in the page: else the page keeps the button pressed
+    const point = toPage(e, type === "mouseReleased" || (type === "mouseMoved" && e.buttons !== 0));
     if (!point)
       return;
     if (type === "mousePressed")
@@ -220,6 +226,10 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
       </div>
       {state.dialog && <BrowserDialogBar convId={convId} dialog={state.dialog} run={run} />}
       <div ref={screen} className="browser__screen" tabIndex={0}
+        onPointerDown={e => {
+          if (!electron) //the mouse events keep coming here until the button is let go of, also outside the screen
+            e.currentTarget.setPointerCapture(e.pointerId);
+        }}
         onMouseDown={e => onMouse(e, "mousePressed")}
         onMouseUp={e => onMouse(e, "mouseReleased")}
         onMouseMove={e => onMouse(e, "mouseMoved")}
