@@ -1,4 +1,4 @@
-/* The update indicator in the toolbar, left of the Changes button: how Hooivork's own git checkout compares to its
+/* The update indicator in the toolbar, left of the Settings button: how Hooivork's own git checkout compares to its
    main branch (see server/updates.ts and "The update indicator" in doc/ui.md). Clicking it opens a popup with the
    details. Hidden when Hooivork doesn't run from a git checkout */
 

@@ -107,7 +107,7 @@ The messages on the channel (`src/shared/electron.ts`):
   its own with a screencast, a screenshot, that a second page is refused, and closing.
 - The app itself was tried by hand under Xvfb (on Linux, as root with `--no-sandbox`): Claude's tools on a native
   view, the screencast and screenshots while it is shown and hidden, its size in both, and in the real UI the view
-  over the Browser tab, real clicks and typing in it, the dialog bar, the Chat tab, Hooivork's own dialogs and Close.
+  over the Browser tab, real clicks and typing in it, the dialog bar, the Chat tab, Hooivork's own dialogs and closing the browser with the tab's ×.
 
 ## Limitations
 

@@ -217,7 +217,6 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
             }
           }}
           onBlur={() => setEditing(false)} />
-        <button title="Close the browser. It keeps its cookies and logins" onClick={() => run(() => api.closeBrowser({ convId }))}>Close</button>
       </div>
       {state.dialog && <BrowserDialogBar convId={convId} dialog={state.dialog} run={run} />}
       <div ref={screen} className="browser__screen" tabIndex={0}

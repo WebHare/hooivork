@@ -13,11 +13,11 @@ in the chat, in your own browser, and Claude can't see into it.
 
 - **Claude opens it** with `browser_open` when you ask for a browser or for a page to be opened, looked at, tested or
   debugged (the tool server's instructions say so). Hooivork never opens one by itself.
-- While a conversation's browser is open, its pane has two tabs above it: **Chat** and **Browser: \<title\>**. When
-  the browser opens while you look at the conversation, it switches to the Browser tab. When it closes, it switches
-  back to the chat. Which tab is shown is kept per conversation while the page is loaded. The message box stays
+- While a conversation's browser is open, its pane has a **Browser: \<title\>** tab next to **Chat** and **Changes**
+  (see "Layout" in [ui.md](ui.md)). When the browser opens while you look at the conversation, it switches to the
+  Browser tab. When it closes while that tab is shown, it switches back to the chat. Which tab is shown is kept per conversation while the page is loaded. The message box stays
   below both, so you can talk to Claude while you look at the page.
-- It closes with the toolbar's **Close**, Claude's `browser_close`, or by itself after 30 minutes in which nobody
+- It closes with the **×** on its tab (or a middle click on the tab), Claude's `browser_close`, or by itself after 30 minutes in which nobody
   had its Browser tab open and Claude didn't use it. Stopping or restarting the backend closes all of them.
 - It keeps its cookies, storage and logins in the conversation's folder (`<conversation id>.browser/`, see
   [storage.md](storage.md)), so you log in to a site once per conversation. Conversations don't share them. When it
@@ -26,7 +26,7 @@ in the chat, in your own browser, and Claude can't see into it.
 ## The Browser tab
 
 - A toolbar with Back, Forward, Reload, the address (Enter goes there; without `http(s)://` it adds `https://`;
-  Escape undoes your edit) and Close. The tab's title is the page's, also when the page changes it without loading
+  Escape undoes your edit). The tab's title is the page's, also when the page changes it without loading
   (checked every second while the browser is open).
 - Below it the page, as a screencast: the backend sends a JPEG frame whenever the page changes. While the tab is
   shown, the page is sized to fit it (in CSS pixels). When it is open in several places, the last one to open or
