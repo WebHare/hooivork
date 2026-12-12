@@ -43,7 +43,7 @@ export const openQuestionToolName = `mcp__${toolServerName}__report_open_questio
     the user to restart the backend (a dialog: the user decides) */
 export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "archive_this_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
 
-export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list).
+export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list). When the user asks what you can do, or what Hooivork is or offers, load the skill hooivork:about first.
 
 When you refer to a file (or a line in it), write a Markdown link with its path relative to the working folder, and the line as #L<number>, eg. [siterequest.ts:269](whtree/jssdk/router/src/siterequest.ts#L269) or [the config](etc/config.yml). The user can click it to see the file, its changes or open it in their editor. Use an absolute path for files in the workspace's other folders. Don't link files outside the workspace's folders.
 

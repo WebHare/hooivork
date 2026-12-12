@@ -7,7 +7,7 @@
 
 import { query as sdkQuery, type SDKUserMessage, type SlashCommand } from "@anthropic-ai/claude-agent-sdk";
 import type { SlashCommandInfo } from "../shared/commands.ts";
-import { getClaudeEnv } from "./claude.ts";
+import { getClaudeEnv, hooivorkClaudePlugin } from "./claude.ts";
 import { getHooivorkConfig } from "./commands.ts";
 import type { QueryFunction } from "./conversations.ts";
 
@@ -78,6 +78,8 @@ export class SlashCommandSource {
           additionalDirectories,
           //Also the CLAUDE.md files and skills of the additional directories, as for a conversation
           env: { ...getClaudeEnv(configDir), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          //Hooivork's own skills, as a conversation has them
+          plugins: [hooivorkClaudePlugin],
           persistSession: false
         }
       }) as CommandsQuery;

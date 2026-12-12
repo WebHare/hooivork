@@ -253,6 +253,24 @@ that has it; a running conversation's Claude Code that couldn't use the server r
 restart of the backend. A server whose sign-in fails (eg. it refuses to register Claude Code as a client) shows
 Claude Code's error.
 
+### Hooivork's skill
+
+Claude has to know that it runs in Hooivork, and what Hooivork offers it and the user, to answer "what can you do?"
+well. Hooivork's own **Claude Code plugin** in `src/claude-plugin/` (`dist/claude-plugin/` in the npm package) has a
+skill for that: **`hooivork:about`** (`skills/about/SKILL.md`).
+
+- Every conversation gets the plugin through the SDK's `plugins` option (`hooivorkClaudePlugin` in `claude.ts`),
+  whatever the account or folder, and so does the Claude Code that lists the commands for the menu: the skill shows
+  there as `/hooivork:about`, so the user can load it too.
+- Loading it needs no permission: `Skill(hooivork:about)` is one of the allow rules a conversation gets.
+- The instructions of Hooivork's MCP server (`toolInstructions` in `tools.ts`) tell Claude to load it when the user
+  asks what it can do, or what Hooivork is or offers. The skill's description says the same, for when Claude picks
+  skills by themselves.
+- It describes, for Claude: what Hooivork is, workspaces and their folders, Hooivork's tools, what the user can do in
+  the chat (Hooivork's own slash commands, sending while Claude works, the meters, statuses), macros, plugins, the
+  VS Code extension, and what Claude can't do here. It is a summary: the details stay in `doc/`. **Keep it up to
+  date** when a feature that Claude or the user would want to know about is added, changed or removed.
+
 ### Background tasks
 
 Claude can start a background task (eg. a Bash command with `run_in_background`, or a background subagent) and end

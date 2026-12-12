@@ -5,9 +5,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
+
+/** Hooivork's own Claude Code plugin (src/claude-plugin, dist/claude-plugin in the npm package), loaded into every
+    conversation with the SDK's `plugins` option. Its skill `hooivork:about` tells Claude what Hooivork is and offers */
+export const hooivorkClaudePlugin = { type: "local" as const, path: fileURLToPath(new URL("../claude-plugin", import.meta.url)) };
+/** The allow rules for its skills, so loading one never asks for permission */
+export const hooivorkSkillRules = ["Skill(hooivork:about)"];
 
 const home = os.homedir();
 

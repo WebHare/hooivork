@@ -34,6 +34,7 @@ and also run `npm run test:live`.
 | `src/client/vscode/` | The UI in the VS Code extension's webview. Entry point `main.tsx` |
 | `vscode-extension/` | The VS Code extension that hosts it and relays to the backend |
 | `src/plugins/<name>/` | Optional plugins, eg. `webhare` |
+| `src/claude-plugin/` | Hooivork's own Claude Code plugin, loaded into every conversation: the skill `hooivork:about` |
 | `test/` | Tests |
 | `doc/` | Documentation |
 
@@ -43,6 +44,11 @@ and also run `npm run test:live`.
   feature must do and how it should behave, not just how it is built, so the documentation stays the reference
   for the intended behaviour. If no document covers the feature yet, add it to the most fitting one (or a new
   one, listed in `doc/README.md`).
+- **Keep the skill `hooivork:about` up to date.** `src/claude-plugin/skills/about/SKILL.md` tells Claude in a
+  conversation that it runs in Hooivork and what Hooivork offers it and the user; Claude reads it when asked what it
+  can do. When you add, change or remove a feature that Claude or the user would want to know about (a tool for
+  Claude, a slash command, something the user can do in the chat or with workspaces), update that skill in the same
+  change. See "Hooivork's skill" in `doc/conversations.md`.
 - **Each feature goes into a commit of its own.** Don't mix changes for different features (or a feature and
   an unrelated fix) in one commit. Before you start, and before you commit, look at `git status` and `git diff`:
   if the working tree has uncommitted changes that belong to a different feature than the one you're working on,
