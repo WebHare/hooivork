@@ -134,6 +134,9 @@ test("Claude opens, reads, uses and closes the conversation's browser", async t 
   assert.match((await call("browser_evaluate", { expression: "document.title" })).text, /"Clicked"/);
   assert.match((await call("browser_console")).text, /log: clicked/);
   await assert.rejects(call("browser_evaluate", { expression: "undefinedThing.x" }), /ReferenceError/);
+  //A function body with return, also one that awaits
+  assert.equal((await call("browser_evaluate", { expression: "const n = document.querySelectorAll('button').length;\nreturn n > 0;" })).text, "true");
+  assert.equal((await call("browser_evaluate", { expression: "await new Promise(resolve => setTimeout(resolve, 1));\nreturn document.title;" })).text, '"Clicked"');
 
   assert.match((await call("browser_network", { failed_only: true })).text, /GET .*\/missing 404/);
 
@@ -181,6 +184,31 @@ test("Claude opens, reads, uses and closes the conversation's browser", async t 
   //Opened again without an address, it goes back to where it was
   assert.match((await call("browser_open")).text, /missing/);
   await call("browser_close");
+});
+
+test("Opening again where the browser was still opens once that page is gone; closing waits for a browser that starts", async t => {
+  if (!canBrowse)
+    return t.skip("no browser");
+  const call = toolsOf("conv3");
+  const gone = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<title>Soon gone</title>"));
+  await new Promise<void>(resolve => gone.listen(0, "127.0.0.1", resolve));
+  const goneUrl = `http://127.0.0.1:${(gone.address() as AddressInfo).port}/`;
+  assert.match((await call("browser_open", { url: goneUrl })).text, /Soon gone/);
+  await call("browser_close");
+  await new Promise(resolve => gone.close(resolve));
+
+  assert.match((await call("browser_open")).text, /Browser tab/, "it opens, and says where it is");
+  assert.ok(browsers.get("conv3"));
+  //An address that was asked for and doesn't load is an error
+  await assert.rejects(call("browser_navigate", { url: goneUrl }), /net::ERR_/);
+  await call("browser_close");
+
+  //Closed while it starts: it doesn't show up afterwards
+  const opening = call("browser_open", { url: siteUrl }).catch(() => { }); //closing aborts its navigation
+  await browsers.close("conv3");
+  assert.equal(browsers.get("conv3"), undefined);
+  await opening;
+  assert.equal(browsers.get("conv3"), undefined);
 });
 
 /** A browser's WebSocket, as far as the push server uses it */
