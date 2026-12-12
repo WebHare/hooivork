@@ -449,6 +449,12 @@ test("Claude gets the other folders of the workspace, as they are at the start o
   assert.deepEqual(claude.turns[0].options.additionalDirectories, []);
   assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, "1", "Claude reads their CLAUDE.md files too");
   assert.ok(claude.turns[0].options.allowedTools?.includes("mcp__hooivork__restart_hooivork"), "Hooivork's tools are allowed by a rule, so auto mode's classifier doesn't refuse them");
+  //Hooivork's own Claude Code plugin, with the skill that tells Claude about Hooivork
+  const plugin = claude.turns[0].options.plugins?.[0];
+  assert.ok(plugin && plugin.type === "local");
+  assert.ok(existsSync(path.join(plugin.path, ".claude-plugin", "plugin.json")));
+  assert.match(readFileSync(path.join(plugin.path, "skills", "about", "SKILL.md"), "utf8"), /^---\nname: about\ndescription: /);
+  assert.ok(claude.turns[0].options.allowedTools?.includes("Skill(hooivork:about)"), "loading it needs no permission");
 
   const setFolders = (...values: string[]) => api.updateWorkspace({ workspaceId, title: "Test", folders: values.map(value => ({ type: "folder", value })) });
   await setFolders(home, extra);
