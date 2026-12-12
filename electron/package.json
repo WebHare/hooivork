@@ -1,14 +1,21 @@
 {
   "name": "hooivork-electron",
+  "productName": "Hooivork",
+  "version": "0.1.0",
   "private": true,
   "description": "Hooivork in a window of its own, with the conversations' browsers as native views (see doc/electron.md)",
+  "author": "WebHare bv",
+  "homepage": "https://github.com/WebHare/hooivork#readme",
   "license": "GPL-2.0-only",
   "main": "dist/main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "tsc --noEmit -p ."
+    "check": "tsc --noEmit -p .",
+    "dist": "electron-builder --mac --publish never"
   },
   "devDependencies": {
-    "electron": "^45.7.0"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11"
   }
 }

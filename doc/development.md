@@ -147,13 +147,16 @@ GitHub Actions (`.github/workflows/build.yml`) runs `./test.sh` on Linux and mac
 (the `build` job is the one check to require for merging), and publishes to npm when a tag `v<version>` is pushed:
 
 ```sh
-npm version <patch|minor|major>   # updates package.json, package-lock.json and the VS Code extension's version, commits and tags v<version>
+npm version <patch|minor|major>   # updates package.json, package-lock.json and the VS Code extension's and the app's version, commits and tags v<version>
 git push github main --follow-tags
 ```
 
 The publish job only runs after the tests passed, refuses a tag that doesn't match the version in `package.json`,
 and publishes the tarball the tests built (`npm pack`). `npm pack` locally builds the same tarball, to check what
 would be published.
+
+The same tag also builds the macOS app (`.github/workflows/app.yml`), signed and notarized, into a draft GitHub
+release: publish that release to let installed apps update. See "Packaging" in [electron.md](electron.md).
 
 It publishes with npm's *trusted publishing*: npm trusts this repository's workflow through OIDC, so there is no
 npm token in the repository, and every version gets a provenance attestation (shown as "Built and signed on GitHub
