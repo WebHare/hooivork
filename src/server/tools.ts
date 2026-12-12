@@ -68,7 +68,7 @@ Before you end your turn, reread your reply. If it tells the user to do somethin
 
 When your turn ends waiting for the user (a question they must answer, a choice, approval for a next step of the task, or something they must do first), call report_open_question with what you wait for in a few words, and end your turn with your complete reply, including the question. Hooivork shows it in the conversation's status. Don't call it when the work is done and you at most offer optional extra work.
 
-Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace. Use set_todo_done to tick an item off when the user says they have done it, or to make a completed item to do again when they ask: list_todos shows the id of each item.
+Don't put your own work steps there, track those with your own todo tool. Use list_todos when the user asks what is on their list or what they still have to do for the workspace. Use set_todo_done to tick an item off when the user says they have done it, or to make a completed item to do again when they ask: list_todos shows the id of each item. Both take a workspace_id (from list_workspaces) for the todo list of another workspace.
 
 Hooivork has other workspaces too. list_workspaces lists them all, except the archived ones unless asked for.
 
@@ -91,6 +91,20 @@ function claudeActor(convId: string, extra: unknown): TodoActor {
   return typeof toolUseId === "string" && toolUseId ? { convId, toolUseId } : { convId };
 }
 
+/** The workspace whose todo list a todo tool works on: `workspace_id` if given, otherwise the conversation's own
+    workspace `ownId` */
+async function todoWorkspace(ownId: string, workspace_id: string | undefined): Promise<{ id: string; title: string; own: boolean }> {
+  const target = workspace_id?.trim() || ownId;
+  const workspace = (await readState()).workspaces.find(t => t.id === target);
+  if (!workspace)
+    throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
+  return { id: workspace.id, title: workspace.title, own: workspace.id === ownId };
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** The todo tools, for the workspace the conversation `convId` belongs to */
 export function todoTools(workspaceId: string, convId: string) {
   return {
@@ -109,16 +123,19 @@ export function todoTools(workspaceId: string, convId: string) {
       },
       { alwaysLoad: true }),
     listTodos: tool("list_todos",
-      "List the user's todo list of this workspace: the items still to do, and with include_completed also the completed ones. Each item shows its id, for set_todo_done.",
+      "List the user's todo list of this workspace, or of another workspace with workspace_id: the items still to do, and with include_completed also the completed ones. Each item shows its id, for set_todo_done.",
       {
+        workspace_id: z.string().describe("The workspace's id, from list_workspaces. Defaults to this conversation's workspace").optional(),
         include_completed: z.boolean().optional().describe("Also list the completed items")
       },
-      async ({ include_completed }) => {
+      async ({ workspace_id, include_completed }) => {
         try {
-          const items = (await listTodos(workspaceId)).filter(item => include_completed || !item.done);
+          const target = await todoWorkspace(workspaceId, workspace_id);
+          const items = (await listTodos(target.id)).filter(item => include_completed || !item.done);
+          const list = target.own ? "the todo list" : `the todo list of workspace '${target.title}'`;
           const text = items.length
             ? items.map(item => item.done ? `- [x] ${item.title} (completed ${item.done}, id ${item.id})` : `- [ ] ${item.title} (id ${item.id})`).join("\n")
-            : include_completed ? "The todo list is empty." : "Nothing left to do on the todo list.";
+            : include_completed ? `${capitalize(list)} is empty.` : `Nothing left to do on ${list}.`;
           return { content: [{ type: "text", text }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
@@ -126,16 +143,19 @@ export function todoTools(workspaceId: string, convId: string) {
       },
       { annotations: { readOnlyHint: true }, alwaysLoad: true }),
     setTodoDone: tool("set_todo_done",
-      "Mark an item of the user's todo list of this workspace as done, or as to do again (done: false). Use the id that list_todos shows. Use it when the user says they have done an item, or asks you to tick it off or reopen it.",
+      "Mark an item of the user's todo list of this workspace, or of another workspace with workspace_id, as done, or as to do again (done: false). Use the id that list_todos shows (for another workspace: list_todos with the same workspace_id). Use it when the user says they have done an item, or asks you to tick it off or reopen it.",
       {
+        workspace_id: z.string().describe("The id of the workspace whose todo list has the item, from list_workspaces. Defaults to this conversation's workspace").optional(),
         todo_id: z.string().describe("The item's id, from list_todos"),
         done: z.boolean().describe("true: completed. false: to do again")
       },
-      async ({ todo_id, done }, extra) => {
+      async ({ workspace_id, todo_id, done }, extra) => {
         try {
-          await setTodoDone(workspaceId, todo_id, done, claudeActor(convId, extra));
-          const title = (await listTodos(workspaceId)).find(item => item.id === todo_id)?.title ?? todo_id;
-          return { content: [{ type: "text", text: done ? `Completed on the todo list: ${title}` : `Back on the todo list: ${title}` }] };
+          const target = await todoWorkspace(workspaceId, workspace_id);
+          await setTodoDone(target.id, todo_id, done, claudeActor(convId, extra));
+          const title = (await listTodos(target.id)).find(item => item.id === todo_id)?.title ?? todo_id;
+          const list = target.own ? "the todo list" : `the todo list of workspace '${target.title}'`;
+          return { content: [{ type: "text", text: done ? `Completed on ${list}: ${title}` : `Back on ${list}: ${title}` }] };
         } catch (e) {
           return { content: [{ type: "text", text: (e as Error).message }], isError: true };
         }

@@ -38,7 +38,10 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     `browser_open` is always loaded.
   - `add_todo` adds an item to the workspace's todo list (see "Workspace todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
-    completes an item by its id, or makes a completed one to do again (`done` false). `add_todo` and
+    completes an item by its id, or makes a completed one to do again (`done` false). `list_todos` and
+    `set_todo_done` work on the conversation's own workspace, or with `workspace_id` on another one (archived ones
+    too), so Claude can go through and tick off the todos of all workspaces; their answers then name that
+    workspace. `add_todo` only adds to the conversation's own workspace. `add_todo` and
     `set_todo_done` record the conversation and the id of the tool call with the item, as who added or completed
     it. Claude Code passes that id to MCP tools in the call's `_meta` (`claudecode/toolUseId`).
   - `list_workspaces` lists the workspaces (the archived ones only with `include_archived`): id, link, title, folders,
