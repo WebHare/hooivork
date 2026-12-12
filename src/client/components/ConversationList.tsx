@@ -35,6 +35,11 @@ export interface ConversationListProps {
   onArchive: (c: ConversationItem) => void;
   onUnarchive: (c: ConversationItem) => void;
   onRemove: (c: ConversationItem) => void;
+  /** Dragging a conversation to another place in the list: gets the ids of the rows in their new order. Absent when the
+      list can't be put in an order of your own (with all workspaces listed) */
+  onReorder?: (ids: string[]) => void;
+  /** Reset order, in the white space's context menu. Absent when the list isn't in an order of your own */
+  onResetOrder?: () => void;
   run: Run;
 }
 
@@ -62,7 +67,11 @@ function ConversationListImpl(props: ConversationListProps) {
         <Grid id="conversations" columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect}
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ workspaceId: c.workspaceId, convId: c.id }) } : {} }) }}
-          emptyMenu={() => props.onNew ? [{ label: "New conversation", action: props.onNew }] : []}
+          reorder={{ disabled: !props.onReorder, onReorder: ids => props.onReorder?.(ids) }}
+          emptyMenu={() => [
+            ...props.onNew ? [{ label: "New conversation", action: props.onNew }] : [],
+            ...props.onResetOrder ? [{ label: "Reset order", action: props.onResetOrder }] : []
+          ]}
           menu={c => isNewRow(c) ? [
             { label: "Copy link", disabled: !conversationIdOfDraft(c.id), action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: conversationIdOfDraft(c.id) }) },
             "separator",

@@ -25,7 +25,7 @@ export function makeNewRow(workspace: Pick<WorkspaceRow, "id" | "title">, draft:
   return {
     id: draft.id, workspaceId: workspace.id, workspaceTitle: workspace.title, name: draft.name || `Draft #${draft.number}`, status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, question: "", archived: "", workspaceArchived: false,
-    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", account: null, unread: false, blockers: []
+    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", account: null, unread: false, blockers: [], ordered: false
   };
 }
 
@@ -114,9 +114,21 @@ export function useReportView(convId: string) {
   }, [convId]);
 }
 
-/** The conversations of a workspace (newest first) and its details, fetched again when `refreshKey` changes. With
-    `allOf`, the conversations of all those workspaces instead (workspaceId then only selects the details). `reset`
-    empties both right away, eg. when switching to another workspace */
+/** The items of a list in the new order you dragged them into, right away (before the backend has it): `ids` are the
+    ones the list showed, in their new order. The ones it didn't show keep their places, as in order.ts on the backend */
+export function applyOrder<T extends { id: string }>(items: T[], ids: string[]): T[] {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const moved = [...new Set(ids)].map(id => byId.get(id)).filter(item => item !== undefined);
+  const movedSet = new Set(moved);
+  let next = 0;
+  return items.map(item => movedSet.has(item) ? moved[next++] : item);
+}
+
+/** The conversations of a workspace (in the order of its list: newest first, unless you put them in an order of your
+    own) and its details, fetched again when `refreshKey` changes. With `allOf`, the conversations of all those
+    workspaces instead, newest first (workspaceId then only selects the details). `reset` empties both right away, eg.
+    when switching to another workspace. `reorder` puts the workspace's conversations in the order you dragged them
+    into, `resetOrder` back in their own order */
 export function useConversations({ workspaceId, allOf, refreshKey, run }: { workspaceId: string; allOf?: WorkspaceRow[]; refreshKey: unknown; run: Run }) {
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [workspaceDetails, setWorkspaceDetails] = useState<WorkspaceDetails | null>(null);
@@ -140,7 +152,7 @@ export function useConversations({ workspaceId, allOf, refreshKey, run }: { work
         ]);
         if (stopped)
           return;
-        setConversations(list.sort((a, b) => b.started.localeCompare(a.started)));
+        setConversations(allOf ? list.sort((a, b) => b.started.localeCompare(a.started)) : list);
         setWorkspaceDetails(details);
       } catch (e) {
         if (stopped)
@@ -161,5 +173,12 @@ export function useConversations({ workspaceId, allOf, refreshKey, run }: { work
     setWorkspaceDetails(null);
   }, []);
 
-  return { conversations, workspaceDetails, reset };
+  const reorder = useCallback((ids: string[]) => {
+    setConversations(current => applyOrder(current, ids));
+    void run(() => api.setConversationOrder({ workspaceId, ids }));
+  }, [workspaceId, run]);
+
+  const resetOrder = useCallback(() => void run(() => api.setConversationOrder({ workspaceId, ids: null })), [workspaceId, run]);
+
+  return { conversations, workspaceDetails, reset, reorder, resetOrder };
 }

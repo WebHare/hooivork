@@ -9,7 +9,8 @@ import type { PromptImage } from "../shared/images.ts";
 import type { SentFile } from "../shared/files.ts";
 import { withSentFiles } from "./promptfiles.ts";
 import { readSettings } from "./settings.ts";
-import { getClaudeEnv } from "./claude.ts";
+import { defaultSettings } from "../shared/settings.ts";
+import { getClaudeEnv, getPromptSuggestionEnv, hooivorkClaudePlugin, hooivorkSkillRules } from "./claude.ts";
 import { getSessionInfo } from "./accounts.ts";
 import { allowedTools, createToolServer, toolServerName } from "./tools.ts";
 import type { AttentionKind, PendingRequest } from "../shared/protocol.ts";
@@ -112,6 +113,8 @@ export type TitleFunction = (sessionId: string, cwd: string, configDir?: string)
 
 /** Longest name a conversation gets from Claude's title */
 const maxTitleLength = 80;
+/** The longest question report_open_question stores, as for the classifier's (turnoutcome.ts) */
+const maxQuestionLength = 80;
 
 export async function getSessionTitle(sessionId: string, cwd: string, configDir?: string) {
   const info = await getSessionInfo(sessionId, { dir: cwd }, configDir);
@@ -238,6 +241,11 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   stopped: boolean;
   /** Claude's final message of the turn, from a successful result */
   finalText: string;
+  /** Claude's last text in this turn (not a subagent's) that wasn't empty: the final message when Claude ended its
+      turn without text after report_open_question (its result has no text then) */
+  lastText?: string;
+  /** What Claude reported with report_open_question in this turn that it waits for */
+  openQuestion?: string;
   /** The images sent along with the queued messages, by their id, to give them back when one is cancelled */
   queuedImages: Map<string, PromptImage[]>;
   /** The files sent along with the queued messages, by their id, likewise */
@@ -328,6 +336,20 @@ export class ConversationRunner extends EventEmitter {
       that the turn hasn't answered yet. Otherwise returns "", and the conversation is archived when the turn ends,
       unless it ends with an error, is stopped, a background task runs by then, or Claude's final message turns out
       to ask the user something (see endTurn) */
+  /** Claude's report_open_question tool: the turn ends waiting for the user, for `question`. Remembered, and used as
+      the turn's outcome instead of asking the classifier (see endTurn). Doesn't end the turn: Claude ends it with its
+      reply. Returns why it refuses, or "" */
+  reportOpenQuestion(convId: string, question: string): string {
+    const live = this.conversations.get(convId);
+    if (!live?.running)
+      return "No turn of this conversation is running.";
+    question = question.replace(/\s+/g, " ").trim();
+    if (!question)
+      return "No question given: say in a few words what you wait for.";
+    live.openQuestion = question.length > maxQuestionLength ? question.slice(0, maxQuestionLength - 1).trimEnd() + "…" : question;
+    return "";
+  }
+
   requestArchive(convId: string): string {
     const live = this.conversations.get(convId);
     if (!live?.running)
@@ -808,15 +830,17 @@ export class ConversationRunner extends EventEmitter {
           additionalDirectories: options.additionalDirectories ?? [],
           resume: options.sessionId || undefined,
           includePartialMessages: true,
-          promptSuggestions: true,
+          promptSuggestions: settings?.promptSuggestions ?? defaultSettings.promptSuggestions,
           abortController: proc.abort,
           canUseTool: this.canUseTool(proc),
           /* Hooivork's own tools need no permission (see allowedTools). canUseTool alone isn't enough: in auto mode
              Claude Code's classifier decides before it would be asked, and can refuse them. Allow rules come first */
-          allowedTools: [...allowedTools],
+          allowedTools: [...allowedTools, ...hooivorkSkillRules],
+          //Hooivork's own skills, eg. hooivork:about (see src/claude-plugin)
+          plugins: [hooivorkClaudePlugin],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
-          env: { ...getClaudeEnv(options.claudeConfigDir), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), checkMcpTools }) },
+          env: { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
              isn't applied when it's passed in `settings`. Adaptive thinking is what the models use by default */
@@ -990,7 +1014,7 @@ export class ConversationRunner extends EventEmitter {
       //the user stopped it, or it was removed or Hooivork is stopping: nothing to tell
     } else if (live.error) {
       this.attention(live, "error", `Error: ${live.error}`);
-    } else if (this.classify && live.finalText) {
+    } else if (live.openQuestion || (this.classify && live.finalText)) {
       void this.classifyTurn(live, this.classify, proc);
     } else {
       void this.archiveAfterTurn(live, proc).then(archived => archived || this.attentionDone(live));
@@ -1035,7 +1059,7 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Find out whether Claude's final message waits for the user, and store what it wants */
-  private async classifyTurn(live: LiveConversation, classify: Classifier, proc: ClaudeProcess) {
+  private async classifyTurn(live: LiveConversation, classify: Classifier | null, proc: ClaudeProcess) {
     //A blocker proposal waits for you already (status Has a question: accept blocker ...). Claude's final message
     //usually asks you to accept it: don't store that as a question of its own
     const conv = findConversation(await readState(), live.convId);
@@ -1047,7 +1071,10 @@ export class ConversationRunner extends EventEmitter {
     }
     let question = "";
     try {
-      const outcome = await classify(live.finalText, getClaudeEnv(live.claudeConfigDir));
+      //What Claude reported itself (report_open_question) is exact: the classifier is only for turns without it
+      const outcome = live.openQuestion ? { kind: "question", summary: live.openQuestion }
+        : classify && live.finalText ? await classify(live.finalText, getClaudeEnv(live.claudeConfigDir))
+        : { kind: "done", summary: "" };
       if (outcome.kind === "question") {
         question = outcome.summary || "Claude asks a question";
         await this.setQuestion(live, question);
@@ -1087,6 +1114,15 @@ export class ConversationRunner extends EventEmitter {
     }
   }
 
+  /** Remember Claude's last text, see lastText */
+  private noteReply(live: LiveConversation, content: unknown) {
+    if (!Array.isArray(content))
+      return;
+    for (const block of content as Array<{ type?: string; text?: string }>)
+      if (block.type === "text" && block.text?.trim())
+        live.lastText = block.text.trim();
+  }
+
   private async handleMessage(live: LiveConversation, msg: SDKMessage) {
     switch (msg.type) {
       case "system":
@@ -1108,6 +1144,8 @@ export class ConversationRunner extends EventEmitter {
         break;
       }
       case "assistant":
+        if (!msg.parent_tool_use_id)
+          this.noteReply(live, msg.message.content);
         //A complete block: it's in the transcript now, so stop showing it as partial
         this.changed(live, { partial: "", partialThinking: "" }, true);
         break;
@@ -1116,13 +1154,16 @@ export class ConversationRunner extends EventEmitter {
         this.changed(live, { activity: "Thinking…" }, true);
         break;
       case "result":
-        live.finalText = msg.subtype === "success" && !msg.is_error ? msg.result : "";
+        //When Claude ended its turn without text after report_open_question, the result has none: its final message is
+        //the text before the call
+        live.finalText = msg.subtype === "success" && !msg.is_error ? msg.result || (live.openQuestion ? live.lastText ?? "" : "") : "";
         await recordContextWindows(msg.modelUsage);
         await this.recordContextWindow(live.convId, getResultContextWindow(msg.modelUsage));
         this.changed(live, msg.is_error && !live.stopped ? { error: msg.subtype === "success" ? "Error" : msg.subtype } : {}, true);
         break;
       case "prompt_suggestion":
-        //Comes after the result, if at all
+        //Comes after the result, if at all. Logged, to see whether Claude Code sends them (it often holds them back)
+        console.log(`Prompt suggestion for conversation ${live.convId}${live.stopped ? " (ignored: the turn was stopped)" : ""}: ${JSON.stringify(msg.suggestion.trim())}`);
         if (!live.stopped)
           this.changed(live, { suggestion: msg.suggestion.trim() });
         break;

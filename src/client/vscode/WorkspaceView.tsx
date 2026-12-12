@@ -39,7 +39,7 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   const newDraftRows = useNewDraftRows().filter(row => row.workspaceId === workspaceId);
   const [focusRequest, setFocusRequest] = useState(0);
 
-  const { conversations, workspaceDetails } = useConversations({ workspaceId, refreshKey: refresh, run });
+  const { conversations, workspaceDetails, reorder, resetOrder } = useConversations({ workspaceId, refreshKey: refresh, run });
   /** Archived ones only when you asked for them, or when one is selected (opened through a link) */
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
   const archivedCount = conversations.length - conversations.filter(c => !c.archived).length;
@@ -111,6 +111,8 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
 
   const unarchiveConversation = (c: ConversationItem) => run(() => api.unarchiveConversation({ workspaceId, convId: c.id }));
 
+  /** The conversations can be put in an order of your own, unless the workspace is archived */
+  const canOrder = Boolean(workspaceDetails) && !conversations.some(c => c.workspaceArchived);
   const startedAt = useMemo(() => new Date().toISOString(), []);
   const listRows = workspaceDetails
     ? [...newDraftRows.map(row => makeNewRow({ id: workspaceId, title: workspaceDetails.title }, row, startedAt)), ...shownConversations]
@@ -126,7 +128,8 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
       }}
       onDiscardNewRow={discardNewRow} onSettings={() => setDialog("conversationSettings")}
       onNew={workspaceDetails ? () => newConversation() : undefined}
-      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)} run={run} />
+      onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)}
+      onReorder={canOrder ? reorder : undefined} onResetOrder={canOrder && conversations.some(c => c.ordered) ? resetOrder : undefined} run={run} />
   );
   const todos = <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />;
   const pane = (

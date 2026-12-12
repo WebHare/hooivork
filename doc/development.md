@@ -19,6 +19,7 @@ Open the URL it prints. `npm run dev` is `node src/server/launcher.ts --dev` (th
 | `vite.config.ts`, `vite.commands.ts` | Vite restarts itself. The backend keeps running |
 | The backend (`src/server`, `src/plugins`, `src/shared`) | Nothing, until you restart the backend (`/restart` in the message box, Settings → About → Restart backend, or by hand) |
 | `src/hooivork.yaml` (see [commands.md](commands.md)) | Vite reloads the page with the new commands. The backend uses them after a restart |
+| `src/claude-plugin/` (see "Hooivork's skill" in [conversations.md](conversations.md)) | Claude Code reads it when it starts: the next turn of a conversation that isn't kept running has the change, no restart needed |
 | The launcher (`src/server/launcher.ts`) | Nothing, until you stop and start Hooivork by hand: a restart keeps the launcher |
 | `~/.hooivork/config.yml` | Nothing, until you restart the backend |
 
@@ -96,7 +97,8 @@ conversations count as seen and how that makes them unread.
 `HOOIVORK_LIVE_MODEL` for another model). They check what the fake can't: that Claude Code really sends
 `AskUserQuestion` and permission requests through `canUseTool`, accepts our answers, and ends a turn cleanly when
 it is stopped while waiting, that Claude reads the files sent along with a message without asking, and that Haiku
-tells a question in Claude's final message from a finished turn (`turnoutcome.live.ts`). They take about a minute, cost a little, and depend on what the model does, so
+tells a question in Claude's final message from a finished turn (`turnoutcome.live.ts`), and that Claude reports a turn
+that waits for you with `report_open_question` (on Sonnet: Haiku often ignores that tool). They take about a minute, cost a little, and depend on what the model does, so
 they aren't part of `npm test`. They use a temporary `HOOIVORK_HOME` and working folder and `persistSession: false`,
 so they leave no transcripts in `~/.claude`. Only the test that a conversation gets Claude's title keeps its session,
 and removes its transcript afterwards.

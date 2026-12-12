@@ -116,7 +116,7 @@ function GeneralSettings() {
     saveSettings({ sendKey }).catch((e: Error) => setError(e.message));
   }
 
-  function changeChat(changes: Partial<Pick<Settings, "collapseToolCalls" | "showThinking">>) {
+  function changeChat(changes: Partial<Pick<Settings, "collapseToolCalls" | "showThinking" | "promptSuggestions">>) {
     setError("");
     saveSettings(changes).catch((e: Error) => setError(e.message));
   }
@@ -152,6 +152,11 @@ function GeneralSettings() {
         Show Claude's thinking, as a summary you can expand
       </label>
       <div className="hint">Claude Code only asks for the summaries while this is on: a conversation gets them from its next turn on (a turn that is running, or that background tasks keep going, doesn't). Earlier turns mostly have none.</div>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.promptSuggestions} onChange={e => changeChat({ promptSuggestions: e.target.checked })} />
+        Suggest the next prompt in the message box (Tab to accept)
+      </label>
+      <div className="hint">Claude Code suggests one after most turns, from a conversation's next turn on. It stays off if you turned it off in Claude Code's own settings (promptSuggestionEnabled).</div>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">New conversations</legend>

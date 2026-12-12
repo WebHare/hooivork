@@ -12,6 +12,7 @@ import { pluginEvents } from "./plugins.ts";
 import { settingsEvents, type Settings } from "./settings.ts";
 import { readState, stateEvents } from "./state.ts";
 import { draftEvents } from "./drafts.ts";
+import { describeQueuedText, inboxEvents } from "./inbox.ts";
 import type { Viewers } from "./unread.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
@@ -119,7 +120,7 @@ class Client {
       partialThinkingHtml: live.partialThinking.trim() ? renderThinking(live.partialThinking, this.watchFolders) : "",
       activity: live.activity,
       error: live.error,
-      queued: live.queued.map(message => ({ id: message.id, text: message.text, images: message.images, files: message.files })),
+      queued: live.queued.map(message => ({ id: message.id, text: describeQueuedText(message.text), images: message.images, files: message.files })),
       requests: live.requests,
       transcriptVersion: live.transcriptVersion,
       suggestion: live.running ? "" : live.suggestion
@@ -141,12 +142,13 @@ export class PushServer extends EventEmitter implements Viewers {
       for (const client of this.clients)
         client.liveChanged(convId);
     });
-    for (const runner of [services.conversations, services.blockers].filter(Boolean) as EventEmitter[])
+    for (const runner of [services.conversations, services.blockers, inboxEvents].filter(Boolean) as EventEmitter[])
       runner.on("attention", (workspaceId: string, convId: string, attention: Attention) => void this.notify(workspaceId, convId, attention));
     services.conversations.on("status", () => this.changed());
     services.blockers?.on("status", () => this.changed()); //a check started or ended
     stateEvents.on("changed", () => this.changed());
     draftEvents.on("changed", () => this.changed());
+    inboxEvents.on("changed", () => this.changed()); //the cards and the statuses show the messages
     draftEvents.on("set", (workspaceId: string, convId: string, draft: SavedDraft) => {
       for (const client of this.clients)
         client.send({ type: "draft", workspaceId, convId, draft });

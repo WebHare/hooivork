@@ -85,6 +85,12 @@ has 📎, its name and its size; hovering it tells what sending does with it.
 - They belong to the message being written, like its text: they stay with the draft of their conversation
   (see "Drafts" below), and sending clears them.
 
+A message from another conversation that you **attached** (with Attach on its card above the message box) is listed
+there too, as 📨 Message from *conversation*, "(edited)" if you edited it; hovering it shows its text. Its **×** takes
+it back: it is a card again. It goes along with your message, below your text (see "Messages between conversations"
+in [conversations.md](conversations.md)). A message may be only such attached messages: Send is enabled then too. The
+backend keeps that it is attached, not the draft, so it stays attached across a reload.
+
 ### Drafts
 
 What you type in the message box is a draft that belongs to the selected conversation, or to one of the
@@ -397,6 +403,17 @@ conversation, see "Moving a conversation" below.
   first, the todo items in the order they were added. The workspaces and the conversations start in their own
   order (the workspaces last updated first, the conversations newest started first). Each list remembers its
   sorting in the browser.
+- **Your own order.** While the workspace list or the conversation list is in its own order (not sorted on a
+  column), you can drag a row between two others to put it there; a line shows where it goes. From then on the list
+  keeps the order you gave it: an updated workspace or a conversation with a new message no longer moves up. What is
+  added later (a new workspace or conversation, or a conversation moved here from another workspace) comes first,
+  newest on top, above the ones you ordered. Items the list doesn't show (archived ones that are hidden) keep their
+  places between the others. **Reset order** in the context menu of the white space below the rows (only there while
+  the list has an order of your own) goes back to the list's own order. The order is stored by the backend (see
+  `position` in [storage.md](storage.md)), so it is the same in every browser and in the VS Code extension; sorting on
+  a column is still per browser and only hides it until you go back to the list's own order. Each workspace has its
+  own order of conversations. With **All workspaces** listed, and in an archived workspace, the conversations can't
+  be dragged into another order.
 - **Columns** can be resized by dragging the edge of their header (or with the keyboard: focus the edge, Enter,
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
   content changes; only you change it. Columns can't be moved.
@@ -416,6 +433,7 @@ conversation, see "Moving a conversation" below.
   Actions that don't apply to the row are greyed out.
 - **Context menu of the white space.** Right click below the rows (not on the header) of the workspace list shows
   **New workspace**, and in the conversation list **New conversation** (not while there is no workspace to add it to).
+  Both also have **Reset order** while the list has an order of your own (see above).
 - **The browser's own menu.** A right click with Ctrl+Shift held always shows the browser's own context menu instead
   of Hooivork's, anywhere in Hooivork (also in the VS Code extension), eg. to inspect an element when debugging.
 
@@ -456,7 +474,7 @@ code.
 - **Delete** removes the workspace, after confirming: its running Claude turns are stopped and the logs
   of its conversations are deleted. Claude's own transcripts and the folders themselves are kept.
 - **The list** shows the title, the status of its most urgent conversation and its open todos. The workspace
-  updated last is on top. The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
+  updated last is on top, unless you dragged them into an order of your own (see "Lists"). The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
   Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
   conversation that is Done, Dismissed or Not started), Background task,
   Error, Done, Not started. Draft is yours to finish, but doesn't count as waiting for you (it

@@ -694,6 +694,21 @@ textarea {
   }
 }
 
+/* Where a row dragged to another place in the list would go: a line between the rows, which takes no room */
+.grid .react-aria-DropIndicator {
+  height: 0;
+
+  & td {
+    height: 0;
+    padding: 0;
+    border: none;
+  }
+
+  &[data-drop-target] {
+    outline: 1px solid var(--accent);
+  }
+}
+
 .grid__cell {
   height: 26px;
   padding: 0 10px;
@@ -874,6 +889,12 @@ textarea {
 /* A blocker was resolved (or stopped): it waits for you to continue */
 .status--unblocked {
   color: light-dark(#2e7d32, #6cc070);
+  font-weight: 600;
+}
+
+/* A message from another conversation waits for you to send it along or dismiss it */
+.status--message {
+  color: light-dark(#8a6d00, #e0c050);
   font-weight: 600;
 }
 
@@ -1830,6 +1851,118 @@ textarea {
   padding: 0;
   color: var(--accent);
   cursor: pointer;
+}
+
+/* The messages from other conversations, as cards right above the message box (components/InboxBar.tsx) */
+.inbox {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  max-height: 45%;
+  overflow: auto;
+}
+
+.inbox-card {
+  border: 1px solid light-dark(#ecd9a0, #5e5030);
+  border-radius: 8px;
+  background: light-dark(#fffaeb, #2e2a1e);
+  padding: 6px 10px;
+}
+
+.inbox-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.inbox-card__toggle {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.inbox-card__title {
+  flex: 1;
+  min-width: 200px;
+  overflow-wrap: anywhere;
+}
+
+.inbox-card__label {
+  font-weight: 600;
+  color: light-dark(#8a6d00, #e0c050);
+}
+
+.inbox-card__preview {
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inbox-card__text {
+  margin-top: 6px;
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inbox-card__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+
+  & textarea {
+    width: 100%;
+    box-sizing: border-box;
+    font: inherit;
+    resize: vertical;
+  }
+}
+
+.inbox-card__newer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed light-dark(#ecd9a0, #5e5030);
+
+  & .buttons {
+    margin-left: auto;
+  }
+
+  & .inbox-card__text {
+    flex-basis: 100%;
+  }
+}
+
+.inbox-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.inbox-card .link,
+.inbox-card__newer .link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* A message from another conversation attached to the message: a chip like a file */
+.prompt__message {
+  background: light-dark(#fff6dc, #3a3220);
 }
 
 /* The question of a conversation, below its blockers and above its message box (components/QuestionBar.tsx) */

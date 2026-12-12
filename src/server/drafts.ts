@@ -161,11 +161,11 @@ function uniqueName(name: string, taken: Set<string>) {
 
 /** Check the files Claude wants to attach to a draft: absolute paths of regular files (a symlink counts as what it
     points to), within the limits. Returns them with the names they get in the draft's folder */
-async function checkAttachments(paths: string[]) {
+export async function checkAttachments(paths: string[]) {
   if (!Array.isArray(paths))
     throw new Error("attachments must be a list of paths");
   if (paths.length > maxDraftFiles)
-    throw new Error(`At most ${maxDraftFiles} files can be attached to a draft`);
+    throw new Error(`At most ${maxDraftFiles} files can be attached`);
   const taken = new Set<string>();
   let total = 0;
   const checked: Array<{ source: string; name: string; size: number }> = [];
@@ -188,7 +188,7 @@ async function checkAttachments(paths: string[]) {
 }
 
 /** Copy the checked files into the folder of a new draft. Nothing is left behind if one fails */
-async function copyAttachments(dir: string, files: Awaited<ReturnType<typeof checkAttachments>>): Promise<DraftFile[]> {
+export async function copyAttachments(dir: string, files: Awaited<ReturnType<typeof checkAttachments>>): Promise<DraftFile[]> {
   try {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     for (const file of files) {

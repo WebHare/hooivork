@@ -19,6 +19,7 @@ const { ConversationRunner } = await import("../src/server/conversations.ts");
 const { createAPI } = await import("../src/server/api.ts");
 const { trackUnread } = await import("../src/server/unread.ts");
 const { getConversationFilesDir } = await import("../src/server/config.ts");
+const { openQuestionTool } = await import("../src/server/tools.ts");
 
 /** A runner with a fake Claude running `script`, the API on top of it, and a workspace to start conversations in */
 async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
@@ -372,6 +373,31 @@ test("Claude Code's suggestion for the next prompt is kept until the next turn s
   assert.equal((await until(runner, convId, ended, "the end of the second turn")).suggestion, "");
 });
 
+test("Conversations ask for prompt suggestions, forced on, only with the setting promptSuggestions", async () => {
+  const { updateSettings } = await import("../src/server/settings.ts");
+  const saved = process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  delete process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION;
+  const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
+    yield init("fake-session-suggest", home);
+    yield resultMessage(false, "Done");
+  });
+  try {
+    await until(runner, convId, ended, "the end of the first turn");
+    assert.equal(claude.turns[0].options.promptSuggestions, true, "on by default");
+    assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, "true");
+
+    await updateSettings({ promptSuggestions: false });
+    await api.sendMessage({ workspaceId, convId, text: "Again" });
+    await until(runner, convId, ended, "the end of the second turn");
+    assert.equal(claude.turns.at(-1)!.options.promptSuggestions, false);
+    assert.equal(claude.turns.at(-1)!.options.env?.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION, undefined);
+  } finally {
+    await updateSettings({ promptSuggestions: true });
+    if (saved !== undefined)
+      process.env.CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION = saved;
+  }
+});
+
 test("Conversations ask for summaries of Claude's thinking only with the setting showThinking, from their next turn on", async () => {
   const { updateSettings } = await import("../src/server/settings.ts");
   const { claude, runner, api, workspaceId, convId } = await setup(async function* () {
@@ -380,14 +406,14 @@ test("Conversations ask for summaries of Claude's thinking only with the setting
   });
   try {
     await until(runner, convId, ended, "the end of the first turn");
-    assert.equal(claude.turns[0].options.thinking, undefined, "off by default: Claude Code's own default");
+    assert.deepEqual(claude.turns[0].options.thinking, { type: "adaptive", display: "summarized" }, "on by default");
 
-    await updateSettings({ showThinking: true });
+    await updateSettings({ showThinking: false });
     await api.sendMessage({ workspaceId, convId, text: "Again" });
     await until(runner, convId, ended, "the end of the second turn");
-    assert.deepEqual(claude.turns.at(-1)!.options.thinking, { type: "adaptive", display: "summarized" });
+    assert.equal(claude.turns.at(-1)!.options.thinking, undefined, "off: Claude Code's own default");
   } finally {
-    await updateSettings({ showThinking: false });
+    await updateSettings({ showThinking: true });
   }
 });
 
@@ -423,6 +449,12 @@ test("Claude gets the other folders of the workspace, as they are at the start o
   assert.deepEqual(claude.turns[0].options.additionalDirectories, []);
   assert.equal(claude.turns[0].options.env?.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD, "1", "Claude reads their CLAUDE.md files too");
   assert.ok(claude.turns[0].options.allowedTools?.includes("mcp__hooivork__restart_hooivork"), "Hooivork's tools are allowed by a rule, so auto mode's classifier doesn't refuse them");
+  //Hooivork's own Claude Code plugin, with the skill that tells Claude about Hooivork
+  const plugin = claude.turns[0].options.plugins?.[0];
+  assert.ok(plugin && plugin.type === "local");
+  assert.ok(existsSync(path.join(plugin.path, ".claude-plugin", "plugin.json")));
+  assert.match(readFileSync(path.join(plugin.path, "skills", "about", "SKILL.md"), "utf8"), /^---\nname: about\ndescription: /);
+  assert.ok(claude.turns[0].options.allowedTools?.includes("Skill(hooivork:about)"), "loading it needs no permission");
 
   const setFolders = (...values: string[]) => api.updateWorkspace({ workspaceId, title: "Test", folders: values.map(value => ({ type: "folder", value })) });
   await setFolders(home, extra);
@@ -1416,4 +1448,80 @@ test("Claude can ask the user to restart the backend, who sees what a restart wo
   await api.stopConversation({ workspaceId, convId });
   await until(runner, convId, ended);
   assert.deepEqual(await api.getRestartImpact(), { conversations: [] });
+});
+
+test("report_open_question gives the turn Claude's own question, without the classifier", async () => {
+  const classified: string[] = [];
+  const refusals: Record<string, string> = {};
+  let runner!: InstanceType<typeof ConversationRunner>;
+  const toolUse = (id: string, question: string): SDKMessage =>
+    ({ type: "assistant", parent_tool_use_id: null, message: { role: "assistant", content: [{ type: "tool_use", id, name: "mcp__hooivork__report_open_question", input: { question } }] } }) as unknown as SDKMessage;
+  const toolResult = (id: string): SDKMessage =>
+    ({ type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "Recorded." }] } }) as unknown as SDKMessage;
+  const convOf = new Map<string, string>();
+  runner = new ConversationRunner({
+    query: fakeClaude(async function* (turn) {
+      yield init(`fake-session-report-${turn.prompt}`, home);
+      const convId = convOf.get(turn.prompt)!;
+      if (turn.prompt === "reply first") {
+        //Claude wrote its reply, calls the tool and ends its turn without more text: the result has none
+        yield assistantText("I found two config files. Which one is used on staging?");
+        yield toolUse("toolu_r1", "Which config file is used on staging?");
+        refusals[turn.prompt] = runner.reportOpenQuestion(convId, "Which config file   is used on staging?");
+        yield toolResult("toolu_r1");
+        yield resultMessage(false, "");
+      } else if (turn.prompt === "reply after") {
+        yield toolUse("toolu_r2", "Which option?");
+        refusals[turn.prompt] = runner.reportOpenQuestion(convId, "Which option?");
+        yield toolResult("toolu_r2");
+        yield assistantText("Option 1 is a template, option 2 a log. Which do you prefer?");
+        yield resultMessage(false, "Option 1 is a template, option 2 a log. Which do you prefer?");
+      } else {
+        yield assistantText("All done.");
+        yield resultMessage(false, "All done.");
+      }
+    }).query,
+    classify: async text => { classified.push(text); return { kind: "done", summary: "" }; },
+    stopGraceMs: 50
+  });
+  const notified: string[] = [];
+  runner.on("attention", (_workspaceId: string, _convId: string, attention: { text: string }) => notified.push(attention.text));
+  const api = createAPI({ conversations: runner });
+  const workspaceId = await api.addWorkspace({ title: "Report", folders: [{ type: "folder", value: home }] });
+  const statusOf = async (convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
+  /** A conversation whose second turn gets `prompt` (the script needs the conversation's id) */
+  const start = async (prompt: string) => {
+    const convId = await api.startConversation({ workspaceId, prompt: "done" });
+    await until(runner, convId, ended);
+    convOf.set(prompt, convId);
+    await api.sendMessage({ workspaceId, convId, text: prompt });
+    await until(runner, convId, ended);
+    return convId;
+  };
+
+  const replied = await start("reply first");
+  assert.equal(refusals["reply first"], "");
+  await eventually(async () => assert.equal((await statusOf(replied)).status, "question"));
+  assert.equal((await statusOf(replied)).question, "Which config file is used on staging?");
+  assert.ok(notified.includes("Has a question: Which config file is used on staging?"));
+  assert.ok(!classified.includes("I found two config files. Which one is used on staging?"), "a reported turn isn't classified");
+
+  const after = await start("reply after");
+  assert.equal(refusals["reply after"], "");
+  await eventually(async () => assert.equal((await statusOf(after)).question, "Which option?"));
+  assert.ok(!classified.includes("Option 1 is a template, option 2 a log. Which do you prefer?"));
+
+  //Turns without the tool still go to the classifier
+  assert.ok(classified.includes("All done."));
+
+  //Outside a turn, or without a question, the tool refuses
+  assert.match(runner.reportOpenQuestion(replied, "Too late?"), /No turn/);
+});
+
+test("report_open_question's result is an error when the runner refuses, and never ends the turn", async () => {
+  const handler = (refusal: string) => openQuestionTool(() => refusal).handler({ question: "Which?" }, {});
+  const ok = await handler("");
+  assert.equal(ok.isError, undefined);
+  assert.equal(ok._meta, undefined, "no claude/endTurn: Claude ends its turn with its reply");
+  assert.deepEqual(await handler("No turn of this conversation is running."), { content: [{ type: "text", text: "No turn of this conversation is running." }], isError: true });
 });

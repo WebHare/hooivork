@@ -14,7 +14,7 @@ import * as zlib from "node:zlib";
 import { after, test } from "node:test";
 import type { QueryControls, QueryFunction } from "../../src/server/conversations.ts";
 import type { PromptImage } from "../../src/shared/images.ts";
-import { until } from "../helpers.ts";
+import { eventually, until } from "../helpers.ts";
 
 const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-live-"));
 process.env.HOOIVORK_HOME = home; //before config.ts is loaded
@@ -28,10 +28,12 @@ const turnTimeout = 120_000;
 
 /** Start a conversation with the real Claude in a fresh working folder. `results` gets the final text of each turn.
     With `persist`, Claude keeps the session (and gives it a title): remove it with removeTranscripts(). With
-    `extraFiles`, the workspace gets a second folder with these files. `images` go along with the prompt */
-async function start(prompt: string, persist = false, extraFiles?: Record<string, string>, images?: PromptImage[]) {
+    `extraFiles`, the workspace gets a second folder with these files. `images` go along with the prompt.
+    `startModel`: the model, if not the one for all live tests */
+async function start(prompt: string, persist = false, extraFiles?: Record<string, string>, images?: PromptImage[], startModel = model) {
   const results: string[] = [];
   const thinking: string[] = []; //the text of Claude's thinking blocks
+  const texts: string[] = []; //Claude's text blocks, and its tool calls as "tool: <name> <input>"
   const query: QueryFunction = params => {
     const sdk = sdkQuery({ ...params, options: { ...params.options, persistSession: persist } });
     const messages = (async function* () {
@@ -42,6 +44,10 @@ async function start(prompt: string, persist = false, extraFiles?: Record<string
           for (const block of msg.message.content)
             if (block.type === "thinking")
               thinking.push(block.thinking);
+            else if (block.type === "text")
+              texts.push(block.text);
+            else if (block.type === "tool_use")
+              texts.push(`tool: ${block.name} ${JSON.stringify(block.input)}`);
         yield msg;
       }
     })();
@@ -62,9 +68,9 @@ async function start(prompt: string, persist = false, extraFiles?: Record<string
     folders.push({ type: "folder", value: extra });
   }
   const workspaceId = await api.addWorkspace({ title: "Live test", folders });
-  const convId = await api.startConversation({ workspaceId, prompt, images, model });
+  const convId = await api.startConversation({ workspaceId, prompt, images, model: startModel });
   const wait = (what: string, match: Parameters<typeof until>[2]) => until(runner, convId, match, what, turnTimeout);
-  return { runner, api, workspaceId, convId, cwd, results, thinking, wait };
+  return { runner, api, workspaceId, convId, cwd, results, thinking, texts, wait };
 }
 
 test("With showThinking, Claude's thinking comes with a summary", { timeout: turnTimeout }, async () => {
@@ -76,7 +82,7 @@ test("With showThinking, Claude's thinking comes with a summary", { timeout: tur
     assert.match(results[0] ?? "", /no/i);
     assert.ok(thinking.some(text => text.trim()), `expected a thinking summary, got ${JSON.stringify(thinking)}`);
   } finally {
-    await updateSettings({ showThinking: false });
+    await updateSettings({ showThinking: true });
   }
 });
 
@@ -362,4 +368,24 @@ test("Claude archives the conversation with archive_this_conversation when asked
   await notAsked.wait("the end of the turn", l => !l.running);
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal((await statusOf(notAsked.api, notAsked.workspaceId, notAsked.convId)).status, "done");
+});
+
+test("Claude reports a turn that waits for the user with report_open_question, and still writes its reply", { timeout: 2 * turnTimeout }, async () => {
+  //The runner has no classifier here (a query is given): the question can only come from Claude's own report.
+  //Haiku often ignores the tool (it just asks in its text), so this test uses Sonnet unless a model is chosen
+  const reportModel = process.env.HOOIVORK_LIVE_MODEL || "sonnet";
+  const asking = await start("I want to rename a file in this folder. Before doing anything (also before looking at the folder), ask me which file and which new name I want.", false, undefined, undefined, reportModel);
+  const done = await asking.wait("the end of the turn", l => !l.running || l.requests.length > 0);
+  assert.deepEqual(done.requests, [], "Claude asked for permission instead");
+  assert.equal(done.error, "");
+  const conv = async (s: typeof asking) => (await s.api.listConversations({ workspaceId: s.workspaceId })).find(c => c.id === s.convId)!;
+  //The question is stored just after the turn ended
+  await eventually(async () => assert.equal((await conv(asking)).status, "question", `expected Has a question; Claude wrote ${JSON.stringify(asking.texts)}`), 5000);
+  assert.ok((await conv(asking)).question.trim(), "with what Claude waits for");
+  assert.ok(asking.texts.some(text => text.trim() && !text.startsWith("tool: ")), "Claude wrote a reply for the user");
+
+  const finished = await start("What is 2 + 2? Answer with only the number.", false, undefined, undefined, reportModel);
+  await finished.wait("the end of the turn", l => !l.running);
+  assert.match(finished.results.at(-1) ?? "", /4/);
+  assert.equal((await conv(finished)).status, "done", "a finished turn reports no question");
 });
