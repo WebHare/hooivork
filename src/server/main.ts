@@ -42,6 +42,7 @@ import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
 import { createRequestHandler, sendText } from "./http.ts";
 import { browsers } from "./browser.ts";
+import { getPromptCacheExpiry } from "./browserexpiry.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -78,6 +79,8 @@ async function main() {
   });
   void services.usage!.start();
   services.updates!.start();
+  //A conversation's browser closes by itself when the conversation's prompt cache expires
+  browsers.setExpiryPolicy({ promptCacheExpiry: getPromptCacheExpiry, isRunning: convId => services.conversations.getLive(convId).running });
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
   trackUnread([services.conversations, services.blockers!], push);

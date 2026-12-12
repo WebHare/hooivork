@@ -137,6 +137,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `browser.ts` | The conversations' browsers: a headless Chrome per conversation with an open browser, its screencast and the user's input (see [browser.md](browser.md)) |
+| `browserexpiry.ts` | When a conversation's browser closes by itself: when its prompt cache expires |
 | `electronbrowser.ts` | In the Electron app: the conversations' browsers are views in its window, driven over CDP through the app (see [electron.md](electron.md)) |
 | `browsertools.ts` | Claude's `browser_` tools on the conversation's browser |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |

@@ -873,6 +873,8 @@ the cache again, which is slower and costs more). It is hidden before the conver
   is there again (also after the next response, when the cache can expire again).
   It appears the moment the cache expires, also while you look at the conversation, and right after the computer
   wakes from sleep when the cache expired during it (without first selecting another conversation).
+- **The conversation's browser** closes by itself at that same moment, unless its Browser tab is shown (see "Opening
+  it" in [browser.md](browser.md)).
 
 The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),
 so they are fetched again whenever the transcript changes and survive a restart:

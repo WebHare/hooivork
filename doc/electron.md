@@ -98,6 +98,7 @@ The messages on the channel (`src/shared/electron.ts`):
 | App | `browser.opened { convId, error? }` | The view is ready (or why not) |
 | App | `browser.cdp { convId, message }` | A CDP answer or event from the view, for Playwright |
 | App | `browser.closed { convId }` | The view is gone (eg. its renderer crashed) |
+| App | `browser.shown { convId, shown }` | The view is shown in the window, or not any more: while shown it doesn't close by itself |
 
 ## Testing
 
