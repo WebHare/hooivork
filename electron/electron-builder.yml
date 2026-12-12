@@ -1,0 +1,48 @@
+# Packaging the Electron app for macOS with electron-builder (see "Packaging" in doc/electron.md). Run through
+# `npm run dist:app` (unsigned, for trying it out) or .github/workflows/app.yml (signed, notarized and published).
+appId: nl.webhare.hooivork
+productName: Hooivork
+copyright: Copyright © WebHare bv
+
+directories:
+  output: release
+  buildResources: resources
+
+# The app itself: main.cjs and preload.cjs, bundled by `npm run build:electron` (electron-updater included)
+files:
+  - dist/**
+  - package.json
+
+# What it runs, the npm package with its production dependencies for this architecture (scripts/stage-app.sh), is
+# copied into Resources/hooivork by afterpack.cjs, before signing (extraResources always leaves out node_modules).
+# Not in the asar archive: the backend runs from it with Electron's Node, and starts the Claude Code executable in it
+afterPack: ./afterpack.cjs
+
+mac:
+  artifactName: Hooivork-${version}-${arch}.${ext}
+  category: public.app-category.developer-tools
+  icon: ../public/icon-512.png
+  target:
+    - dmg
+    - zip # electron-updater installs updates from the zip
+  # Hardened runtime and notarization: needed for Gatekeeper to open an app from the internet
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: resources/entitlements.mac.plist
+  # The other executables, also the ones in Resources/hooivork: the Claude Code executable (Bun) needs the same JIT
+  # entitlements as Electron
+  entitlementsInherit: resources/entitlements.mac.plist
+  # Notarizing with the App Store Connect API key: APPLE_API_KEY (path of the .p8), APPLE_API_KEY_ID and
+  # APPLE_API_ISSUER. Skipped when they aren't set
+  notarize: true
+  extendInfo:
+    # Opening a terminal for a conversation goes through AppleScript (src/server/claude.ts)
+    NSAppleEventsUsageDescription: Hooivork opens a conversation in Terminal when you ask it to.
+
+# Draft releases: the workflow uploads the builds and latest-mac.yml, someone publishes the release. Only then do
+# installed apps see the update
+publish:
+  provider: github
+  owner: WebHare
+  repo: hooivork
+  releaseType: draft

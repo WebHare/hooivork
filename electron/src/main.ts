@@ -1,9 +1,11 @@
 /* The Electron app (see doc/electron.md): Hooivork in a window of its own, with each conversation's browser as a
    native view (a WebContentsView) over its Browser tab.
 
-   - It takes the launcher's place (src/server/launcher.ts): it starts the backend (src/server/main.ts, with Node from
-     the PATH or HOOIVORK_NODE) with an IPC channel, restarts it when it asks, and stops it when the window closes.
-     It reads the address to open, with the access token, from the backend's "Open:" line.
+   - It takes the launcher's place (src/server/launcher.ts): it starts the backend with an IPC channel, restarts it
+     when it asks, and stops it when the window closes. It reads the address to open, with the access token, from the
+     backend's "Open:" line. From the sources it runs src/server/main.ts with Node from the PATH (or HOOIVORK_NODE);
+     packaged (see doc/electron.md, "Packaging") it runs the npm package in Resources/hooivork with Electron's own
+     Node, and with the PATH of the user's login shell.
    - The backend runs with HOOIVORK_ELECTRON=1, and asks this app for the conversations' browsers (browser.open, see
      src/shared/electron.ts). Each is a WebContentsView in the window, with its own session in the conversation's
      folder. The backend drives it with Playwright over CDP, through CdpBrowserProxy (cdpproxy.ts) and the view's
@@ -13,17 +15,21 @@
      the screencast to browsers and Claude's screenshots would stop (see spikes/electron-webview, pull request #57). */
 
 import { app, BrowserWindow, ipcMain, session, shell, WebContentsView, type Session } from "electron";
-import { fork, type ChildProcess } from "node:child_process";
+import { execFile, fork, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { isBackendToElectron, isBrowserRect, type BackendToElectron, type BrowserRect, type ElectronToBackend } from "../../src/shared/electron.ts";
 import { CdpBrowserProxy } from "./cdpproxy.ts";
+import { startUpdates } from "./updates.ts";
 
-/** The repository: this runs as electron/dist/main.cjs */
-const root = path.resolve(__dirname, "../..");
-/** The backend: the sources' (HOOIVORK_BACKEND: another script, eg. dist/server/main.js or a test's) */
-const backendScript = process.env.HOOIVORK_BACKEND ? path.resolve(process.env.HOOIVORK_BACKEND) : path.join(root, "src/server/main.ts");
+/** Hooivork's files: packaged the npm package in Resources/hooivork, otherwise the repository (this runs as
+    electron/dist/main.cjs) */
+const root = app.isPackaged ? path.join(process.resourcesPath, "hooivork") : path.resolve(__dirname, "../..");
+/** The backend: packaged the built one, otherwise the sources' (HOOIVORK_BACKEND: another script, eg.
+    dist/server/main.js or a test's) */
+const backendScript = process.env.HOOIVORK_BACKEND ? path.resolve(process.env.HOOIVORK_BACKEND)
+  : path.join(root, app.isPackaged ? "dist/server/main.js" : "src/server/main.ts");
 /** Where views that aren't shown go: off-screen, but in the window */
 const parkedX = -20000;
 const defaultSize = { width: 1280, height: 800 };
@@ -61,12 +67,43 @@ function toBackend(msg: ElectronToBackend) {
 
 /* --- The backend --- */
 
-function startBackend() {
+/** The PATH of the user's login shell. An app started from the Finder or the Dock gets launchd's bare PATH
+    (/usr/bin:/bin:/usr/sbin:/sbin), without Homebrew, nvm and the like: Claude's Bash tool, git and the MCP servers
+    started with npx would not be found. Asked once, as a terminal would get it; null if that fails */
+function loginShellPath(): Promise<string | null> {
+  const shell = process.env.SHELL || "/bin/zsh";
+  const marker = "__HOOIVORK_PATH__";
+  return new Promise(resolve => {
+    execFile(shell, ["-ilc", `printf '%s%s%s' ${marker} "$PATH" ${marker}`], { timeout: 10_000, env: { ...process.env, DISABLE_AUTO_UPDATE: "true" } }, (error, stdout) => {
+      const found = new RegExp(`${marker}(.*?)${marker}`).exec(stdout ?? "");
+      if (!found?.[1])
+        console.error(`Couldn't get the PATH from ${shell}: ${error?.message ?? "no output"}`);
+      resolve(found?.[1] || null);
+    });
+  });
+}
+
+/** The environment for the backend. Packaged: the login shell's PATH, and Electron's own Node runs it
+    (ELECTRON_RUN_AS_NODE, which the backend removes again for its own children, see src/server/main.ts) */
+let backendEnv: Promise<NodeJS.ProcessEnv> | null = null;
+function getBackendEnv(): Promise<NodeJS.ProcessEnv> {
+  backendEnv ??= (async () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, HOOIVORK_ELECTRON: "1", ELECTRON_RUN_AS_NODE: undefined };
+    if (app.isPackaged) {
+      env.PATH = await loginShellPath() ?? env.PATH;
+      env.ELECTRON_RUN_AS_NODE = "1";
+    }
+    return env;
+  })();
+  return backendEnv;
+}
+
+async function startBackend() {
   const child = fork(backendScript, backendArgs, {
-    execPath: process.env.HOOIVORK_NODE || "node",
+    execPath: app.isPackaged ? process.execPath : process.env.HOOIVORK_NODE || "node",
     cwd: root,
     stdio: ["ignore", "pipe", "inherit", "ipc"],
-    env: { ...process.env, HOOIVORK_ELECTRON: "1", ELECTRON_RUN_AS_NODE: undefined }
+    env: await getBackendEnv()
   });
   backend = child;
   let restart = false;
@@ -91,7 +128,7 @@ function startBackend() {
       closeView(convId);
     if (restart && !quitting) {
       console.error("Restarting Hooivork's backend");
-      startBackend();
+      void startBackend();
     } else {
       if (!quitting && code)
         console.error(`Hooivork's backend stopped (${code})`);
@@ -322,4 +359,22 @@ app.on("window-all-closed", stop);
 for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.on(signal, stop);
 
-void app.whenReady().then(startBackend);
+/* One app at a time: a second one would start a second backend for the same data folder. Starting it again brings
+   the window of the first to the front */
+if (!app.requestSingleInstanceLock()) {
+  quitting = true;
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (window) {
+      if (window.isMinimized())
+        window.restore();
+      window.focus();
+    }
+  });
+  void app.whenReady().then(() => {
+    void startBackend();
+    if (app.isPackaged)
+      startUpdates();
+  });
+}

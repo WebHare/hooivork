@@ -44,6 +44,11 @@ import { createRequestHandler, sendText } from "./http.ts";
 import { browsers } from "./browser.ts";
 import { getPromptCacheExpiry } from "./browserexpiry.ts";
 
+/* The packaged Electron app runs this with its own Node: Electron's executable with ELECTRON_RUN_AS_NODE (see
+   electron/src/main.ts). Nothing this starts should get that: Claude, its tools and the editors the plugins open
+   would otherwise start any Electron app (eg. VS Code's `code`) as Node */
+delete process.env.ELECTRON_RUN_AS_NODE;
+
 const { values: args } = parseArgs({
   options: {
     dev: { type: "boolean", default: false },

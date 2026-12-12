@@ -7,7 +7,8 @@ text and use input methods in it as in any browser window, and Claude drives tha
 Browsers that show Hooivork at the same time (another computer through a listener, a second window) keep getting a
 screencast of it.
 
-It is a first version: it runs from the sources, it isn't packaged as an installable app yet.
+It runs from the sources (`npm run electron`), or as a packaged macOS app: signed with WebHare's Developer ID,
+notarized, and updated from the GitHub releases (see "Packaging" below).
 
 ## Running it
 
@@ -26,8 +27,9 @@ npm run electron -- --dev              # like npm run dev: the UI from Vite, wit
 npm run electron -- --port 7799        # other options go to the backend, as with npm start
 ```
 
-`npm run electron` builds the app (`npm run build:electron`: `electron/src/main.ts` and `preload.ts` into
-`electron/dist/` with esbuild) and starts it. The backend runs with the Node on your `PATH` (24 or newer), or the one in
+`npm run electron` builds the app (`npm run build:electron`: `electron/src/main.ts`, `preload.ts` and `updates.ts`
+with electron-updater into `electron/dist/` with esbuild) and starts it. npm 11 may skip Electron's install script,
+which downloads Electron itself: then run `node electron/node_modules/electron/install.js` once. The backend runs with the Node on your `PATH` (24 or newer), or the one in
 `HOOIVORK_NODE`. `HOOIVORK_BACKEND` starts another backend script instead of `src/server/main.ts` (eg.
 `dist/server/main.js`, or a test's). Closing the window stops the backend, and the backend stopping closes the app.
 
@@ -110,10 +112,80 @@ The messages on the channel (`src/shared/electron.ts`):
   view, the screencast and screenshots while it is shown and hidden, its size in both, and in the real UI the view
   over the Browser tab, real clicks and typing in it, the dialog bar, the Chat tab, Hooivork's own dialogs and closing the browser with the tab's ×.
 
+## Packaging
+
+The packaged app is `Hooivork.app`, for Apple silicon and Intel separately (`Hooivork-<version>-<arch>.dmg`, and a
+`.zip` of it for updates). In it:
+
+- `Contents/Resources/app.asar`: the Electron app itself (`electron/dist`).
+- `Contents/Resources/hooivork`: what it runs, the npm package (`dist/`, as `npm pack` makes it) with its production
+  dependencies for that architecture, including the Claude Code executable of the Agent SDK. Not in the asar
+  archive: Node and Claude Code run from it as ordinary files.
+
+What differs from running it from the sources (`app.isPackaged` in `electron/src/main.ts`):
+
+- **Electron's own Node runs the backend**: `dist/server/main.js`, started with the app's executable and
+  `ELECTRON_RUN_AS_NODE=1`, so there's no Node to install (Electron 45 has Node 24). The backend removes that
+  variable from its environment straight away, or Claude, its tools and the editors the plugins open would get it
+  too, and every Electron app they start (eg. VS Code's `code`) would run as Node.
+- **The PATH of the login shell**: an app started from the Finder or the Dock gets launchd's bare PATH, without
+  Homebrew, nvm and the like, and Claude's Bash tool, git and MCP servers started with `npx` wouldn't be found. The
+  app asks `$SHELL -ilc` for its PATH once, and gives that to the backend.
+- **One app at a time** (`requestSingleInstanceLock`): a second would start a second backend for the same data
+  folder. Opening it again brings the window to the front.
+- **Updates** (`electron/src/updates.ts`): electron-updater looks in the GitHub releases at startup and every 4
+  hours, downloads a newer version in the background, shows a notification, and installs it when the app quits.
+- The data folder is the same (`~/.hooivork`, or `$HOOIVORK_HOME`), so the app and `npm start` share their
+  workspaces, but not at the same time. The update indicator doesn't show: the app isn't a git checkout.
+
+### Building it
+
+```sh
+npm run dist:app        # unsigned, Apple silicon only: electron/release/Hooivork-<version>-arm64.dmg
+```
+
+That runs `npm run build` and `npm run build:electron`, then `scripts/stage-app.sh`, which puts the npm package
+with its dependencies for each architecture in `electron/build/hooivork-<arch>` (`npm ci --os=darwin --cpu=<arch>`
+picks the native packages for it, also when building on another architecture), then electron-builder
+(`electron/electron-builder.yml`). Its `afterPack` hook (`electron/afterpack.cjs`) copies the staged package into
+the app, before signing: `extraResources` always leaves out `node_modules`. Locally the app is signed ad hoc and
+not notarized: it opens on your own Mac, but on another one Gatekeeper refuses it. Try it with another data folder
+while your own Hooivork runs:
+
+```sh
+HOOIVORK_HOME=/tmp/hooivork-test electron/release/mac-arm64/Hooivork.app/Contents/MacOS/Hooivork --port 7823
+```
+
+### Signing, notarizing and releasing
+
+`.github/workflows/app.yml` builds both architectures on a macOS runner, signs them with the hardened runtime
+(entitlements in `electron/resources/entitlements.mac.plist`: JIT for V8 and Bun, library validation off, Apple
+Events for Terminal) and notarizes them. Not sandboxed: the App Sandbox would cut Claude Code off from your folders
+and tools, which is also why the app isn't in the Mac App Store.
+
+- **Pushing a tag `v<version>`** (as for npm, see doc/development.md) also builds the app and uploads it, with
+  `latest-mac.yml`, to a **draft** GitHub release for that version. Publishing that release makes installed apps
+  update. The tag must match the version in `package.json` and `electron/package.json` (`npm version` keeps them
+  the same, see `scripts/syncversion.ts`).
+- **By hand** (Actions → App → Run workflow, or `gh workflow run app.yml`) it only builds, and keeps the `.dmg`s
+  and `.zip`s as an artifact of the run. With `publish` it uploads them to the draft release.
+
+Its secrets and variables, maintained by WebHare's portal like Polly's:
+
+| Name | Kind | What |
+|---|---|---|
+| `DEVELOPERID_CERTIFICATE_P12` | secret | The team's Developer ID Application certificate with its private key, a `.p12` in base64 |
+| `DEVELOPERID_CERTIFICATE_PASSWORD` | secret | The password of that `.p12` |
+| `APPSTORE_API_KEY` | secret | The App Store Connect API key (`.p8`, base64), for notarizing: the same key as Polly's |
+| `APPSTORE_API_KEY_ID`, `APPSTORE_API_ISSUER_ID` | variables | Its key id and issuer id |
+
+The certificate belongs to the team (MF6WPNPK5H), not to the app: no provisioning profile is needed.
+
 ## Limitations
 
 - `prompt()` doesn't work in the page: Electron replaces it with one that throws "prompt() is not supported".
-- Not packaged: no installer, no app icon, no auto-update. It needs the repository and a Node 24 on the `PATH`.
+- Only for macOS: the packaging has no Windows or Linux targets.
+- The `hooivork` command (macros, `hooivork run`) isn't installed by the app: install the npm package for it.
 - Downloads, file pickers and printing in the page are untested.
 - Only one Hooivork window: a link that opens a new one opens in your browser.
 - The page's zoom (Ctrl+plus) and DevTools for the view have no buttons yet.
