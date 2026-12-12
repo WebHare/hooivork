@@ -1,9 +1,12 @@
 /* The Browser tab of a conversation: the screencast of the conversation's browser (see doc/browser.md), with a toolbar
    to navigate it. The page runs in the backend: this shows its frames, and sends the mouse, the keyboard, the wheel
-   and pasted text back. While the tab is active the page is sized to fit it */
+   and pasted text back. While the tab is active the page is sized to fit it.
+   In the Electron app (doc/electron.md) the page is a native view instead: this places it over the tab's screen, and
+   hides it while a dialog of Hooivork's own is open, which it would cover */
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { BrowserDialog, BrowserFrame, BrowserInput, BrowserState } from "../../shared/browser.ts";
+import type { BrowserRect, HooivorkElectron } from "../../shared/electron.ts";
 import { api } from "../api.ts";
 import { socket } from "../socket.ts";
 
@@ -13,6 +16,14 @@ function modifiers(e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shi
 }
 
 const mouseButtons = ["left", "middle", "right"] as const;
+
+/** The Electron app's bridge, when Hooivork runs in it: then the browser shows natively */
+const electron = (window as { hooivorkElectron?: HooivorkElectron }).hooivorkElectron;
+
+/** Whether a dialog or popup of Hooivork's own is open: the native view would cover it */
+function hooivorkDialogOpen() {
+  return Boolean(document.querySelector("dialog[open], [role=dialog]"));
+}
 
 /** `active`: the tab is shown. Only then does it watch the screencast */
 export function BrowserPane({ state, active, run }: { state: BrowserState; active: boolean; run: (action: () => Promise<unknown>) => void }) {
@@ -35,9 +46,52 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
   //Another conversation's browser: don't show this one's last frame. Coming back to the tab keeps it until a new one
   useEffect(() => setFrame(null), [convId]);
 
+  //In Electron: place the native view over the screen while the tab is shown, and follow it when the layout changes
+  useEffect(() => {
+    if (!active || !electron)
+      return;
+    const element = screen.current!;
+    let last = "";
+    const place = () => {
+      const box = element.getBoundingClientRect();
+      const rect: BrowserRect | null = box.width > 0 && box.height > 0 && !hooivorkDialogOpen()
+        ? { x: box.left, y: box.top, width: box.width, height: box.height }
+        : null;
+      const key = JSON.stringify(rect);
+      if (key !== last) {
+        last = key;
+        electron.showBrowser(convId, rect);
+      }
+    };
+    //At most once per frame: the chat changes the page a lot while Claude writes
+    let frameRequest = 0;
+    const schedule = () => {
+      frameRequest ||= requestAnimationFrame(() => {
+        frameRequest = 0;
+        place();
+      });
+    };
+    place();
+    const observer = new ResizeObserver(schedule);
+    observer.observe(element);
+    //Dialogs open and close, and the layout moves (eg. the sidebar) without the screen changing size
+    const mutations = new MutationObserver(schedule);
+    mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "role", "hidden", "class"] });
+    window.addEventListener("resize", schedule);
+    const timer = setInterval(schedule, 500);
+    return () => {
+      observer.disconnect();
+      mutations.disconnect();
+      window.removeEventListener("resize", schedule);
+      clearInterval(timer);
+      cancelAnimationFrame(frameRequest);
+      electron.showBrowser(convId, null);
+    };
+  }, [active, convId]);
+
   //The screencast: watch it while the tab is shown, at the screen's size, also again after reconnecting
   useEffect(() => {
-    if (!active)
+    if (!active || electron)
       return;
     const element = screen.current!;
     let size = { width: 0, height: 0 };
@@ -179,7 +233,9 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
           if (text)
             send({ kind: "text", text });
         }}>
-        {frame
+        {electron
+          ? null //the native view shows here
+          : frame
           ? <img ref={image} className="browser__frame" src={`data:image/jpeg;base64,${frame.data}`} alt={state.title || state.url} draggable={false} />
           : <div className="empty">Loading…</div>}
       </div>

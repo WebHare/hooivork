@@ -152,7 +152,7 @@ export function browserTools(workspaceId: string, convId: string) {
           throw new Error("Give the address");
       })()),
     tool("browser_snapshot",
-      "Read the page in this conversation's browser: its accessibility tree in YAML (roles, names, text, links), with a ref for each element to act on (eg. [ref=e12]). Cheaper than a screenshot. Take a new one after the page changed: refs are only valid for the latest snapshot.",
+      "Read the page in this conversation's browser: its accessibility tree in YAML (roles, names, text, links), with a ref for each element to act on (eg. [ref=e12], or f1e3 in a frame). Cheaper than a screenshot. Take a new one after the page changed: refs are only valid for the latest snapshot.",
       {
         selector: z.string().optional().describe("Only this part of the page (a Playwright selector). Default the whole page")
       },

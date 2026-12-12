@@ -42,6 +42,9 @@ call `restartBackend`.
   so it never keeps the port without a launcher.
 - The launcher imports nothing of the backend: it is the one process that lives on through a restart, so changes to
   the backend all apply after one, but changes to `launcher.ts` itself only after stopping and starting by hand.
+- The Electron app (`electron/src/main.ts`, see [electron.md](electron.md)) takes the launcher's place when Hooivork
+  runs in it: it starts the backend the same way and handles `restart` the same, and the channel also carries the
+  messages for the conversations' browsers (`src/shared/electron.ts`).
 - A backend started without the launcher (`node src/server/main.ts`) has no channel: it can't restart itself. The
   About page says so and disables the button, and `restartBackend` fails.
 
@@ -134,6 +137,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
 | `browser.ts` | The conversations' browsers: a headless Chrome per conversation with an open browser, its screencast and the user's input (see [browser.md](browser.md)) |
+| `electronbrowser.ts` | In the Electron app: the conversations' browsers are views in its window, driven over CDP through the app (see [electron.md](electron.md)) |
 | `browsertools.ts` | Claude's `browser_` tools on the conversation's browser |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
 

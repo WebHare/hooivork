@@ -8,8 +8,9 @@
    started through Playwright, which talks to it over a pipe: there is no debugging port that other processes on the
    machine could reach.
 
-   Everything above the page talks CDP (the Chrome DevTools Protocol) through ConversationPage. That is the seam for
-   another implementation, eg. a native view of the page when Hooivork runs in Electron (see doc/browser.md). */
+   When the backend runs in the Electron app, the page is a WebContentsView in the Electron window instead, which
+   Playwright drives over CDP through the app (electronbrowser.ts). Sizing and closing the page differ, see
+   BrowserHost; everything else is the same Playwright page. */
 
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
@@ -17,6 +18,7 @@ import { chromium, type BrowserContext, type CDPSession, type Dialog, type Page 
 import type { BrowserDialog, BrowserFrame, BrowserInput, BrowserState } from "../shared/browser.ts";
 import { browserSizeRange } from "../shared/browser.ts";
 import { getConversationBrowserDir } from "./config.ts";
+import { openElectronView, useElectronBrowsers } from "./electronbrowser.ts";
 
 /** A conversation's page, as far as the browser tools and the screencast need it: CDP commands and events */
 export interface ConversationPage {
@@ -24,6 +26,15 @@ export interface ConversationPage {
   send(method: string, params?: Record<string, unknown>): Promise<unknown>;
   /** Listen to a CDP event of the page. Returns the function that stops listening */
   on(event: string, listener: (params: any) => void): () => void;
+}
+
+/** Where the page runs: what differs between a headless Chrome and a view in the Electron window */
+interface BrowserHost {
+  /** The size the Browser tab asks for. A headless page gets that viewport; a view in Electron only while it isn't
+      shown in the Electron window, where it has the size of its place */
+  setSize(size: { width: number; height: number }): Promise<void>;
+  /** Close the page (and its Chrome) */
+  close(): Promise<void>;
 }
 
 /** Gets the frames of a screencast */
@@ -90,7 +101,7 @@ export class ConversationBrowser {
   readonly convId: string;
   readonly page: Page;
   readonly cdp: ConversationPage;
-  private context: BrowserContext;
+  private host: BrowserHost;
   private manager: BrowserManager;
   private sinks = new Set<FrameSink>();
   private screencasting = false;
@@ -103,18 +114,19 @@ export class ConversationBrowser {
   private dialog: Dialog | null = null;
   /** Who waits for the next dialog, see nextDialog */
   private dialogWaiters = new Set<() => void>();
-  /** While someone watches: checks the title, which pages also change without loading (document.title) */
+  /** Checks the title every second, which pages also change without loading (document.title). Also while nobody
+      watches the screencast: in the Electron app the Browser tab shows the page natively, without watching it */
   private titleTimer: ReturnType<typeof setInterval> | null = null;
   private consoleLog: ConsoleEntry[] = [];
   private networkLog: NetworkEntry[] = [];
   private closed = false;
   lastUsed = Date.now();
 
-  constructor(manager: BrowserManager, workspaceId: string, convId: string, context: BrowserContext, page: Page, cdp: CDPSession) {
+  constructor(manager: BrowserManager, workspaceId: string, convId: string, host: BrowserHost, context: BrowserContext, page: Page, cdp: CDPSession) {
     this.manager = manager;
     this.workspaceId = workspaceId;
     this.convId = convId;
-    this.context = context;
+    this.host = host;
     this.page = page;
     this.cdp = new PlaywrightPage(cdp);
 
@@ -147,6 +159,15 @@ export class ConversationBrowser {
       this.dialogWaiters.clear();
       this.changed();
     });
+    /* A dialog answered elsewhere: in Electron the page's dialog also shows as a native message box, and the user
+       may answer it there */
+    void this.cdp.send("Page.enable").catch(() => { });
+    this.cdp.on("Page.javascriptDialogClosed", () => {
+      if (this.dialog) {
+        this.dialog = null;
+        this.changed();
+      }
+    });
     //One page per conversation: a popup or a link to a new tab opens in the page itself
     context.on("page", popup => {
       if (popup === page)
@@ -165,6 +186,14 @@ export class ConversationBrowser {
     page.on("load", () => void this.updateTitle().then(() => this.setLoading(false)));
     page.on("domcontentloaded", () => void this.updateTitle().then(() => this.changed()));
     page.on("close", () => void this.close());
+    this.titleTimer = setInterval(() => {
+      const before = this.title;
+      void this.updateTitle().then(() => {
+        if (this.title !== before)
+          this.changed();
+      });
+    }, 1000);
+    this.titleTimer.unref?.();
     context.on("close", () => void this.close());
   }
 
@@ -297,7 +326,7 @@ export class ConversationBrowser {
     if (size.width === this.size.width && size.height === this.size.height)
       return;
     this.size = size;
-    await this.page.setViewportSize(size);
+    await this.host.setSize(size);
     if (this.screencasting) { //the frames' maximum size follows the page's
       await this.stopScreencast();
       await this.startScreencast();
@@ -312,20 +341,11 @@ export class ConversationBrowser {
     if (this.lastFrame)
       sink(this.lastFrame);
     void this.startScreencast();
-    this.titleTimer ??= setInterval(() => {
-      const before = this.title;
-      void this.updateTitle().then(() => {
-        if (this.title !== before)
-          this.changed();
-      });
-    }, 1000);
     return () => {
       this.sinks.delete(sink);
       this.touch();
-      if (!this.sinks.size) {
+      if (!this.sinks.size)
         void this.stopScreencast();
-        this.stopTitleTimer();
-      }
     };
   }
 
@@ -423,7 +443,7 @@ export class ConversationBrowser {
     this.sinks.clear();
     this.stopTitleTimer();
     this.manager.forget(this);
-    await this.context.close().catch(() => { });
+    await this.host.close().catch(() => { });
   }
 }
 
@@ -466,10 +486,25 @@ export class BrowserManager extends EventEmitter {
   private async launch(workspaceId: string, convId: string) {
     const dir = getConversationBrowserDir(workspaceId, convId);
     await mkdir(dir, { recursive: true });
-    const context = await launchChromium(dir);
-    const page = context.pages()[0] ?? await context.newPage();
-    const cdp = await context.newCDPSession(page);
-    const browser = new ConversationBrowser(this, workspaceId, convId, context, page, cdp);
+    let context: BrowserContext, host: BrowserHost;
+    if (useElectronBrowsers()) {
+      const view = await openElectronView(convId, dir);
+      context = view.browser.contexts()[0];
+      host = { setSize: async size => view.resize(size.width, size.height), close: () => view.close() };
+    } else {
+      const launched = await launchChromium(dir);
+      context = launched;
+      host = { setSize: size => context.pages()[0]?.setViewportSize(size) ?? Promise.resolve(), close: () => launched.close() };
+    }
+    let page: Page, cdp: CDPSession;
+    try {
+      page = context.pages()[0] ?? await context.newPage();
+      cdp = await context.newCDPSession(page);
+    } catch (e) {
+      await host.close().catch(() => { });
+      throw e;
+    }
+    const browser = new ConversationBrowser(this, workspaceId, convId, host, context, page, cdp);
     this.browsers.set(convId, browser);
     this.idleTimer ??= setInterval(() => this.closeIdle(), 60_000);
     this.idleTimer.unref?.();

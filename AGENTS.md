@@ -15,6 +15,7 @@ listed in `doc/README.md`. Keep them up to date in the same change as the code t
 | `npm run build:vscode` | Build the VS Code extension into `vscode-extension/` (see `doc/vscode-extension.md`) |
 | `npm run build:vsix` | Also package it into `dist/vscode/hooivork-vscode.vsix` (part of `npm run build`) |
 | `npm start` | Start the backend serving the built UI |
+| `npm run electron` | Build and start the Electron app (`cd electron && npm install` once first, see `doc/electron.md`) |
 | `npm run check` | Type-check everything (`tsc --noEmit`, also for `vscode-extension/`) |
 | `npm test` | Run the tests in `test/` (`node --test`) |
 | `npm run test:live` | Run the live tests in `test/live/` with the real Claude (costs a little, see `doc/development.md`) |
@@ -33,6 +34,7 @@ and also run `npm run test:live`.
 | `src/shared/` | Types used by both: the WebSocket protocol, the limits for images |
 | `src/client/vscode/` | The UI in the VS Code extension's webview. Entry point `main.tsx` |
 | `vscode-extension/` | The VS Code extension that hosts it and relays to the backend |
+| `electron/` | The Electron app: starts the backend and shows the conversations' browsers as native views |
 | `src/plugins/<name>/` | Optional plugins, eg. `webhare` |
 | `src/claude-plugin/` | Hooivork's own Claude Code plugin, loaded into every conversation: the skill `hooivork:about` |
 | `test/` | Tests |

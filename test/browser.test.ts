@@ -125,7 +125,7 @@ test("Claude opens, reads, uses and closes the conversation's browser", async t 
   /** The ref of an element in the latest snapshot, eg. ref("button", "Press me") */
   let latest = snapshot;
   const ref = (role: string, name: string) => {
-    const match = latest.match(new RegExp(`${role} "${name}" \\[ref=(e\\d+)\\]`));
+    const match = latest.match(new RegExp(`${role} "${name}" \\[ref=((?:f\\d+)?e\\d+)\\]`));
     assert.ok(match, `${role} "${name}" in the snapshot:\n${latest}`);
     return match[1];
   };
