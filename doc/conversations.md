@@ -266,7 +266,8 @@ skill for that: **`hooivork:about`** (`skills/about/SKILL.md`).
 - The instructions of Hooivork's MCP server (`toolInstructions` in `tools.ts`) tell Claude to load it when the user
   asks what it can do, or what Hooivork is or offers. The skill's description says the same, for when Claude picks
   skills by themselves.
-- It describes, for Claude: what Hooivork is, workspaces and their folders, Hooivork's tools, what the user can do in
+- It describes, for Claude: what Hooivork is, its main point first (the overview of which conversations need the
+  user: the statuses, the waiting count, and why Claude's `report_open_question` and blockers matter for it), workspaces and their folders, Hooivork's tools, what the user can do in
   the chat (Hooivork's own slash commands, sending while Claude works, the meters, statuses), macros, plugins, the
   VS Code extension, and what Claude can't do here. It is a summary: the details stay in `doc/`. **Keep it up to
   date** when a feature that Claude or the user would want to know about is added, changed or removed.
