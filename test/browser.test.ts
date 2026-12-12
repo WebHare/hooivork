@@ -38,6 +38,11 @@ const site = createServer((req, res) => {
     : `<title>Test page</title><h1>Hello</h1>
 <form action="/submitted"><input name="q" aria-label="Query" style="position:absolute;left:10px;top:100px;width:200px;height:30px"></form>
 <button style="position:absolute;left:10px;top:200px;width:120px;height:40px" onclick="console.log('clicked'); document.title='Clicked'">Press me</button>
+<div style="position:absolute;left:10px;top:260px" onmouseover="document.getElementById('tip').hidden=false">Hover me</div><div id="tip" hidden>Tooltip shown</div>
+<button style="position:absolute;left:10px;top:320px" onclick="document.getElementById('answer').textContent=confirm('Sure?') ? 'yes' : 'no'">Ask</button><div id="answer" style="position:absolute;left:100px;top:320px"></div>
+<div draggable="true" ondragstart="event.dataTransfer.setData('text', 'card')" style="position:absolute;left:10px;top:380px;width:60px;height:30px">Card</div>
+<div ondragover="event.preventDefault()" ondrop="event.preventDefault(); this.textContent='Dropped ' + event.dataTransfer.getData('text')" style="position:absolute;left:200px;top:380px;width:120px;height:60px;border:1px solid">Drop zone</div>
+<button style="position:absolute;left:10px;top:460px" onclick="setTimeout(() => document.getElementById('later').textContent = 'Arrived', 300)">Later</button><div id="later" style="position:absolute;left:100px;top:460px"></div>
 <script>fetch('/missing')</script>`);
 });
 let siteUrl = "";
@@ -85,7 +90,7 @@ test("Input from the Browser tab is checked field by field", () => {
 test("Looking at and navigating the browser need no permission, acting in it does", () => {
   for (const name of allowedBrowserToolNames)
     assert.ok(allowedTools.has(`mcp__hooivork__${name}`), name);
-  for (const name of ["browser_click", "browser_type", "browser_press", "browser_evaluate"])
+  for (const name of ["browser_click", "browser_hover", "browser_drag", "browser_type", "browser_press", "browser_handle_dialog", "browser_evaluate"])
     assert.ok(!allowedTools.has(`mcp__hooivork__${name}`), name);
 });
 
@@ -111,25 +116,58 @@ test("Claude opens, reads, uses and closes the conversation's browser", async t 
   t.after(() => browsers.off("state", onState));
 
   await assert.rejects(call("browser_snapshot"), /isn't open: call browser_open first/);
-  assert.match((await call("browser_open", { url: siteUrl })).text, /Browser tab.*titled "Test page"/);
+  assert.match((await call("browser_open", { url: siteUrl })).text, /Browser tab\.\nURL: .*\nTitle: Test page/);
   assert.equal(states[0], "about:blank", "opening is pushed before it navigates");
   assert.ok(states.includes(siteUrl));
 
   const snapshot = (await call("browser_snapshot")).text;
   assert.match(snapshot, /heading "Hello"/);
-  assert.match(snapshot, /button "Press me"/);
+  /** The ref of an element in the latest snapshot, eg. ref("button", "Press me") */
+  let latest = snapshot;
+  const ref = (role: string, name: string) => {
+    const match = latest.match(new RegExp(`${role} "${name}" \\[ref=(e\\d+)\\]`));
+    assert.ok(match, `${role} "${name}" in the snapshot:\n${latest}`);
+    return match[1];
+  };
 
-  await call("browser_click", { selector: "role=button[name=\"Press me\"]" });
+  await call("browser_click", { ref: ref("button", "Press me"), element: "the Press me button" });
   assert.match((await call("browser_evaluate", { expression: "document.title" })).text, /"Clicked"/);
   assert.match((await call("browser_console")).text, /log: clicked/);
   await assert.rejects(call("browser_evaluate", { expression: "undefinedThing.x" }), /ReferenceError/);
 
   assert.match((await call("browser_network", { failed_only: true })).text, /GET .*\/missing 404/);
 
-  await call("browser_type", { selector: "role=textbox[name=\"Query\"]", text: "hay fork", submit: true });
+  //Hover shows the tooltip
+  latest = (await call("browser_snapshot")).text;
+  assert.doesNotMatch(latest, /Tooltip shown/);
+  await call("browser_hover", { selector: "text=Hover me" });
+  assert.match((await call("browser_snapshot")).text, /Tooltip shown/);
+
+  //Drag the card onto the drop zone
+  await call("browser_drag", { from_selector: "text=Card", to_selector: "text=Drop zone" });
+  assert.match((await call("browser_snapshot")).text, /Dropped card/);
+
+  //A confirm waits for an answer: Claude sees it, and answers
+  latest = (await call("browser_snapshot")).text;
+  assert.match((await call("browser_click", { ref: ref("button", "Ask") })).text, /Open confirm dialog: "Sure\?"/);
+  assert.equal(browsers.get("conv1")?.getState().dialog?.message, "Sure?", "the Browser tab shows it");
+  await assert.rejects(call("browser_evaluate", { expression: "1" }), /waits for its dialog/);
+  await call("browser_handle_dialog", { accept: false });
+  assert.equal(browsers.get("conv1")?.getState().dialog, null);
+  await assert.rejects(call("browser_handle_dialog", { accept: true }), /no dialog open/);
+  assert.equal((await call("browser_evaluate", { expression: "document.getElementById('answer').textContent" })).text, '"no"', "the page got Cancel");
+
+  //Waiting for text
+  await call("browser_click", { selector: "text=Later" });
+  await call("browser_wait_for", { text: "Arrived" });
+  await assert.rejects(call("browser_wait_for", { text: "Never", timeout: 1 }), /Timeout/);
+
+  latest = (await call("browser_snapshot")).text;
+  await call("browser_type", { ref: ref("textbox", "Query"), text: "hay fork", submit: true });
   assert.match((await call("browser_snapshot")).text, /Got hay fork/);
-  await call("browser_navigate", { action: "back" });
+  await call("browser_navigate", { type: "back" });
   assert.match((await call("browser_snapshot")).text, /heading "Hello"/);
+  await assert.rejects(call("browser_click", { element: "nothing" }), /Give the ref/);
 
   assert.match((await call("browser_navigate", { url: `${siteUrl}missing` })).text, /^HTTP 404/);
   await assert.rejects(call("browser_navigate", { url: "file:///etc/passwd" }), /Only http: and https:/);

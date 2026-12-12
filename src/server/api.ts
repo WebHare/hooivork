@@ -1682,6 +1682,15 @@ export function createAPI(services: Services) {
         });
     },
 
+    /** Answer the dialog (alert, confirm, prompt) open in a conversation's browser: OK (with the text for a prompt)
+        or Cancel */
+    async handleBrowserDialog({ convId, accept, promptText }: { convId: string; accept: boolean; promptText?: string }) {
+      const browser = browsers.get(String(convId));
+      if (!browser)
+        throw new Error("The browser of this conversation isn't open");
+      await browser.handleDialog(accept === true, typeof promptText === "string" ? promptText : undefined);
+    },
+
     /** Close a conversation's browser and its Browser tab */
     async closeBrowser({ convId }: { convId: string }) {
       await browsers.close(String(convId));

@@ -34,6 +34,9 @@ in the chat, in your own browser, and Claude can't see into it.
 - Your mouse (move, buttons, double click, wheel), keyboard and pasted text go to the page. Click the page first to
   give it the keyboard (a blue outline shows it has it). F12 stays Hooivork's own. Ctrl+V / Cmd+V pastes your
   clipboard's text into the page (the browser may ask for permission to read the clipboard).
+- A dialog of the page (`alert`, `confirm`, `prompt`) shows as a bar above the page, with its message, a field for a
+  prompt's answer, OK and (except for an alert) Cancel. The page waits until it is answered, by you there or by
+  Claude with `browser_handle_dialog`. A page that asks whether you want to leave it (`beforeunload`) always may.
 - Switching to the Chat tab, or to another conversation, stops the screencast. Coming back shows the last frame until
   a new one arrives.
 
@@ -43,8 +46,6 @@ in the chat, in your own browser, and Claude can't see into it.
 - Text input methods (IME, eg. for Chinese or Japanese) and dragging files into the page don't work. File pickers
   don't open.
 - One page per conversation: a link that opens a new tab or window, or a popup, opens in the page itself.
-- Dialogs (`alert`, `confirm`, `prompt`) don't show: alerts are accepted, `confirm` and `prompt` are cancelled. Each
-  is logged in the console (`browser_console`), so Claude can tell.
 - Keyboard shortcuts with Cmd on macOS (eg. Cmd+A to select all) don't do what they do in a real Chrome window.
 - No audio.
 
@@ -52,19 +53,48 @@ in the chat, in your own browser, and Claude can't see into it.
 
 In Hooivork's tool server (`src/server/browsertools.ts`). They all work on the conversation's one page.
 
+Claude reads the page with `browser_snapshot`: its accessibility tree in YAML (Playwright's `ariaSnapshot` in its
+`ai` mode), with a ref for each element, eg. `button "Save" [ref=e12]`. The tools that act on an element take that
+`ref` (it stays valid until the page changes), or a Playwright `selector` (CSS, `text=…`, `role=…`) when there is no
+ref, and an optional `element`: what it is, in words, for you to read in the permission prompt. Each action answers
+with the page's address and title afterwards, and with the dialog it opened, if any.
+
 | Tool | What it does | Asks permission |
 |---|---|---|
 | `browser_open({ url? })` | Opens the browser (and the Browser tab) at the address, or where it was | No |
-| `browser_navigate({ url? , action? })` | Goes to an address, or `back`, `forward`, `reload`. Reports an HTTP error status | No |
-| `browser_snapshot({ selector? })` | The page (or a part) as its accessibility tree, in YAML: cheaper than a screenshot | No |
-| `browser_screenshot({ full_page? })` | A PNG of the page in view, or of all of it | No |
-| `browser_click({ selector \| x, y, double?, button? })` | Clicks an element (a Playwright selector, eg. `role=button[name="Save"]`) or a point | Yes |
-| `browser_type({ selector?, text, submit? })` | Fills a field (or types at the focus), Enter with `submit` | Yes |
+| `browser_navigate({ type?, url? })` | Goes to an address (`type` `url`, the default), or `back`, `forward`, `reload`. Reports an HTTP error status | No |
+| `browser_snapshot({ selector? })` | The page (or a part) as its accessibility tree with refs: cheaper than a screenshot | No |
+| `browser_screenshot({ ref? \| selector?, full_page? })` | A PNG of what is in view, of the whole page, or of one element | No |
+| `browser_wait_for({ text? \| text_gone? \| seconds?, timeout? })` | Waits until a text shows (or is gone), or a number of seconds | No |
+| `browser_click({ ref \| selector \| x, y, double?, button? })` | Clicks an element, or a point of the page | Yes |
+| `browser_hover({ ref \| selector })` | Moves the mouse over an element, eg. for a menu or tooltip | Yes |
+| `browser_drag({ from_ref \| from_selector, to_ref \| to_selector })` | Drags an element onto another | Yes |
+| `browser_type({ ref? \| selector?, text, submit? })` | Fills a field (or types at the focus), Enter with `submit` | Yes |
 | `browser_press({ key })` | Presses a key or combination, eg. `Escape`, `Shift+Tab` | Yes |
+| `browser_handle_dialog({ accept, prompt_text? })` | Answers the open `alert`, `confirm` or `prompt` | Yes |
 | `browser_evaluate({ expression })` | Runs JavaScript in the page, as in the console; returns the result as JSON | Yes |
 | `browser_console({ errors_only?, clear? })` | The console: logs, errors, uncaught exceptions and dialogs (the last 300) | No |
 | `browser_network({ failed_only?, filter? })` | The network requests with their status (the last 300) | No |
 | `browser_close()` | Closes the browser and the tab | No |
+
+### Why these tools
+
+The set is the common core of two browser tool servers for agents:
+
+- **Chrome DevTools MCP** (`chrome-devtools-mcp`): `navigate_page` (url, back, forward, reload), `take_snapshot`
+  (the accessibility tree with a uid per element), `take_screenshot`, `click`, `hover`, `drag`, `fill`/`type_text`,
+  `press_key`, `handle_dialog`, `wait_for`, `evaluate_script`, `list_console_messages`, `list_network_requests`, and
+  pages (`new_page`, `list_pages`, `select_page`, `close_page`). Its `--slim` mode keeps only navigate, evaluate and
+  screenshot.
+- **VS Code's integrated browser** (its tools for Copilot): `openBrowserPage`, `readPage` (an `ariaSnapshot` with
+  `[ref=eN]`, found again with the `aria-ref=` selector), `screenshotPage`, `navigatePage`, `clickElement`,
+  `typeInPage`, `hoverElement`, `dragElement`, `handleDialog` and `runPlaywrightCode`.
+
+Both read the page as an accessibility tree with refs, act on elements by ref, and answer dialogs; Hooivork does the
+same, the way VS Code does it. Left out, because Hooivork has one page per conversation or because they are rarely
+needed: the page tools (one page), `fill_form` (`browser_type` per field), `upload_file` (no file pickers yet),
+performance traces, memory snapshots, emulation and running Playwright code (`browser_evaluate` runs JavaScript in
+the page instead). The console and network tools stay, because looking at them is what the developer tools are for.
 
 - Looking, opening, navigating and closing need no permission (they are in `allowedTools`, see conversations.md).
   Acting in the page goes through the permission mode like any other tool: the page has your logins, so a click can
@@ -113,7 +143,8 @@ input ──┘      └── browser.frame, browser.state ──▶ /ws ──
   waits for it: the frames start when Claude opens it. See `src/shared/protocol.ts`.
 - `browser.state` goes to every connection, and on each (re)connect the UI fetches all of them (`listBrowsers`), so
   every window knows which conversations have a Browser tab (`src/client/browser.ts`).
-- The API has `listBrowsers`, `openBrowser`, `navigateBrowser` (the toolbar) and `closeBrowser`.
+- The API has `listBrowsers`, `openBrowser`, `navigateBrowser` (the toolbar), `handleBrowserDialog` (the dialog bar)
+  and `closeBrowser`.
 
 ### The seam for a native view
 
@@ -128,6 +159,5 @@ window stops rendering.
 
 - The native view in Electron (above).
 - Opening the browser yourself, without asking Claude (eg. a button in the conversation).
-- Showing dialogs to the user instead of answering them.
 - Keeping the open browsers over a restart of the backend.
 - Closing a conversation's browser when the conversation is archived or removed (now it closes when idle).
