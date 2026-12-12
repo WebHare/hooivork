@@ -173,16 +173,17 @@ and tools, which is also why the app isn't in the Mac App Store.
 - **By hand** (Actions → App → Run workflow, or `gh workflow run app.yml`) it only builds, and keeps the `.dmg`s
   and `.zip`s as an artifact of the run. With `publish` it uploads them to the draft release.
 
-Its secrets and variables, maintained by WebHare's portal like Polly's:
+Its secrets and variables come from WebHare's portal (`data/github-projects.yaml` in webhare_portal: the
+`apple-notarization` template, through `macos-app`), the same ones Polly and agent-radar sign and notarize with:
 
 | Name | Kind | What |
 |---|---|---|
-| `DEVELOPERID_CERTIFICATE_P12` | secret | The team's Developer ID Application certificate with its private key, a `.p12` in base64 |
-| `DEVELOPERID_CERTIFICATE_PASSWORD` | secret | The password of that `.p12` |
-| `APPSTORE_API_KEY` | secret | The App Store Connect API key (`.p8`, base64), for notarizing: the same key as Polly's |
-| `APPSTORE_API_KEY_ID`, `APPSTORE_API_ISSUER_ID` | variables | Its key id and issuer id |
+| `MACOS_CERTIFICATE_P12` | secret | The team's "Developer ID Application: WebHare bv (MF6WPNPK5H)" certificate with its private key, a `.p12` in base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | secret | The password of that `.p12` |
+| `NOTARY_API_KEY` | secret | An App Store Connect API key with the Developer role (`.p8`, base64), for notarizing |
+| `NOTARY_API_KEY_ID`, `NOTARY_API_ISSUER_ID` | variables | Its key id and issuer id |
 
-The certificate belongs to the team (MF6WPNPK5H), not to the app: no provisioning profile is needed.
+The certificate belongs to the team, not to the app: no provisioning profile is needed.
 
 ## Limitations
 
