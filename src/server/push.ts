@@ -18,11 +18,15 @@ import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 import type { RestartRequest } from "../shared/restart.ts";
 import { restartEvents } from "./restart.ts";
+import { browsers } from "./browser.ts";
+import { isBrowserInput, type BrowserState } from "../shared/browser.ts";
 
 /** Streaming text arrives per token: don't render and send it more often than this */
 const liveInterval = 100;
 /** "changed" often comes in bursts */
 const changedInterval = 50;
+/** Skip screencast frames while this much is still waiting to be sent to the browser (a slow connection) */
+const maxBufferedFrames = 2 * 1024 * 1024;
 
 class Client {
   private socket: WebSocket;
@@ -35,6 +39,9 @@ class Client {
   private visible = false;
   private onSeen: (convId: string) => void;
   private liveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The conversation browser this connection watches (browser.watch) and at what size, and how to stop its frames */
+  private browserWatch: { convId: string; width: number; height: number } | null = null;
+  private stopFrames: (() => void) | null = null;
 
   constructor(socket: WebSocket, services: Services, onSeen: (convId: string) => void) {
     this.socket = socket;
@@ -57,6 +64,8 @@ class Client {
   close() {
     if (this.liveTimer)
       clearTimeout(this.liveTimer);
+    this.stopFrames?.();
+    this.stopFrames = null;
   }
 
   private handle(msg: ClientMessage) {
@@ -74,7 +83,42 @@ class Client {
         if (this.viewing && this.visible)
           this.onSeen(this.viewing);
         break;
+      case "browser.watch":
+        this.stopFrames?.();
+        this.stopFrames = null;
+        this.browserWatch = typeof msg.convId === "string" && typeof msg.width === "number" && typeof msg.height === "number" ? { convId: msg.convId, width: msg.width, height: msg.height } : null;
+        this.attachBrowser();
+        break;
+      case "browser.input":
+        if (typeof msg.convId === "string" && isBrowserInput(msg.input))
+          browsers.get(msg.convId)?.input(msg.input).catch(() => { }); //eg. the page navigated away meanwhile
+        break;
     }
+  }
+
+  /** Send the frames of the watched conversation's browser, if it is open */
+  private attachBrowser() {
+    const watch = this.browserWatch;
+    const browser = watch && browsers.get(watch.convId);
+    if (!watch || !browser || this.stopFrames)
+      return;
+    void browser.setSize(watch.width, watch.height).catch(() => { });
+    this.stopFrames = browser.watch(frame => {
+      if (this.socket.bufferedAmount < maxBufferedFrames)
+        this.send({ type: "browser.frame", convId: watch.convId, frame });
+    });
+  }
+
+  /** A conversation's browser opened, changed or closed */
+  browserChanged(convId: string, state: BrowserState | null) {
+    this.send({ type: "browser.state", convId, state });
+    if (this.browserWatch?.convId !== convId)
+      return;
+    if (!state) {
+      this.stopFrames?.();
+      this.stopFrames = null;
+    } else
+      this.attachBrowser();
   }
 
   /** This browser shows the conversation in a visible tab */
@@ -168,6 +212,10 @@ export class PushServer extends EventEmitter implements Viewers {
     services.updates?.on("changed", (status: UpdateStatus) => {
       for (const client of this.clients)
         client.send({ type: "updates", status });
+    });
+    browsers.on("state", (convId: string, state: BrowserState | null) => {
+      for (const client of this.clients)
+        client.browserChanged(convId, state);
     });
     restartEvents.on("request", (request: RestartRequest | null) => {
       for (const client of this.clients)

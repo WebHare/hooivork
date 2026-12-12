@@ -726,9 +726,14 @@ test("Removing a conversation stops a Claude Code that only runs for its backgro
   });
   await until(runner, convId, ended, "the end of the turn");
   assert.equal(claude.inputsEnded[0], false);
+  const { getConversationBrowserDir } = await import("../src/server/config.ts");
+  const profile = getConversationBrowserDir(workspaceId, convId);
+  mkdirSync(profile, { recursive: true });
+  writeFileSync(path.join(profile, "Cookies"), "logged in");
   await api.removeConversation({ workspaceId, convId });
   assert.equal(claude.turns[0].options.abortController!.signal.aborted, true);
   assert.equal(runner.getLive(convId).running, false);
+  assert.equal(existsSync(profile), false, "its browser's profile, with its logins, goes with it");
 });
 
 /* Moving a conversation to another workspace (see "Moving a conversation" in doc/ui.md) */
@@ -745,6 +750,9 @@ test("A conversation moves to another workspace with its log, and its next turn 
   const log = getConversationLogPath(workspaceId, convId);
   mkdirSync(path.dirname(log), { recursive: true });
   writeFileSync(log, "the log");
+  const { getConversationBrowserDir } = await import("../src/server/config.ts");
+  mkdirSync(getConversationBrowserDir(workspaceId, convId), { recursive: true });
+  writeFileSync(path.join(getConversationBrowserDir(workspaceId, convId), "Cookies"), "logged in");
 
   const target = await api.addWorkspace({ title: "Other", folders: [{ type: "folder", value: extra }] });
   await api.moveConversation({ workspaceId, convId, targetWorkspaceId: target });
@@ -753,6 +761,8 @@ test("A conversation moves to another workspace with its log, and its next turn 
   assert.equal(moved?.cwd, home, "it keeps its working folder");
   assert.equal(existsSync(log), false);
   assert.equal(readFileSync(getConversationLogPath(target, convId), "utf8"), "the log");
+  assert.equal(readFileSync(path.join(getConversationBrowserDir(target, convId), "Cookies"), "utf8"), "logged in", "its browser keeps its logins");
+  assert.equal(existsSync(getConversationBrowserDir(workspaceId, convId)), false);
 
   await api.sendMessage({ workspaceId: target, convId, text: "Again" });
   await until(runner, convId, ended, "the end of the turn after the move");

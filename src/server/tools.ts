@@ -14,10 +14,12 @@
      active right away after the user's /blocked, otherwise a proposal the user accepts first
    - report_open_question tells that the turn ends waiting for the user, and for what: the status "Has a question"
      (ConversationRunner.reportOpenQuestion)
+   - the browser_ tools open and drive the conversation's own browser, shown in its Browser tab (browsertools.ts)
    - restart_hooivork asks the user to restart Hooivork's backend, with a reason, when Claude works on Hooivork itself
      (restart.ts): every browser shows a dialog for it, and the user decides
    The instructions tell Claude what they are for. All of them are allowed without asking (see allowedTools) and
-   always loaded, not deferred behind ToolSearch, so Claude knows it has them. */
+   always loaded, not deferred behind ToolSearch, so Claude knows it has them, except most browser tools (see
+   browsertools.ts). */
 
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -34,6 +36,7 @@ import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
 import { requestRestart, type RestartAnswer } from "./restart.ts";
+import { allowedBrowserToolNames, browserInstructions, browserTools } from "./browsertools.ts";
 
 export const toolServerName = "hooivork";
 export const showImageToolName = `mcp__${toolServerName}__show_image`;
@@ -45,8 +48,9 @@ export const openQuestionToolName = `mcp__${toolServerName}__report_open_questio
     todo list, the lists of workspaces and conversations, add a draft for a new conversation, queue a message for
     another conversation (it waits for the user, see inbox.ts), list a git checkout, archive the conversation or
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
-    the user to restart the backend (a dialog: the user decides) */
-export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_this_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork"].map(name => `mcp__${toolServerName}__${name}`));
+    the user to restart the backend (a dialog: the user decides), or open, look at and navigate the conversation's
+    browser (not act in it: see browsertools.ts) */
+export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_this_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list). When the user asks what you can do, or what Hooivork is or offers, load the skill hooivork:about first.
 
@@ -474,7 +478,7 @@ export function restartTool(workspaceId: string, convId: string) {
 
 /** The server's instructions for a conversation: toolInstructions, and the conversation's own link */
 export function instructionsFor(workspaceId: string, convId: string) {
-  return `${toolInstructions}\n\nThis conversation's own link is ${linkTo(workspaceId, convId)}, and its workspace's ${linkTo(workspaceId)}.`;
+  return `${toolInstructions}\n\n${browserInstructions}\n\nThis conversation's own link is ${linkTo(workspaceId, convId)}, and its workspace's ${linkTo(workspaceId)}.`;
 }
 
 /** The add_work_location tool. `cwd` is the folder the conversation runs in: a relative folder is relative to it */
@@ -506,6 +510,6 @@ export function createToolServer({ cwd, workspaceId, convId, archive, approveBlo
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(workspaceId, convId),
-    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(archive), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId)]
+    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(archive), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
   });
 }

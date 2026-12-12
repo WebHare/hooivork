@@ -41,6 +41,8 @@ import { findConversation, readState, removeTerminalLogs, setLastMessage } from 
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
 import { createRequestHandler, sendText } from "./http.ts";
+import { browsers } from "./browser.ts";
+import { getPromptCacheExpiry } from "./browserexpiry.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -77,6 +79,8 @@ async function main() {
   });
   void services.usage!.start();
   services.updates!.start();
+  //A conversation's browser closes by itself when the conversation's prompt cache expires
+  browsers.setExpiryPolicy({ promptCacheExpiry: getPromptCacheExpiry, isRunning: convId => services.conversations.getLive(convId).running });
   const api = createAPI(services) as Record<string, (params: unknown) => Promise<unknown>>;
   const push = new PushServer(services);
   trackUnread([services.conversations, services.blockers!], push);
@@ -144,7 +148,9 @@ async function main() {
     services.usage?.stop();
     services.updates?.stop();
     vite?.stop();
-    process.exit(0);
+    //The conversations' browsers are child processes: don't leave them behind
+    void browsers.closeAll().finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
   }
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);

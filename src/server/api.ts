@@ -29,7 +29,7 @@ import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
 import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type InboxSummary, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
-import { getBaseUrl, homeDir, getBlockersDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
+import { getBaseUrl, homeDir, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -53,6 +53,8 @@ import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
+import { browsers } from "./browser.ts";
+import type { BrowserState } from "../shared/browser.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "message" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "archived" | "draft";
@@ -1275,6 +1277,9 @@ export function createAPI(services: Services) {
       });
       await removeChatLog(workspaceId, convId);
       await rm(getConversationFilesDir(workspaceId, convId), { recursive: true, force: true });
+      //and its browser, with its profile (cookies, logins)
+      await browsers.close(convId);
+      await rm(getConversationBrowserDir(workspaceId, convId), { recursive: true, force: true });
       await removeBlockerHistory(workspaceId, convId);
       await removeDraft(workspaceId, convId);
       await dropInboxMessages(convId);
@@ -1316,8 +1321,10 @@ export function createAPI(services: Services) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT") //no log yet
           throw e;
       }
-      //and the files handed over with it, and the history of its blockers
-      for (const dir of [getConversationFilesDir, getBlockersDir]) {
+      //and the files handed over with it, the history of its blockers and its browser's profile (closed first: it is
+      //in use while open, and its state names the workspace)
+      await browsers.close(convId);
+      for (const dir of [getConversationFilesDir, getBlockersDir, getConversationBrowserDir]) {
         const [dirFrom, dirTo] = [dir(workspaceId, convId), dir(targetWorkspaceId, convId)];
         if (existsSync(dirFrom)) {
           await rm(dirTo, { recursive: true, force: true });
@@ -1649,6 +1656,58 @@ export function createAPI(services: Services) {
     async getListeners(): Promise<{ main: Listener | null; listeners: ListenerStatus[] }> {
       const { main = null, listeners } = services.listeners ?? {};
       return { main, listeners: listeners ? await listeners.getStatus() : [] };
+    },
+
+    /** The conversations' open browsers (see doc/browser.md). Changes are pushed as browser.state */
+    async listBrowsers(): Promise<BrowserState[]> {
+      return browsers.list().map(browser => browser.getState());
+    },
+
+    /** Open a conversation's browser (its Browser tab), at `url` or where it was */
+    async openBrowser({ workspaceId, convId, url }: { workspaceId: string; convId: string; url?: string }): Promise<BrowserState> {
+      getChangeableConversation(await readState(), workspaceId, convId);
+      return (await browsers.open(workspaceId, convId, typeof url === "string" && url.trim() ? url : undefined)).getState();
+    },
+
+    /** Go to an address in a conversation's open browser, or back, forward or reload */
+    async navigateBrowser({ convId, url, action }: { convId: string; url?: string; action?: "back" | "forward" | "reload" }) {
+      const browser = browsers.get(String(convId));
+      if (!browser)
+        throw new Error("The browser of this conversation isn't open");
+      if (action === "back")
+        await browser.goBack().catch(() => { }); //a page that doesn't load isn't the API's error: the tab shows it
+      else if (action === "forward")
+        await browser.goForward().catch(() => { });
+      else if (action === "reload")
+        await browser.reload().catch(() => { });
+      else if (typeof url === "string")
+        await browser.navigate(url).catch((e: Error) => {
+          if (/^(Not a valid|Only http)/.test(e.message))
+            throw e;
+        });
+    },
+
+    /** Answer the dialog (alert, confirm, prompt) open in a conversation's browser: OK (with the text for a prompt)
+        or Cancel */
+    async handleBrowserDialog({ convId, accept, promptText }: { convId: string; accept: boolean; promptText?: string }) {
+      const browser = browsers.get(String(convId));
+      if (!browser)
+        throw new Error("The browser of this conversation isn't open");
+      await browser.handleDialog(accept === true, typeof promptText === "string" ? promptText : undefined);
+    },
+
+    /** Stop the device emulation Claude started with browser_emulate in a conversation's browser (the button in the
+        Browser tab's toolbar) */
+    async stopBrowserEmulation({ convId }: { convId: string }) {
+      const browser = browsers.get(String(convId));
+      if (!browser)
+        throw new Error("The browser of this conversation isn't open");
+      await browser.emulate(null);
+    },
+
+    /** Close a conversation's browser and its Browser tab */
+    async closeBrowser({ convId }: { convId: string }) {
+      await browsers.close(String(convId));
     },
 
     /** Try the extra listeners that failed again (eg. once the network they're on is up) */

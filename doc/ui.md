@@ -4,7 +4,10 @@
 
 The window has three columns: the workspaces, the conversations of the selected workspace with the workspace's todo
 list below them, and the selected conversation (its chat log). The borders between the parts can be
-dragged; their sizes are remembered in the browser.
+dragged; their sizes are remembered in the browser. Tabs above the selected conversation switch between its
+**Chat**, the **Changes** of the workspace's folders (for a Claude conversation, see "Folders and changes") and,
+while the conversation's browser is open, its **Browser** (see [browser.md](browser.md)). Which tab is shown is kept
+per conversation while the page is loaded; it starts on the chat.
 
 Each workspace keeps its own selected conversation: switching to another workspace and back selects the
 conversation that was selected there before, also after reloading the page (it is remembered in the
@@ -285,7 +288,7 @@ address bar, it is the way to get a link: it points to the backend the view talk
 
 ### The update indicator
 
-Left of the **Changes** button the toolbar shows how Hooivork's own git checkout (the folder it runs from) compares
+Left of the **Settings** button the toolbar shows how Hooivork's own git checkout (the folder it runs from) compares
 to its main branch. It is only shown when Hooivork runs from a git checkout of its own: not when it is installed
 from npm, nor when its folder is just a folder inside some other repository. (What to show then is still to be
 decided.) It shows one of these, checked in this order:
@@ -319,7 +322,7 @@ by hand.
 
 ## Folders and changes
 
-For a Claude conversation, the right column shows, above the chat, a section with two columns:
+For a Claude conversation, the **Changes** tab (next to the Chat tab, above the conversation) shows two columns:
 
 - **Left:** on top the **folder list**, every folder of the workspace with its path (a path in the user's home folder
   starts with `~` instead of the home folder; a path that doesn't fit leaves out whole folders in the middle, eg.
@@ -332,11 +335,10 @@ For a Claude conversation, the right column shows, above the chat, a section wit
   is a git checkout.
 - **Right:** the **diff** of the selected changed file.
 
-The **Changes** button in the toolbar shows or hides this section (it is pressed while shown). Hidden, the chat takes the
-whole right column; the choice is remembered in the browser, for all workspaces. Hiding it doesn't forget the selection.
+The changes are only fetched while the tab is shown. Switching to another tab doesn't forget the selection. The
+message box stays below the tabs, so you can talk to Claude while you look at the changes.
 
-Between the section and the chat, and between the columns, the resizers are remembered in the browser, like the other
-layouts. A folder that isn't a git checkout shows "This folder isn't a git checkout" where the changed files would be,
+The resizers between the columns are remembered in the browser, like the other layouts. A folder that isn't a git checkout shows "This folder isn't a git checkout" where the changed files would be,
 and no diff. Before a folder is selected, the folder list says "Select a folder". The list follows the workspace: when Claude lists a worktree, it shows up.
 
 A **git checkout** is a folder with a `.git` (a worktree has one too). Its **commit list** shows, newest on top:

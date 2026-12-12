@@ -9,6 +9,7 @@ VS Code webview ─▶ extension ─┘
                                ├─ api.ts            POST /api/<call>
                                ├─ http.ts           GET /conversation-log/… (and the access control)
                                ├─ push.ts           WebSocket /ws
+                               ├─ browser.ts        the conversations' browsers ──▶ headless Chrome (one per open browser)
                                └─ the UI            dist/client, or in development ──▶ Vite (subprocess)
 ```
 
@@ -20,7 +21,8 @@ WebSocket, and hosts the UI. Node runs the TypeScript sources directly, there is
 Everything that is alive lives in this process, so **restarting it cuts off running Claude turns**. Nothing is
 lost on disk: conversations can be continued (see [conversations.md](conversations.md)).
 
-On SIGINT, SIGTERM or SIGHUP it aborts the running turns, stops Vite and exits.
+On SIGINT, SIGTERM or SIGHUP it aborts the running turns, stops Vite, closes the conversations' browsers (see
+[browser.md](browser.md)) and exits.
 
 ### Restarting the backend
 
@@ -40,6 +42,9 @@ call `restartBackend`.
   so it never keeps the port without a launcher.
 - The launcher imports nothing of the backend: it is the one process that lives on through a restart, so changes to
   the backend all apply after one, but changes to `launcher.ts` itself only after stopping and starting by hand.
+- The Electron app (`electron/src/main.ts`, see [electron.md](electron.md)) takes the launcher's place when Hooivork
+  runs in it: it starts the backend the same way and handles `restart` the same, and the channel also carries the
+  messages for the conversations' browsers (`src/shared/electron.ts`).
 - A backend started without the launcher (`node src/server/main.ts`) has no channel: it can't restart itself. The
   About page says so and disables the button, and `restartBackend` fails.
 
@@ -114,7 +119,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `inbox.ts` | Messages between conversations (`send_to_conversation`): `inbox.yml`, what the user does with them, the blocks Claude gets them in, and what the sender is told (see "Messages between conversations" in conversations.md) |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
-| `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the changes above a conversation (see ui.md). Only the workspace's own folders and changed files |
+| `git.ts` | The commit list of a checkout (its commits since origin/main, and whether it has unstaged or staged changes), the changed files of one of its entries (unstaged, staged or a commit) and the diff of one of them, for the Changes tab of a conversation (see ui.md). Only the workspace's own folders and changed files |
 | `imagetool.ts` | `show_image`: loading the image |
 | `pagetool.ts` | `show_page`: checking the address (`src/shared/pages.ts`). The chat draws the page from the call (`src/client/chat/PageFrame.tsx`) |
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
@@ -131,6 +136,10 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `usage.ts` | Claude's plan usage limits for the usage meter, fetched from Claude Code (see usage.md) |
 | `updates.ts` | The update indicator: how Hooivork's own git checkout compares to its main branch, and fetching that branch from GitHub (see "The update indicator" in ui.md) |
 | `plugins.ts` | The plugin interface, enabling plugins and their settings (`plugins.yml`) |
+| `browser.ts` | The conversations' browsers: a headless Chrome per conversation with an open browser, its screencast and the user's input (see [browser.md](browser.md)) |
+| `browserexpiry.ts` | When a conversation's browser closes by itself: when its prompt cache expires |
+| `electronbrowser.ts` | In the Electron app: the conversations' browsers are views in its window, driven over CDP through the app (see [electron.md](electron.md)) |
+| `browsertools.ts` | Claude's `browser_` tools on the conversation's browser |
 | `vite.ts` | Development: the Vite subprocess and the proxy to it |
 
 ## The UI
@@ -161,16 +170,16 @@ entrypoints (see [commands.md](commands.md)).
 | `main.tsx`, `App.tsx`, `app.css` | Entry point and the application: the workspaces, toolbar, layout, selection and dialogs |
 | `conversations.ts` | What every view of conversations shares: the rows of the conversation list and its rows for drafts of new conversations, fetching them, following the backend's changes, reporting what you look at, the error bar |
 | `components/ConversationList.tsx` | The list of conversations, its context menu and the buttons below it |
-| `components/ConversationPane.tsx` | The selected conversation: the chat with the message box (`MessageBox`), and above the chat the changes of a selected git checkout (changed files and diff) |
+| `components/ConversationPane.tsx` | The selected conversation: the chat with the message box (`MessageBox`), its tabs: Chat, Changes (the changes of a selected git checkout: commits, changed files and diff) and Browser |
 | `components/MessageBox.tsx` | The message box with its footer: its drafts, sending, the defaults for new conversations. A component of its own so that typing rerenders only the message box, not the chat and the diff above it |
 | `components/CommandMenu.tsx` | The menu of slash commands above the message box (see "Slash commands" in conversations.md) |
 | `components/FolderList.tsx` | The folders of the selected workspace, by path, in the changes section above a Claude conversation |
 | `components/CommitList.tsx` | The commit list of a selected git checkout (unstaged and staged changes, then the commits since origin/main), between the folder list and the changed files |
-| `components/ChangedFiles.tsx` | The changed files of the selected entry of a git checkout's commit list, below the commit list in the changes section above the chat |
+| `components/ChangedFiles.tsx` | The changed files of the selected entry of a git checkout's commit list, below the commit list in the Changes tab |
 | `components/AddFolder.tsx` | The folder picker with Add and Cancel, for a workspace's folders and the folder list's Add folder… |
 | `components/FileDiff.tsx` | The diff of the selected changed file of the selected commit list entry, above a Claude conversation |
 | `selectedfolders.ts` | The folder, commit list entry and changed file selected last in each workspace, remembered in this browser |
-| `changeskey.ts` | When the changes above a conversation are fetched again: when the chat's turn changes, not for its first live state |
+| `changeskey.ts` | When the changes in the Changes tab are fetched again: when the chat's turn changes, not for its first live state |
 | `components/Layout.tsx` | Resizable panels |
 | `api.ts` | Typed access to the API |
 | `socket.ts` | The WebSocket, shared and reconnecting |

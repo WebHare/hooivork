@@ -31,6 +31,11 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   created for each Claude Code process, for the workspace of the conversation):
   - `show_image` shows an image file in the chat (see below), `show_page` embeds a web page in it (see "Web pages in
     the chat").
+  - The `browser_` tools open and drive the conversation's own browser, which the user sees in its Browser tab (see
+    [browser.md](browser.md)). Looking at it, waiting for it, opening, navigating and closing it are in
+    `allowedTools`; clicking, hovering, dragging, typing, pressing keys, answering its dialogs and running JavaScript
+    in it are not, and go through the permission mode. Only
+    `browser_open` is always loaded.
   - `add_todo` adds an item to the workspace's todo list (see "Workspace todo lists" in [ui.md](ui.md)), `list_todos` lists
     the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
     completes an item by its id, or makes a completed one to do again (`done` false). `add_todo` and
@@ -868,6 +873,8 @@ the cache again, which is slower and costs more). It is hidden before the conver
   is there again (also after the next response, when the cache can expire again).
   It appears the moment the cache expires, also while you look at the conversation, and right after the computer
   wakes from sleep when the cache expired during it (without first selecting another conversation).
+- **The conversation's browser** closes by itself at that same moment, unless its Browser tab is shown (see "Opening
+  it" in [browser.md](browser.md)).
 
 The numbers come from the transcript (`src/server/contextstats.ts`), and come along with the chat items (`getChat`),
 so they are fetched again whenever the transcript changes and survive a restart:

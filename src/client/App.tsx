@@ -90,8 +90,6 @@ export function App() {
   const [changeKeys, setChangeKeys] = useState<ChangeKeys>(noChangeKeys);
   /** The folders of the selected workspace, with the workspace they were fetched for: until they are, none are shown */
   const [folderRows, setFolderRows] = useState<{ workspaceId: string; rows: FolderRow[] }>({ workspaceId: "", rows: [] });
-  /** "1": the git changes above a Claude conversation are hidden (see the toolbar's Changes button) */
-  const [changesHidden, setChangesHidden] = useStoredState("changesHidden", "");
   /** "1": the conversation list also shows the archived conversations */
   const [showArchived, setShowArchived] = useStoredState("conversations.showArchived", "");
   /** "1": the workspaces list also shows the archived workspaces (a selected one is listed anyway) */
@@ -494,7 +492,7 @@ export function App() {
   const onRemoveConversation = useStableCallback((c: ConversationItem) => void removeConversation(c));
   /** The conversations can be put in an order of your own: those of one workspace, not an archived one */
   const canOrderConversations = !showAll && Boolean(workspace) && !workspace?.archived;
-  //The changes above the chat (memo too): selecting a folder, an entry of its commit list or a changed file
+  //The Changes tab (memo too): selecting a folder, an entry of its commit list or a changed file
   const onFolderSelect = useStableCallback((id: string) => setFolderSel({ folder: id, commit: "", file: "" }));
   const onCommitSelect = useStableCallback((commit: string) => setFolderSel(sel => ({ ...sel, commit, file: "" })));
   const onFileChange = useStableCallback((file: string) => setFolderSel(sel => ({ ...sel, file })));
@@ -525,7 +523,7 @@ export function App() {
         setDialog("newWorkspace");
       }} />
   ) : (
-    <ConversationPane workspaceId={workspaceId} workspaceAccount={workspace?.account ?? ""} hasWorkspace={Boolean(workspace)} conversation={conversation} draftId={draftId} focusRequest={focusRequest} changesShown={!changesHidden}
+    <ConversationPane workspaceId={workspaceId} workspaceAccount={workspace?.account ?? ""} hasWorkspace={Boolean(workspace)} conversation={conversation} draftId={draftId} focusRequest={focusRequest}
       onNewConversation={() => newConversation(workspaceId)}
       onStarted={setConvId}
       onForked={newConvId => {
@@ -551,8 +549,6 @@ export function App() {
         <button disabled={!workspace} onClick={() => void deleteWorkspace(workspace)}>Delete</button>
         <span className="toolbar__spacer" />
         <UpdateIndicator />
-        <button aria-pressed={!changesHidden} onClick={() => setChangesHidden(changesHidden ? "" : "1")}
-          title="Show the git commits, changed files and diff above a Claude conversation">Changes</button>
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={() => {
           setSettingsPage(undefined);

@@ -32,6 +32,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
         <conversation id>.files/     the files handed over with it: sent along with its messages, or from the draft it was started from (see below)
+        <conversation id>.browser/   the profile of its browser: cookies, storage, logins, cache (see browser.md); in the Electron app its session is in `electron/` there (see electron.md)
         <conversation id>.blockers/  the history of the checks of its blockers (see "Blockers" in conversations.md)
           <blocker id>/
             <time>.jsonl             one check: every message it got, as JSON lines (the newest blockerMaxChecks)
