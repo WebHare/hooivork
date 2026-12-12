@@ -27,7 +27,7 @@ in the chat, in your own browser, and Claude can't see into it.
 
 - A toolbar with Back, Forward, Reload, the address (Enter goes there; without `http(s)://` it adds `https://`;
   Escape undoes your edit) and Close. The tab's title is the page's, also when the page changes it without loading
-  (checked every second while the tab is open).
+  (checked every second while the browser is open).
 - Below it the page, as a screencast: the backend sends a JPEG frame whenever the page changes. While the tab is
   shown, the page is sized to fit it (in CSS pixels). When it is open in several places, the last one to open or
   resize the tab sets the size, and the others show the page scaled to fit.
@@ -115,7 +115,8 @@ order:
 2. The installed Google Chrome.
 3. Playwright's own Chromium, if it was installed with `npx playwright install chromium`.
 
-If none of them starts, `browser_open` fails with an error that says so.
+If none of them starts, `browser_open` fails with an error that says so. In the Electron app it is a view in its
+window instead (see "In the Electron app").
 
 ## How it works
 
@@ -146,18 +147,16 @@ input ──┘      └── browser.frame, browser.state ──▶ /ws ──
 - The API has `listBrowsers`, `openBrowser`, `navigateBrowser` (the toolbar), `handleBrowserDialog` (the dialog bar)
   and `closeBrowser`.
 
-### The seam for a native view
+## In the Electron app
 
-Everything above the page goes through CDP. `ConversationPage` (`send` and `on`) is the part of the page the
-screencast and the input need. It is the seam for another implementation: when Hooivork runs in Electron, the page
-could be a `WebContentsView` that the Electron window shows natively over the Browser tab, driven through
-`webContents.debugger`, while browsers keep getting its screencast. The spike in `spikes/electron-webview` (pull
-request #57) found that such a view must stay in the window (off-screen when not shown): a view removed from the
-window stops rendering.
+In the Electron app (see [electron.md](electron.md)) the conversation's browser isn't a headless Chrome in the
+backend but a native view of the page in the Electron window, over the Browser tab: there is no screencast in that
+window, you use the page itself. Claude's tools, the dialog bar, the toolbar and the screencast to other browsers
+work the same: the backend drives the view with the same Playwright code, over CDP through the app.
+`ConversationBrowser` only asks its `BrowserHost` to size and close the page, which is the one thing that differs.
 
 ## Not yet
 
-- The native view in Electron (above).
 - Opening the browser yourself, without asking Claude (eg. a button in the conversation).
 - Keeping the open browsers over a restart of the backend.
 - Closing a conversation's browser when the conversation is archived or removed (now it closes when idle).

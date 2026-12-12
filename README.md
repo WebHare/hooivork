@@ -48,7 +48,8 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
 - **A browser per conversation**: Claude opens and drives a real Chrome page (clicks, console, network requests),
   and you see and use the same page in the conversation's Browser tab. Needs Google Chrome, see
   [doc/browser.md](doc/browser.md).
-- **An app of its own**: Chrome and other Chromium browsers can install Hooivork in a window of its own.
+- **An app of its own**: Chrome and other Chromium browsers can install Hooivork in a window of its own. There is also
+  an Electron app, where the conversations' browsers are native views: see [doc/electron.md](doc/electron.md).
 - **A VS Code extension** that shows a workspace inside VS Code, and **plugins** for
   [WebHare](#working-with-webhare) and [VS Code](#opening-a-workspace-in-vs-code). Enable them in Settings.
 

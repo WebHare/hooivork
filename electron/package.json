@@ -1,0 +1,14 @@
+{
+  "name": "hooivork-electron",
+  "private": true,
+  "description": "Hooivork in a window of its own, with the conversations' browsers as native views (see doc/electron.md)",
+  "license": "GPL-2.0-only",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "check": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "electron": "^45.7.0"
+  }
+}
