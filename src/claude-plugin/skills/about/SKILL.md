@@ -65,7 +65,7 @@ Hooivork gives you an MCP server named `hooivork`. The tools below never need pe
 |---|---|
 | `show_image` | Show an image file in the chat (the chat can't show Markdown images) |
 | `show_page` | Embed a web page in the chat (eg. a WebHare launch link). You don't see the page yourself |
-| `add_todo`, `list_todos`, `set_todo_done` | The workspace's todo list: the user's own reminders. Add an item for each step your reply leaves for the user to do |
+| `add_todo`, `list_todos`, `set_todo_done` | The workspace's todo list: the user's own reminders. Add an item for each step your reply leaves for the user to do. `list_todos` and `set_todo_done` take a `workspace_id` for another workspace's list |
 | `list_workspaces`, `list_conversations` | Find workspaces and earlier conversations (by name, first prompt or Claude session id), with links to them |
 | `draft_new_conversation` | Prepare a new conversation, in this or another workspace, with a prompt (and files) the user reviews and sends. You can't start one yourself |
 | `send_to_conversation`, `list_sent_messages` | Pass a message (and files) to another existing conversation, or a draft for one. It waits there as a card until the user sends it along or dismisses it (and may edit it first): it never starts a turn. `list_sent_messages` tells what became of yours |
