@@ -56,6 +56,8 @@ something needs you while you work in another tab.
   the browser. With nothing waiting it is the plain icon again.
 - **An installed app** (Hooivork added as an app, in a Chromium-based browser) also shows the number on its dock or
   taskbar icon. Other browsers don't support that and only show the title and favicon.
+- **The Electron app** (see [electron.md](electron.md)) shows it on its dock icon too, through its preload
+  (`hooivorkElectron.setBadgeCount`), as Electron doesn't have the browsers' `navigator.setAppBadge`.
 - It updates whenever the workspace list does, so in every open browser tab.
 
 ### Images and files in the message box
