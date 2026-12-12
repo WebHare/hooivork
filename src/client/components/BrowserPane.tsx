@@ -1,11 +1,13 @@
 /* The Browser tab of a conversation: the screencast of the conversation's browser (see doc/browser.md), with a toolbar
    to navigate it. The page runs in the backend: this shows its frames, and sends the mouse, the keyboard, the wheel
-   and pasted text back. While the tab is active the page is sized to fit it.
+   and pasted text back. While the tab is active the page is sized to fit it, unless Claude emulates a device's size
+   (browser_emulate): then it shows that size, at most at its real size, and the toolbar says so.
    In the Electron app (doc/electron.md) the page is a native view instead: this places it over the tab's screen, and
    hides it while a dialog of Hooivork's own is open, which it would cover */
 
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { BrowserDialog, BrowserFrame, BrowserInput, BrowserState } from "../../shared/browser.ts";
+import { describeEmulation } from "../../shared/browser.ts";
 import type { BrowserRect, HooivorkElectron } from "../../shared/electron.ts";
 import { api } from "../api.ts";
 import { socket } from "../socket.ts";
@@ -223,6 +225,11 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
             }
           }}
           onBlur={() => setEditing(false)} />
+        {state.emulation &&
+          <span className="browser__emulation" title="Claude emulates a device (browser_emulate)">
+            {describeEmulation(state.emulation)}
+            <button title="Stop emulating" onClick={() => run(() => api.stopBrowserEmulation({ convId }))}>×</button>
+          </span>}
       </div>
       {state.dialog && <BrowserDialogBar convId={convId} dialog={state.dialog} run={run} />}
       <div ref={screen} className="browser__screen" tabIndex={0}
@@ -245,7 +252,9 @@ export function BrowserPane({ state, active, run }: { state: BrowserState; activ
         {electron
           ? null //the native view shows here
           : frame
-          ? <img ref={image} className="browser__frame" src={`data:image/jpeg;base64,${frame.data}`} alt={state.title || state.url} draggable={false} />
+          ? <img ref={image} className="browser__frame" src={`data:image/jpeg;base64,${frame.data}`} alt={state.title || state.url} draggable={false}
+            //An emulated size isn't the tab's: show it no larger than it is
+            style={state.emulation ? { maxWidth: frame.width, maxHeight: frame.height } : undefined} />
           : <div className="empty">Loading…</div>}
       </div>
     </div>

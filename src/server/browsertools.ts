@@ -5,9 +5,10 @@
    The set follows what Chrome DevTools MCP and VS Code's integrated browser tools both offer (see "Claude's browser
    tools" in doc/browser.md): open and navigate, a snapshot of the accessibility tree with element refs to act on,
    a screenshot, click, hover, drag, type and press keys, dialogs, waiting for text, JavaScript, the console and the
-   network requests.
+   network requests. And emulating a device (size, pixel ratio, mobile, touch, User-Agent, color scheme), as both
+   offer too.
 
-   Looking (snapshot, screenshot, console, network, waiting) and opening, navigating and closing are allowed without
+   Looking (snapshot, screenshot, console, network, waiting), emulating and opening, navigating and closing are allowed without
    asking (see allowedBrowserToolNames). Acting on the page (click, hover, drag, type, press, dialogs, evaluate) goes
    through the permission mode like any other tool: it can submit forms, buy things or change data as the user, since
    it runs with their logins in that browser.
@@ -18,6 +19,7 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
 import type { Locator, Request } from "playwright-core";
 import { z } from "zod";
+import { browserSizeRange, describeEmulation } from "../shared/browser.ts";
 import { browsers, type ConversationBrowser } from "./browser.ts";
 
 /** How much text a tool returns at most, so a big page doesn't fill Claude's context */
@@ -26,9 +28,9 @@ const maxText = 40_000;
 const actionTimeout = 10_000;
 
 /** The browser tools that never need permission (see the top of this file) */
-export const allowedBrowserToolNames = ["browser_open", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_wait_for", "browser_console", "browser_network", "browser_close"];
+export const allowedBrowserToolNames = ["browser_open", "browser_navigate", "browser_snapshot", "browser_screenshot", "browser_wait_for", "browser_console", "browser_network", "browser_emulate", "browser_close"];
 
-export const browserInstructions = `This conversation has a browser of its own: a real Chrome page that the user sees in the conversation's Browser tab, and can use there too. When the user asks you to open, look at, test or debug a web page or app (eg. the site you are working on, on localhost), call browser_open with its address: that opens the Browser tab for the user. Then use the other browser_ tools on that same page: browser_snapshot to read it (the accessibility tree with a ref for each element, cheaper than a screenshot), and the refs from the latest snapshot to act on elements with browser_click, browser_hover, browser_drag and browser_type. browser_press presses keys, browser_wait_for waits for text, browser_handle_dialog answers an alert, confirm or prompt, browser_screenshot shows the page, browser_console and browser_network give the developer tools' console and network requests, and browser_evaluate runs JavaScript in it. The browser keeps its cookies and logins between uses. Don't use it unless the user asked for a browser or a page, and prefer show_page only for a page the user should work in without you.`;
+export const browserInstructions = `This conversation has a browser of its own: a real Chrome page that the user sees in the conversation's Browser tab, and can use there too. When the user asks you to open, look at, test or debug a web page or app (eg. the site you are working on, on localhost), call browser_open with its address: that opens the Browser tab for the user. Then use the other browser_ tools on that same page: browser_snapshot to read it (the accessibility tree with a ref for each element, cheaper than a screenshot), and the refs from the latest snapshot to act on elements with browser_click, browser_hover, browser_drag and browser_type. browser_press presses keys, browser_wait_for waits for text, browser_handle_dialog answers an alert, confirm or prompt, browser_screenshot shows the page, browser_console and browser_network give the developer tools' console and network requests, browser_evaluate runs JavaScript in it, and browser_emulate emulates a device or window size (eg. a phone, or 800x600) until it is reset. The browser keeps its cookies and logins between uses. Don't use it unless the user asked for a browser or a page, and prefer show_page only for a page the user should work in without you.`;
 
 function text(value: string) {
   const trimmed = value.length > maxText ? `${value.slice(0, maxText)}\n… (cut off: ${value.length - maxText} more characters)` : value;
@@ -180,8 +182,8 @@ export function browserTools(workspaceId: string, convId: string) {
         try {
           const browser = getBrowser();
           const data = ref || selector
-            ? await locate(browser, { ref, selector }).screenshot({ type: "png", timeout: 15_000 })
-            : await browser.page.screenshot({ type: "png", fullPage: full_page === true, timeout: 15_000 });
+            ? await browser.screenshot(() => locate(browser, { ref, selector }).screenshot({ type: "png", timeout: 15_000 }))
+            : await browser.screenshot(page => page.screenshot({ type: "png", fullPage: full_page === true, timeout: 15_000 }));
           return { content: [{ type: "image" as const, data: data.toString("base64"), mimeType: "image/png" }, { type: "text" as const, text: await describe(browser) }] };
         } catch (e) {
           return failure(e);
@@ -336,6 +338,45 @@ export function browserTools(workspaceId: string, convId: string) {
         try {
           const entries = getBrowser().getNetwork().filter(entry => (!failed_only || entry.failure || entry.status >= 400) && (!filter || entry.url.includes(filter)));
           return text(entries.length ? entries.map(entry => `[${entry.time.slice(11, 23)}] ${entry.method} ${entry.url} ${entry.failure ? `failed: ${entry.failure}` : entry.status} (${entry.resourceType})`).join("\n") : "No requests.");
+        } catch (e) {
+          return failure(e);
+        }
+      },
+      { annotations: { readOnlyHint: true } }),
+    tool("browser_emulate",
+      "Emulate a device in this conversation's browser: a page size (eg. 800x600, or a phone's 390x844), pixel ratio, mobile layout, touch, User-Agent and color scheme, as the developer tools' device mode does. It replaces the previous emulation, stays when the page navigates, and lasts until reset (or the browser closes). Meanwhile the page keeps this size whatever the size of the Browser tab, which shows it scaled to fit. A User-Agent or touch only counts for what the page loads or checks after it: reload when the page already decided.",
+      {
+        width: z.number().int().min(browserSizeRange.min).max(browserSizeRange.max).optional().describe("The page's width in CSS pixels. Default: the Browser tab's"),
+        height: z.number().int().min(browserSizeRange.min).max(browserSizeRange.max).optional().describe("The page's height in CSS pixels. Default: the Browser tab's"),
+        device_scale_factor: z.number().min(0.5).max(4).optional().describe("window.devicePixelRatio, eg. 3 for a recent iPhone. Default: the screen's"),
+        mobile: z.boolean().optional().describe("Lay out as a phone or tablet: the page's meta viewport counts. Default false"),
+        touch: z.boolean().optional().describe("A touch screen (navigator.maxTouchPoints, (pointer: coarse)). Default: as mobile"),
+        user_agent: z.string().max(1000).optional().describe("The User-Agent to send and show in navigator.userAgent. Default: the browser's own"),
+        color_scheme: z.enum(["light", "dark"]).optional().describe("prefers-color-scheme. Default: the system's"),
+        reset: z.boolean().optional().describe("Stop emulating: back to the Browser tab's size and the browser's own settings (other fields are ignored)")
+      },
+      async ({ width, height, device_scale_factor, mobile, touch, user_agent, color_scheme, reset }) => {
+        try {
+          const browser = getBrowser();
+          if (reset) {
+            await browser.emulate(null);
+            return text(`Stopped emulating.\n${await describe(browser)}`);
+          }
+          const emulation = {
+            width: width ?? null,
+            height: height ?? null,
+            deviceScaleFactor: device_scale_factor ?? null,
+            mobile: mobile === true,
+            touch: touch ?? mobile === true,
+            userAgent: user_agent?.trim() ?? "",
+            colorScheme: color_scheme ?? ""
+          } as const;
+          const description = describeEmulation(emulation);
+          if (!description)
+            throw new Error("Say what to emulate (eg. width and height), or reset");
+          await browser.emulate(emulation);
+          const { width: pageWidth, height: pageHeight } = browser.getState();
+          return text(`Emulating: ${description}. The page is ${pageWidth}×${pageHeight} CSS pixels.\n${await describe(browser)}`);
         } catch (e) {
           return failure(e);
         }

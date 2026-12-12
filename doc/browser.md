@@ -40,6 +40,10 @@ in the chat, in your own browser, and Claude can't see into it.
 - Below it the page, as a screencast: the backend sends a JPEG frame whenever the page changes. While the tab is
   shown, the page is sized to fit it (in CSS pixels). When it is open in several places, the last one to open or
   resize the tab sets the size, and the others show the page scaled to fit.
+- While Claude emulates a device (`browser_emulate`, see "Emulating a device" below), the toolbar shows a label with
+  what it emulates (eg. `390×844, 3×, mobile, touch, dark`) and a **×** that stops it. An emulated size isn't the
+  tab's: the page keeps it when the tab is resized, and the tab shows it scaled down to fit, but never larger than it
+  is.
 - Your mouse (move, buttons, double click, wheel), keyboard and pasted text go to the page. Click the page first to
   give it the keyboard (a blue outline shows it has it). F12 stays Hooivork's own. Ctrl+V / Cmd+V pastes your
   clipboard's text into the page (the browser may ask for permission to read the clipboard).
@@ -84,6 +88,7 @@ with the page's address and title afterwards, and with the dialog it opened, if 
 | `browser_evaluate({ expression })` | Runs JavaScript in the page, as in the console; returns the result as JSON | Yes |
 | `browser_console({ errors_only?, clear? })` | The console: logs, errors, uncaught exceptions and dialogs (the last 300) | No |
 | `browser_network({ failed_only?, filter? })` | The network requests with their status (the last 300) | No |
+| `browser_emulate({ width?, height?, device_scale_factor?, mobile?, touch?, user_agent?, color_scheme?, reset? })` | Emulates a device or window size until reset, see below | No |
 | `browser_close()` | Closes the browser and the tab | No |
 
 ### Why these tools
@@ -102,8 +107,28 @@ The set is the common core of two browser tool servers for agents:
 Both read the page as an accessibility tree with refs, act on elements by ref, and answer dialogs; Hooivork does the
 same, the way VS Code does it. Left out, because Hooivork has one page per conversation or because they are rarely
 needed: the page tools (one page), `fill_form` (`browser_type` per field), `upload_file` (no file pickers yet),
-performance traces, memory snapshots, emulation and running Playwright code (`browser_evaluate` runs JavaScript in
-the page instead). The console and network tools stay, because looking at them is what the developer tools are for.
+performance traces, memory snapshots, network throttling and running Playwright code (`browser_evaluate` runs
+JavaScript in the page instead). The console and network tools stay, because looking at them is what the developer
+tools are for. Emulation (Chrome DevTools MCP's `emulate` and `resize_page`, VS Code's emulation) stays too: checking
+a page at a phone's size, or at a given window size, is a common request that the Browser tab's own size can't meet.
+
+### Emulating a device
+
+`browser_emulate` is the developer tools' device mode for Claude:
+
+- `width` and `height` set the page's size in CSS pixels (200 to 4096), eg. 800×600 or a phone's 390×844. Without
+  them the page keeps the Browser tab's size. `device_scale_factor` sets `window.devicePixelRatio` (0.5 to 4).
+  `mobile` lays the page out as a phone does: its meta viewport counts (a page without one lays out at 980 wide).
+  `touch` (by default as `mobile`) gives the page a touch screen: `navigator.maxTouchPoints` and
+  `(pointer: coarse)`. `user_agent` replaces the User-Agent, also `navigator.userAgent`. `color_scheme` sets
+  `prefers-color-scheme` to `light` or `dark`.
+- Each call replaces the previous emulation as a whole; a call without anything to emulate fails. `reset` stops it,
+  as the **×** in the toolbar does: the page gets the Browser tab's size and the browser's own settings again.
+- It stays when the page navigates or reloads, until it is reset or the browser closes. It isn't kept when the
+  browser opens again.
+- A User-Agent or touch only counts for what the page loads or checks after it is set: Claude reloads a page that
+  already decided.
+- It needs no permission: it changes how the page is shown, not what the page does with your logins.
 
 - Looking, opening, navigating and closing need no permission (they are in `allowedTools`, see conversations.md).
   Acting in the page goes through the permission mode like any other tool: the page has your logins, so a click can
@@ -156,8 +181,14 @@ input ──┘      └── browser.frame, browser.state ──▶ /ws ──
   waits for it: the frames start when Claude opens it. See `src/shared/protocol.ts`.
 - `browser.state` goes to every connection, and on each (re)connect the UI fetches all of them (`listBrowsers`), so
   every window knows which conversations have a Browser tab (`src/client/browser.ts`).
-- The API has `listBrowsers`, `openBrowser`, `navigateBrowser` (the toolbar), `handleBrowserDialog` (the dialog bar)
-  and `closeBrowser`.
+- The headless page gets its size from the backend alone, over its own CDP session
+  (`Emulation.setDeviceMetricsOverride`): Playwright starts it without a viewport (`viewport: null`). When two CDP
+  sessions both set the page's metrics they undo each other's, and `browser_emulate` sets them too. Playwright's
+  screenshots reset an emulated pixel ratio, so `ConversationBrowser.screenshot` sets the emulation again after each
+  one (clearing it first: Chrome ignores the same metrics twice from one session). The rest of the emulation is CDP's
+  `Emulation.setTouchEmulationEnabled`, `setUserAgentOverride` and `setEmulatedMedia`, on the same session.
+- The API has `listBrowsers`, `openBrowser`, `navigateBrowser` (the toolbar), `handleBrowserDialog` (the dialog bar),
+  `stopBrowserEmulation` (the toolbar's emulation label) and `closeBrowser`.
 
 ## In the Electron app
 
@@ -166,6 +197,9 @@ backend but a native view of the page in the Electron window, over the Browser t
 window, you use the page itself. Claude's tools, the dialog bar, the toolbar and the screencast to other browsers
 work the same: the backend drives the view with the same Playwright code, over CDP through the app.
 `ConversationBrowser` only asks its `BrowserHost` to size and close the page, which is the one thing that differs.
+An emulated size or mobile layout (`browser_emulate`) is set over CDP in the view too, so it also counts while the
+view is shown in the window: the page then has the emulated size within the view's place, as in the developer
+tools' device mode.
 
 ## Not yet
 

@@ -10,12 +10,16 @@
 
    When the backend runs in the Electron app, the page is a WebContentsView in the Electron window instead, which
    Playwright drives over CDP through the app (electronbrowser.ts). Sizing and closing the page differ, see
-   BrowserHost; everything else is the same Playwright page. */
+   BrowserHost; everything else is the same Playwright page.
+
+   The headless page gets its size from Hooivork alone, over its own CDP session: Playwright has no viewport for it
+   (viewport: null). Two CDP sessions that both set the page's metrics undo each other's, and browser_emulate (a
+   device's size, pixel ratio and mobile layout) needs to set them. */
 
 import { EventEmitter } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { chromium, type BrowserContext, type CDPSession, type Dialog, type Page } from "playwright-core";
-import type { BrowserDialog, BrowserFrame, BrowserInput, BrowserState } from "../shared/browser.ts";
+import type { BrowserDialog, BrowserEmulation, BrowserFrame, BrowserInput, BrowserState } from "../shared/browser.ts";
 import { browserSizeRange } from "../shared/browser.ts";
 import { getConversationBrowserDir } from "./config.ts";
 import { openElectronView, useElectronBrowsers } from "./electronbrowser.ts";
@@ -30,8 +34,8 @@ export interface ConversationPage {
 
 /** Where the page runs: what differs between a headless Chrome and a view in the Electron window */
 interface BrowserHost {
-  /** The size the Browser tab asks for. A headless page gets that viewport; a view in Electron only while it isn't
-      shown in the Electron window, where it has the size of its place */
+  /** The size the Browser tab asks for (or browser_emulate sets). A headless page gets that viewport; a view in
+      Electron only while it isn't shown in the Electron window, where it has the size of its place */
   setSize(size: { width: number; height: number }): Promise<void>;
   /** Close the page (and its Chrome) */
   close(): Promise<void>;
@@ -117,7 +121,14 @@ export class ConversationBrowser {
   private sinks = new Set<FrameSink>();
   private screencasting = false;
   private lastFrame: BrowserFrame | null = null;
+  /** The page's size: the emulated one, else the one the Browser tab asks for */
   private size = { ...defaultSize };
+  /** The size the Browser tab asks for, also while an emulation decides the page's size */
+  private tabSize = { ...defaultSize };
+  /** The device browser_emulate emulates, if any */
+  private emulation: BrowserEmulation | null = null;
+  /** Whether the emulation set the page's metrics (size, pixel ratio, mobile) */
+  private metricsEmulated = false;
   private history = { canGoBack: false, canGoForward: false };
   private loading = false;
   private title = "";
@@ -291,7 +302,8 @@ export class ConversationBrowser {
       loading: this.loading,
       dialog: this.getDialog(),
       ...this.history,
-      ...this.size
+      ...this.size,
+      emulation: this.emulation
     };
   }
 
@@ -330,21 +342,72 @@ export class ConversationBrowser {
     await this.page.reload({ timeout: 30_000 });
   }
 
-  /** The page size the Browser tab shows it at. The last tab that asks decides */
+  /** The page size the Browser tab shows it at. The last tab that asks decides. While browser_emulate sets the size,
+      it only counts again once the emulation ends */
   async setSize(width: number, height: number) {
     const size = {
       width: Math.round(Math.min(browserSizeRange.max, Math.max(browserSizeRange.min, width))),
       height: Math.round(Math.min(browserSizeRange.max, Math.max(browserSizeRange.min, height)))
     };
-    if (size.width === this.size.width && size.height === this.size.height)
+    const same = size.width === this.tabSize.width && size.height === this.tabSize.height;
+    this.tabSize = size;
+    if (same && size.width === this.size.width && size.height === this.size.height)
       return;
+    if (this.emulation?.width && this.emulation.height)
+      return;
+    await this.resize();
+  }
+
+  /** Emulate a device (browser_emulate), or stop with null. It stays until it is stopped or the browser closes,
+      also when the page navigates */
+  async emulate(emulation: BrowserEmulation | null) {
+    this.touch();
+    this.emulation = emulation;
+    await this.cdp.send("Emulation.setTouchEmulationEnabled", emulation?.touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    await this.cdp.send("Emulation.setUserAgentOverride", { userAgent: emulation?.userAgent ?? "" }); //empty: the browser's own
+    await this.cdp.send("Emulation.setEmulatedMedia", { features: emulation?.colorScheme ? [{ name: "prefers-color-scheme", value: emulation.colorScheme }] : [] });
+    await this.resize();
+  }
+
+  /** Size the page as the emulation and the Browser tab say */
+  private async resize() {
+    const size = { width: this.emulation?.width ?? this.tabSize.width, height: this.emulation?.height ?? this.tabSize.height };
+    const changed = size.width !== this.size.width || size.height !== this.size.height;
     this.size = size;
-    await this.host.setSize(size);
-    if (this.screencasting) { //the frames' maximum size follows the page's
+    await this.applyMetrics();
+    if (changed && this.screencasting) { //the frames' maximum size follows the page's
       await this.stopScreencast();
       await this.startScreencast();
     }
     this.changed();
+  }
+
+  /** Set the page's metrics: the emulated device's, or the size through the host */
+  private async applyMetrics() {
+    const emulation = this.emulation;
+    if (emulation && (emulation.width || emulation.height || emulation.deviceScaleFactor || emulation.mobile)) {
+      await this.cdp.send("Emulation.setDeviceMetricsOverride", { ...this.size, deviceScaleFactor: emulation.deviceScaleFactor ?? 0, mobile: emulation.mobile });
+      this.metricsEmulated = true;
+      return;
+    }
+    if (this.metricsEmulated) { //back to the page's own metrics (in Electron: the view's size)
+      this.metricsEmulated = false;
+      await this.cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => { });
+    }
+    await this.host.setSize(this.size);
+  }
+
+  /** Take a screenshot with Playwright. It resets an emulated device pixel ratio, so set that again afterwards.
+      Chrome ignores the same metrics as last time from this session, so clear them first */
+  async screenshot<T>(take: (page: Page) => Promise<T>): Promise<T> {
+    try {
+      return await take(this.page);
+    } finally {
+      if (this.metricsEmulated && !this.closed) {
+        await this.cdp.send("Emulation.clearDeviceMetricsOverride").catch(() => { });
+        await this.applyMetrics().catch(() => { });
+      }
+    }
   }
 
   /** Start sending frames to `sink`. It gets the last frame right away. Returns the function that stops it */
@@ -392,7 +455,7 @@ export class ConversationBrowser {
       const metrics = await this.cdp.send("Page.getLayoutMetrics").catch(() => null) as { cssLayoutViewport?: { clientWidth: number; clientHeight: number } } | null;
       const viewport = metrics?.cssLayoutViewport;
       const size = viewport && viewport.clientWidth > 0 && viewport.clientHeight > 0 ? { width: Math.round(viewport.clientWidth), height: Math.round(viewport.clientHeight) } : { ...this.size };
-      const data = await this.page.screenshot({ type: "jpeg", quality: 70, timeout: 10_000 });
+      const data = await this.screenshot(page => page.screenshot({ type: "jpeg", quality: 70, timeout: 10_000 }));
       if (this.lastFrame || !this.screencasting)
         return; //a real frame came first
       this.lastFrame = { data: data.toString("base64"), ...size };
@@ -512,20 +575,26 @@ export class BrowserManager extends EventEmitter {
   private async launch(workspaceId: string, convId: string) {
     const dir = getConversationBrowserDir(workspaceId, convId);
     await mkdir(dir, { recursive: true });
-    let context: BrowserContext, host: BrowserHost;
-    if (useElectronBrowsers()) {
+    let context: BrowserContext, host: BrowserHost, cdp: CDPSession;
+    const electron = useElectronBrowsers();
+    if (electron) {
       const view = await openElectronView(convId, dir);
       context = view.browser.contexts()[0];
       host = { setSize: async size => view.resize(size.width, size.height), close: () => view.close(), isShown: () => view.isShown() };
     } else {
       const launched = await launchChromium(dir);
       context = launched;
-      host = { setSize: size => context.pages()[0]?.setViewportSize(size) ?? Promise.resolve(), close: () => launched.close() };
+      host = {
+        setSize: async size => void await cdp.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 0, mobile: false }),
+        close: () => launched.close()
+      };
     }
-    let page: Page, cdp: CDPSession;
+    let page: Page;
     try {
       page = context.pages()[0] ?? await context.newPage();
       cdp = await context.newCDPSession(page);
+      if (!electron)
+        await host.setSize(defaultSize);
     } catch (e) {
       await host.close().catch(() => { });
       throw e;
@@ -586,7 +655,8 @@ export class BrowserManager extends EventEmitter {
 /** Start Chromium with the profile in `dir`: the one in HOOIVORK_BROWSER, else the installed Google Chrome, else
     Playwright's own Chromium (`npx playwright install chromium`) */
 async function launchChromium(dir: string): Promise<BrowserContext> {
-  const options = { headless: true, viewport: defaultSize, args: ["--no-first-run", "--no-default-browser-check"] };
+  //No viewport: the page's size is set over Hooivork's own CDP session (see the top of this file)
+  const options = { headless: true, viewport: null, args: ["--no-first-run", "--no-default-browser-check"] };
   const executablePath = process.env.HOOIVORK_BROWSER;
   if (executablePath)
     return chromium.launchPersistentContext(dir, { ...options, executablePath });

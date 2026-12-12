@@ -1696,6 +1696,15 @@ export function createAPI(services: Services) {
       await browser.handleDialog(accept === true, typeof promptText === "string" ? promptText : undefined);
     },
 
+    /** Stop the device emulation Claude started with browser_emulate in a conversation's browser (the button in the
+        Browser tab's toolbar) */
+    async stopBrowserEmulation({ convId }: { convId: string }) {
+      const browser = browsers.get(String(convId));
+      if (!browser)
+        throw new Error("The browser of this conversation isn't open");
+      await browser.emulate(null);
+    },
+
     /** Close a conversation's browser and its Browser tab */
     async closeBrowser({ convId }: { convId: string }) {
       await browsers.close(String(convId));

@@ -32,6 +32,11 @@ const site = createServer((req, res) => {
     res.end("<title>Missing</title>Not here");
     return;
   }
+  if (req.url === "/mobile") { //a page made for phones: without the meta viewport a mobile page lays out at 980 wide
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end(`<meta name="viewport" content="width=device-width"><title>Mobile</title>Small`);
+    return;
+  }
   res.writeHead(200, { "content-type": "text/html" });
   res.end(req.url?.startsWith("/submitted")
     ? `<title>Submitted</title><h1>Got ${new URL(req.url, "http://x").searchParams.get("q")}</h1>`
@@ -266,6 +271,41 @@ test("The Browser tab gets the screencast, also once the browser opens, and its 
   tab.sent = [];
   await browsers.close("conv2");
   assert.ok(tab.sent.some(msg => msg.type === "browser.state" && msg.convId === "conv2" && msg.state === null));
+});
+
+test("browser_emulate sets a device's size, pixel ratio, touch, User-Agent and color scheme, over the tab's size, until reset", async t => {
+  if (!canBrowse)
+    return t.skip("no browser");
+  const call = toolsOf("conv3");
+  t.after(() => browsers.close("conv3"));
+  await call("browser_open", { url: siteUrl });
+  const browser = browsers.get("conv3")!;
+  await browser.setSize(1000, 700);
+  const page = async () => JSON.parse((await call("browser_evaluate", {
+    expression: "({ width: innerWidth, height: innerHeight, ratio: devicePixelRatio, touch: navigator.maxTouchPoints, agent: navigator.userAgent, dark: matchMedia('(prefers-color-scheme: dark)').matches })"
+  })).text) as { width: number; height: number; ratio: number; touch: number; agent: string; dark: boolean };
+  const own = await page();
+  assert.deepEqual({ width: own.width, height: own.height }, { width: 1000, height: 700 }, "the tab's size");
+
+  await assert.rejects(call("browser_emulate", {}), /Say what to emulate/);
+  assert.match((await call("browser_emulate", { width: 800, height: 600 })).text, /Emulating: 800×600\. The page is 800×600/);
+  assert.deepEqual({ width: (await page()).width, height: (await page()).height }, { width: 800, height: 600 });
+  await browser.setSize(1200, 900);
+  assert.equal((await page()).width, 800, "the Browser tab's size doesn't count while emulating a size");
+  assert.deepEqual(browser.getState().emulation, { width: 800, height: 600, deviceScaleFactor: null, mobile: false, touch: false, userAgent: "", colorScheme: "" });
+
+  //A phone: also after navigating, and after a screenshot (Playwright's resets the pixel ratio)
+  await call("browser_emulate", { width: 390, height: 844, device_scale_factor: 3, mobile: true, user_agent: "TestPhone/1.0", color_scheme: "dark" });
+  await call("browser_navigate", { url: `${siteUrl}mobile` });
+  await call("browser_screenshot");
+  assert.deepEqual(await page(), { width: 390, height: 844, ratio: 3, touch: 5, agent: "TestPhone/1.0", dark: true });
+  assert.equal(browser.getState().width, 390, "the Browser tab gets the emulated size");
+
+  //Reset: the tab's size (as it asked for meanwhile) and the browser's own settings again
+  assert.match((await call("browser_emulate", { reset: true })).text, /Stopped emulating/);
+  await call("browser_navigate", { type: "reload" });
+  assert.deepEqual(await page(), { ...own, width: 1200, height: 900 });
+  assert.equal(browser.getState().emulation, null);
 });
 
 test("A browser closes by itself when its conversation's prompt cache expires, unless a turn runs or someone looks", async t => {

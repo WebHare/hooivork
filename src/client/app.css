@@ -2210,6 +2210,17 @@ textarea {
   min-width: 0;
 }
 
+.browser__emulation {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  padding-left: 6px;
+  border-radius: 4px;
+  background: light-dark(#e0e7ff, #262a4a);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .browser__screen {
   display: flex;
   flex: 1;
