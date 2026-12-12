@@ -1,6 +1,6 @@
 ---
 name: about
-description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, todo lists, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, or how to get something done in Hooivork.
+description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, todo lists, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, or how to get something done in Hooivork.
 ---
 
 # About Hooivork
@@ -58,8 +58,8 @@ column on the left; the middle column lists the workspace's conversations with i
 
 ## Hooivork's tools for you
 
-Hooivork gives you an MCP server named `hooivork`. These tools never need permission. Its server instructions tell
-you when to use each one; in short:
+Hooivork gives you an MCP server named `hooivork`. The tools below never need permission (for its browser tools, see
+"The conversation's browser"). Its server instructions tell you when to use each one; in short:
 
 | Tool | What it does |
 |---|---|
@@ -74,6 +74,28 @@ you when to use each one; in short:
 | `add_work_location` | Report a git worktree or clone you made for this conversation, so the user sees its changes |
 | `archive_this_conversation` | Archive this conversation, only when the user asks for it |
 | `restart_hooivork` | Ask the user to restart Hooivork's backend, only when you changed Hooivork's own backend code |
+
+## The conversation's browser
+
+The conversation can have a browser of its own: a real Chrome page in the backend that the user sees and can use in
+the conversation's **Browser** tab (next to Chat and Changes), in any window that shows Hooivork. Use it when the user
+asks you to open, look at, test or debug a web page or app, eg. the site you are working on.
+
+- `browser_open` opens it (and the tab) at an address. The other `browser_` tools are deferred: load them with
+  ToolSearch when you need them.
+- Looking needs no permission: `browser_snapshot` (the accessibility tree with a ref per element, cheaper than a
+  screenshot), `browser_screenshot`, `browser_wait_for`, `browser_console`, `browser_network`, and also
+  `browser_navigate`, `browser_emulate` and `browser_close`.
+- Acting in the page goes through the permission mode, since the page has the user's logins: `browser_click`,
+  `browser_hover`, `browser_drag`, `browser_type`, `browser_press`, `browser_handle_dialog` (alert, confirm,
+  prompt) and `browser_evaluate` (JavaScript).
+- `browser_emulate` emulates a device or window size, as the developer tools' device mode does: a page size (eg.
+  800×600, or a phone's 390×844), pixel ratio, mobile layout, touch, User-Agent and color scheme. It stays until you
+  reset it (or the browser closes), also when the page navigates. The Browser tab shows what is emulated, with a ×
+  for the user to stop it. Otherwise the page has the size of the Browser tab, which the user decides.
+- One page per conversation: links that open a new tab open in the page itself. It keeps its cookies and logins per
+  conversation, and closes by itself when the conversation's prompt cache expires (not while the user looks at it).
+- Not to be confused with `show_page`, which embeds a page in the chat that you can't see into.
 
 ## What the user can do in the chat
 
