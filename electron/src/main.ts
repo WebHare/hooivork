@@ -14,7 +14,7 @@
      A view that isn't shown stays in the window, off-screen: a view removed from the window stops rendering, so
      the screencast to browsers and Claude's screenshots would stop (see spikes/electron-webview, pull request #57). */
 
-import { app, BrowserWindow, ipcMain, session, shell, WebContentsView, type Session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session, shell, WebContentsView, type Session } from "electron";
 import { execFile, fork, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import * as path from "node:path";
@@ -102,11 +102,19 @@ async function startBackend() {
   const child = fork(backendScript, backendArgs, {
     execPath: app.isPackaged ? process.execPath : process.env.HOOIVORK_NODE || "node",
     cwd: root,
-    stdio: ["ignore", "pipe", "inherit", "ipc"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
     env: await getBackendEnv()
   });
   backend = child;
   let restart = false;
+  /** The backend's last lines on stderr, to show when it stops with an error: a packaged app has no terminal */
+  const errors: string[] = [];
+  createInterface({ input: child.stderr! }).on("line", line => {
+    console.error(line);
+    errors.push(line);
+    if (errors.length > 20)
+      errors.shift();
+  });
   createInterface({ input: child.stdout! }).on("line", line => {
     console.log(line);
     const open = /^\s*Open:\s+(\S+)/.exec(line);
@@ -130,12 +138,31 @@ async function startBackend() {
       console.error("Restarting Hooivork's backend");
       void startBackend();
     } else {
-      if (!quitting && code)
-        console.error(`Hooivork's backend stopped (${code})`);
+      const failed = !quitting && code;
       quitting = true;
-      app.quit();
+      if (failed) {
+        console.error(`Hooivork's backend stopped (${code})`);
+        void showStopped(code, errors).finally(() => app.quit());
+      } else
+        app.quit();
     }
   });
+}
+
+/** Tell the user why the backend stopped, before the app quits */
+async function showStopped(code: number, errors: string[]) {
+  //Wait for the lines still on their way through the pipe
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const inUse = errors.map(line => /^Cannot listen on (\S+):(\d+): .*EADDRINUSE/.exec(line)).find(Boolean);
+  const message = inUse
+    ? `Hooivork can't start: port ${inUse[2]} is already in use`
+    : `Hooivork's backend stopped (exit code ${code})`;
+  const hint = inUse
+    ? `Another program listens on ${inUse[1]}:${inUse[2]}, probably Hooivork itself started in another way (npm start, npm run dev or the hooivork command). Stop that one and start the app again.`
+    : "";
+  const detail = [hint, errors.join("\n")].filter(Boolean).join("\n\n");
+  const options = { type: "error" as const, title: "Hooivork", message, detail, buttons: ["Quit"] };
+  await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
 }
 
 async function handleBackend(msg: BackendToElectron) {

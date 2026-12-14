@@ -31,7 +31,10 @@ npm run electron -- --port 7799        # other options go to the backend, as wit
 with electron-updater into `electron/dist/` with esbuild) and starts it. npm 11 may skip Electron's install script,
 which downloads Electron itself: then run `node electron/node_modules/electron/install.js` once. The backend runs with the Node on your `PATH` (24 or newer), or the one in
 `HOOIVORK_NODE`. `HOOIVORK_BACKEND` starts another backend script instead of `src/server/main.ts` (eg.
-`dist/server/main.js`, or a test's). Closing the window stops the backend, and the backend stopping closes the app.
+`dist/server/main.js`, or a test's). Closing the window stops the backend, and the backend stopping closes the app. When the backend stops with an error (eg. it
+can't start because its port is in use, often by a Hooivork started with `npm start` or `npm run dev`), the app first
+shows a dialog with the reason and the backend's last lines on stderr: a packaged app has no terminal to show them. The
+backend's stderr still also goes to the app's own stderr.
 
 ## What it does
 
