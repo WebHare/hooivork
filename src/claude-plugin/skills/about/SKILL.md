@@ -116,7 +116,7 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
 - **Permission mode and model** can be changed per conversation below the message box. Permission requests and your
   `AskUserQuestion` questions show up in the chat.
 - **File links.** Links to files in the workspace's folders (relative path, `#L<line>`) open the file, its changes,
-  or the user's editor.
+  or the user's editor. Their context menu can also show the file in the Finder when Hooivork runs on the user's own machine.
 - **Meters.** The footer shows how full your context is, how long the prompt cache stays warm, and Claude's plan
   usage limits.
 - **Background tasks** you start keep Claude Code running, and you continue by yourself when they end.

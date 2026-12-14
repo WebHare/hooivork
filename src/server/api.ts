@@ -30,7 +30,7 @@ import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, 
 import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
 import { getBaseUrl, homeDir, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
-import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
+import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, revealFile, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
@@ -836,6 +836,12 @@ export function createAPI(services: Services) {
     async getFileWebLink({ workspaceId, convId, path: file, line, endLine }: { workspaceId: string; convId: string; path: string; line?: number; endLine?: number }) {
       const num = (value: unknown) => typeof value === "number" && value > 0 ? value : undefined;
       return await getFileWebLink(await getChatFolders(workspaceId, convId), file, num(line), num(endLine));
+    },
+
+    /** Show a file a chat message links to in the file manager (the Finder) of the machine the backend runs on. The
+        UI only offers it when it runs on that machine too */
+    async revealFile({ workspaceId, convId, path: file }: { workspaceId: string; convId: string; path: string }) {
+      await revealFile(await getChatFolders(workspaceId, convId), file);
     },
 
     /** Start a Claude conversation. `images` and `files` go along with the prompt; the prompt may be empty if there

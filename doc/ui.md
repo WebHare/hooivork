@@ -213,6 +213,12 @@ that line in the editor (when there is one), never the inline viewer, and their 
 else the first one): a permalink to the file at the current commit, with the line(s). Hosts other than github.com
 are assumed to be GitLab.
 
+**Show in Finder** (Show in Explorer on Windows, Show in folder elsewhere, where it opens the file's folder) is in
+that menu too when the page comes from a backend on the same machine: the browser on localhost/127.0.0.1, or the
+Electron app. The backend shows the file selected in its file manager (`open -R` on macOS), so from another machine
+it would show up on the wrong screen and the item is left out (also in VS Code, which has its own Reveal). Like the
+viewer it only does this for files in the work folders.
+
 **Open in editor** in the browser opens the URL of an editor that a plugin adds (eg. VS Code's `vscode://file/…` or
 Nova's, see "Editors" in [plugins.md](plugins.md)), which the operating system hands to that editor: the one chosen
 with `editor` in [settings.md](settings.md), or the only one. Without an enabled plugin that adds an editor there is

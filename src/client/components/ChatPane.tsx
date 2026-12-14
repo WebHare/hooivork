@@ -38,6 +38,11 @@ function describeActivity(activity: string) {
     user (a question or a permission request, or the turn ends): then what changed in the files may have changed.
     `onContext` gets the conversation's context and prompt cache stats whenever they change (null before the first
     response), and whether a turn runs */
+/** Whether the page comes from a backend on this machine (the browser on localhost, or the Electron app): only then
+    can it show a file in the file manager here */
+const backendIsLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const revealLabel = /Mac/.test(navigator.platform) ? "Show in Finder" : /Win/.test(navigator.platform) ? "Show in Explorer" : "Show in folder";
+
 export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { workspaceId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [context, setContext] = useState<ContextStats | null>(null);
@@ -306,6 +311,7 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
       { label: isOpen ? "Close the viewer" : "View here", action: () => toggleViewer(link), disabled: !viewable },
       ...canOpen ? [{ label: "Open in editor", action: () => openInEditor(file, line) }] : [],
       "separator",
+      ...backendIsLocal ? [{ label: revealLabel, action: () => void api.revealFile({ workspaceId, convId, path: file }).catch((e: Error) => window.alert(e.message)) }] : [],
       { label: "Copy path", action: () => void navigator.clipboard.writeText(file + (line ? `:${line}` : "")) }
     ];
     setMenu({ items, position });
