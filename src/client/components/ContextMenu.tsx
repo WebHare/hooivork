@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 export type MenuItem =
-  | { label: string; action: () => void; disabled?: boolean }
+  | { label: string; action: () => void; disabled?: boolean; /** A key that does the same in the list, shown at the right */ shortcut?: string }
   | "separator";
 
 export interface MenuPosition {
@@ -88,7 +88,9 @@ export function ContextMenu({ items, position, onClose }: { items: MenuItem[]; p
         ? <div key={idx} className="contextmenu__separator" role="separator" />
         : <div key={idx} id={`contextmenu-${idx}`} role="menuitem" aria-disabled={item.disabled || undefined}
           className={`contextmenu__item${idx === current ? " contextmenu__item--current" : ""}`}
-          onPointerMove={() => !item.disabled && setCurrent(idx)} onClick={() => choose(idx)}>{item.label}</div>)}
+          onPointerMove={() => !item.disabled && setCurrent(idx)} onClick={() => choose(idx)}>
+          {item.label}{item.shortcut && <span className="contextmenu__shortcut">{item.shortcut}</span>}
+        </div>)}
     </div>,
     document.body);
 }

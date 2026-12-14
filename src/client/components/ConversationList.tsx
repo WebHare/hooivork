@@ -47,6 +47,7 @@ function ConversationListImpl(props: ConversationListProps) {
   const { rows, selected, showWorkspace, run } = props;
   const now = useNow();
   const conversation = rows.find(c => c.id === selected && !isNewRow(c));
+  const dismiss = (c: ConversationItem) => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id }));
 
   const columns = useMemo((): GridColumn<ConversationItem>[] => [
     { key: "name", name: "Conversation", width: 200, render: c => c.name, title: c => c.name, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
@@ -66,6 +67,19 @@ function ConversationListImpl(props: ConversationListProps) {
       <div className="list">
         <Grid id="conversations" columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect}
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
+          onKeyDown={(c, event) => {
+            //D dismisses, A archives the selected conversation, like the items in its menu
+            if (isNewRow(c) || event.ctrlKey || event.metaKey || event.altKey || event.repeat)
+              return;
+            const key = event.key.toLowerCase();
+            if (key === "d" && c.canDismiss) {
+              event.preventDefault();
+              dismiss(c);
+            } else if (key === "a" && c.canArchive) {
+              event.preventDefault();
+              props.onArchive(c);
+            }
+          }}
           drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ workspaceId: c.workspaceId, convId: c.id }) } : {} }) }}
           reorder={{ disabled: !props.onReorder, onReorder: ids => props.onReorder?.(ids) }}
           emptyMenu={() => [
@@ -78,8 +92,8 @@ function ConversationListImpl(props: ConversationListProps) {
             { label: "Discard…", action: () => props.onDiscardNewRow(c) }
           ] : [
             { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ workspaceId: c.workspaceId, convId: c.id })) },
-            { label: "Dismiss", disabled: !c.canDismiss, action: () => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id })) },
-            { label: "Archive", disabled: !c.canArchive, action: () => props.onArchive(c) },
+            { label: "Dismiss", shortcut: "D", disabled: !c.canDismiss, action: () => dismiss(c) },
+            { label: "Archive", shortcut: "A", disabled: !c.canArchive, action: () => props.onArchive(c) },
             { label: "Unarchive", disabled: !c.archived || c.workspaceArchived, action: () => props.onUnarchive(c) },
             "separator",
             { label: "Copy link", action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: c.id }) },

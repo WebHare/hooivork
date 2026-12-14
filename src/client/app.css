@@ -854,6 +854,12 @@ textarea {
   }
 }
 
+.contextmenu__shortcut {
+  float: right;
+  margin-left: 24px;
+  opacity: 0.6;
+}
+
 .contextmenu__item--current {
   background: var(--accent);
   color: #fff;
