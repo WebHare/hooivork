@@ -94,14 +94,17 @@ jobs:
           npm run build:electron
           scripts/stage-app.sh arm64 x64
 
+      # In electron/: electron-builder takes the project (and Electron's version) from its working directory, and
+      # `npm --prefix electron exec` would run it in the repository's root
       - name: Package, sign and notarize
+        working-directory: electron
         env:
           APPLE_API_KEY_ID: ${{ vars.NOTARY_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ vars.NOTARY_API_ISSUER_ID }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$PUBLISH" = true ]; then MODE=always; else MODE=never; fi
-          npm --prefix electron exec -- electron-builder --mac --arm64 --x64 --publish "$MODE"
+          npx --no-install electron-builder --mac --arm64 --x64 --publish "$MODE"
 
       - name: Check the signature and notarization
         run: |
