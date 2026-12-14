@@ -1,7 +1,7 @@
 /* Converts a Claude session transcript into chat items for the chat pane */
 
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
-import { getSessionMessages } from "./accounts.ts";
+import { getSessionMessages, getSubagentMessages, listSubagents } from "./accounts.ts";
 import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
 import { addFileLinkRules, resolveFileRef, type FileLinkEnv } from "./filelinks.ts";
@@ -37,7 +37,34 @@ export interface ChatItem {
   /** For a tool call (roles "tool" and "question"), and the page of a show_page call: its id (eg. "toolu_…"), so a link can lead to it (see the anchor
       in shared/links.ts) */
   toolUseId?: string;
+  /** For a call of the Agent tool (role "tool") whose subagent has a transcript: what the subagent did. Its `html` is
+      then only the call's line, the chat shows the subagent's items below it */
+  subagent?: SubagentInfo;
 }
+
+/** What a subagent did, for the Agent call that started it */
+export interface SubagentInfo {
+  /** "running": it works (also in the background, after the call returned). "stopped": it hadn't finished when Claude
+      Code stopped (eg. the turn was stopped) */
+  status: "running" | "done" | "failed" | "stopped";
+  /** The subagent's own chat items: the prompt it got, its text, thinking and tool calls (again with `subagent` for
+      the subagents it started). None of them has a `messageId`: a subagent's messages can't be forked from */
+  items: ChatItem[];
+}
+
+/** Claude Code's tools that start a subagent ("Task" in older versions) */
+const agentToolNames = new Set(["Agent", "Task"]);
+
+/** The subagents of a session, for messagesToChatItems */
+export interface Subagents {
+  /** The messages of each subagent's transcript, by the id of the Agent call that started it */
+  byCall: ReadonlyMap<string, readonly TranscriptMessage[]>;
+  /** Whether Claude Code runs for the conversation (see ConversationRunner.isActive). Without it, a subagent that
+      didn't finish was stopped */
+  active: boolean;
+}
+
+const noSubagents: Subagents = { byCall: new Map, active: false };
 
 /** Claude's built-in tool for asking the user questions (see toolrequests.ts) */
 export const askUserQuestionToolName = "AskUserQuestion";
@@ -303,21 +330,24 @@ export function renderSummaryStep(summary: string, { resume, contextBefore, cont
     `folders`: the conversation's work folders, for links to files in them (see renderMarkdown).
     `step`: what is known of the summary the session started from, if any (see sessionsToChatItems) */
 export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd], step?: SummaryStep, configDir?: string): Promise<ChatItem[]> {
-  return messagesToChatItems(await readTranscript(sessionId, cwd, configDir), pending, folders, step);
+  const [messages, subagents] = await Promise.all([readTranscript(sessionId, cwd, configDir), readSubagentTranscripts(sessionId, cwd, configDir)]);
+  return messagesToChatItems(messages, pending, folders, step, getSubagents(subagents, false));
 }
 
 /** The chat items of a whole conversation, from the transcripts of its sessions (oldest first, see
     getConversationSessions): of the sessions that were summarized (/resume-after-summary), then of its current one,
     each starting with the step of the summary it started from. The messages of the earlier sessions are only shown:
-    they can't be forked from. Call loadModels() first, for the context in the steps */
-export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession & { messages: readonly TranscriptMessage[] }>, pending: ReadonlySet<string> = new Set, folders: readonly string[] = []): ChatItem[] {
+    they can't be forked from. Each session's `subagents` are its subagent transcripts (see readSubagentTranscripts).
+    `active`: whether Claude Code runs for the conversation, so its current session's subagents can still be working.
+    Call loadModels() first, for the context in the steps */
+export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession & { messages: readonly TranscriptMessage[]; subagents?: ReadonlyArray<readonly TranscriptMessage[]> }>, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], active = false): ChatItem[] {
   return sessions.flatMap((session, idx) => {
     const step: SummaryStep | undefined = session.resume && {
       resume: session.resume,
       contextBefore: getContextTokens(sessions[idx - 1].messages),
       contextAfter: getFirstTurnContextTokens(session.messages)
     };
-    const items = messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step);
+    const items = messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step, getSubagents(session.subagents ?? [], active && session.current));
     return session.current ? items : items.map(({ messageId, ...item }) => item);
   });
 }
@@ -325,7 +355,11 @@ export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession 
 /** The chat items of a whole conversation, read from its transcripts. See sessionsToChatItems */
 export async function getConversationChatItems(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [conv.cwd]): Promise<ChatItem[]> {
   await loadModels();
-  const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({ ...session, messages: await readTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir) })));
+  const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({
+    ...session,
+    messages: await readTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir),
+    subagents: await readSubagentTranscripts(session.sessionId, conv.cwd, conv.claudeConfigDir)
+  })));
   return sessionsToChatItems(sessions, pending, folders);
 }
 
@@ -342,6 +376,37 @@ export async function readTranscript(sessionId: string, cwd: string, configDir?:
   }
 }
 
+/** The messages of each subagent of a session, none if it has none (or no transcript yet), with the patches of their
+    edit calls (see readTranscript). `configDir`: see readTranscript */
+export async function readSubagentTranscripts(sessionId: string, cwd: string, configDir?: string): Promise<Array<Array<TranscriptMessage & { timestamp?: string }>>> {
+  if (!sessionId)
+    return [];
+  try {
+    const agents = await listSubagents(sessionId, { dir: cwd }, configDir);
+    return await Promise.all(agents.map(async agentId => {
+      const [messages, patches] = await Promise.all([
+        getSubagentMessages(sessionId, agentId, { dir: cwd }, configDir).catch(() => []),
+        readEditPatches(sessionId, cwd, configDir, agentId)
+      ]);
+      return patches.size ? messages.map(msg => patches.has(msg.uuid) ? { ...msg, editPatches: patches.get(msg.uuid) } : msg) : messages;
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** The subagents of a session for messagesToChatItems, from its subagent transcripts (see readSubagentTranscripts).
+    Each transcript belongs to the Agent call its messages name as their parent_tool_use_id */
+export function getSubagents(transcripts: ReadonlyArray<readonly TranscriptMessage[]>, active: boolean): Subagents {
+  const byCall = new Map<string, readonly TranscriptMessage[]>();
+  for (const messages of transcripts) {
+    const callId = messages.find(msg => msg.parent_tool_use_id)?.parent_tool_use_id;
+    if (callId)
+      byCall.set(callId, messages);
+  }
+  return { byCall, active };
+}
+
 /** A message of a transcript, or one the SDK's query() sent: what the chat uses of them */
 export interface TranscriptMessage {
   type: string;
@@ -353,14 +418,15 @@ export interface TranscriptMessage {
 }
 
 /** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
-export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], step?: SummaryStep): ChatItem[] {
+export function messagesToChatItems(messages: readonly TranscriptMessage[], pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], step?: SummaryStep, subagents: Subagents = noSubagents, parentToolUseId: string | null = null): ChatItem[] {
   const items: ChatItem[] = [];
+  const agentCalls = new Map<string, { item: ChatItem; line: string; result?: { text: string; failed: boolean } }>(); //Agent calls with a subagent transcript, by call id
   const imageToolUses = new Set<string>(); //ids of show_image calls
   const pageItems = new Map<string, ChatItem>(); //the page items of show_page calls by call id, removed if the call failed
   const questionItems = new Map<string, ChatItem>(); //AskUserQuestion items by tool call id, to add the answers to
   const toolItems = new Map<string, { item: ChatItem; line: string; diff?: string; stat?: string; replaceAll?: boolean; file?: string }>(); //other tool calls by id, to add their results to
   messages.forEach((msg, msgIdx) => {
-    if (msg.parent_tool_use_id) //skip subagent internals
+    if ((msg.parent_tool_use_id ?? null) !== parentToolUseId) //a subagent's messages are shown below its Agent call
       return;
     const uuid = msg.uuid ?? `m${msgIdx}`;
     const message = msg.message as { content?: string | ContentBlock[] } | undefined;
@@ -379,7 +445,7 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
         else if (msg.type === "user" && parseResumePrompt(block.text) !== null)
           items.push({ key, role: "summary", html: renderSummaryStep(parseResumePrompt(block.text)!, step, folders) });
         else if (msg.type === "user")
-          items.push(...userTextItems(block.text, key, uuid, folders));
+          items.push(...userTextItems(block.text, key, parentToolUseId === null ? uuid : undefined, folders));
         else if (msg.type === "assistant")
           items.push({ key, role: "assistant", html: renderMarkdown(block.text, folders) });
       } else if (block.type === "thinking" && msg.type === "assistant" && block.thinking?.trim()) {
@@ -395,6 +461,12 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
       } else if (block.type === "tool_use" && msg.type === "assistant" && block.name === openQuestionToolName) {
         //Not shown: what Claude reported is the conversation's status (Has a question), and Claude's reply has the
         //question. Its result has no item to go to, so it isn't shown either
+      } else if (block.type === "tool_use" && msg.type === "assistant" && agentToolNames.has(block.name ?? "") && block.id && subagents.byCall.has(block.id)) {
+        const line = describeAgentCall(block.name!, block.input);
+        const subagentItems = messagesToChatItems(subagents.byCall.get(block.id)!, pending, folders, undefined, subagents, block.id);
+        const item: ChatItem = { key, role: "tool", html: line, tool: { name: block.name! }, toolUseId: block.id, subagent: { status: "running", items: subagentItems } };
+        items.push(item);
+        agentCalls.set(block.id, { item, line });
       } else if (block.type === "tool_use" && msg.type === "assistant") {
         const name = block.name ?? "tool";
         const toolDiff = getToolDiff(name, block.input);
@@ -420,6 +492,11 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
         const text = getResultText(block.content).trim();
         if (text)
           questionItems.get(block.tool_use_id!)!.html += `<p class="chat-question__answer">${renderUserText(text)}</p>`;
+      } else if (block.type === "tool_result" && msg.type === "user" && agentCalls.has(block.tool_use_id ?? "")) {
+        const call = agentCalls.get(block.tool_use_id!)!;
+        call.result = { text: getResultText(block.content), failed: block.is_error === true };
+        if (call.result.failed)
+          call.item.tool!.failed = true;
       } else if (block.type === "tool_result" && msg.type === "user") {
         const call = toolItems.get(block.tool_use_id ?? "");
         const isImage = imageToolUses.has(block.tool_use_id ?? "");
@@ -451,7 +528,45 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
       //redacted thinking and other image blocks aren't shown
     });
   });
+  for (const [callId, call] of agentCalls)
+    finishAgentCall(call, subagents.byCall.get(callId)!, subagents.active);
   return items;
+}
+
+/** The line of an Agent call, eg. "Agent Explore: Find the chat model code" */
+function describeAgentCall(name: string, input: Record<string, unknown> = {}) {
+  const type = typeof input.subagent_type === "string" && input.subagent_type ? ` <span class="tool__agent-type">${escapeHTML(input.subagent_type)}</span>` : "";
+  const description = typeof input.description === "string" ? input.description : typeof input.prompt === "string" ? input.prompt : "";
+  const short = description.length > 200 ? description.slice(0, 200) + "…" : description;
+  return `<span class="tool__name">${escapeHTML(name)}</span>${type}${short ? ` <code>${escapeHTML(short)}</code>` : ""}`;
+}
+
+/** Whether a subagent's transcript ends with its final answer: a response that didn't stop for tool calls. Claude
+    Code writes a response's entries once it is complete, each with the response's stop_reason */
+function hasFinished(messages: readonly TranscriptMessage[]) {
+  const last = messages.at(-1);
+  const stopReason = last?.type === "assistant" ? (last.message as { stop_reason?: unknown } | undefined)?.stop_reason : null;
+  return typeof stopReason === "string" && stopReason !== "tool_use";
+}
+
+/** Work out the status of an Agent call once all messages are seen, and complete its line. The call's result comes
+    when the subagent has finished, or right away when it runs in the background (then only its own transcript tells
+    when it is done) */
+function finishAgentCall(call: { item: ChatItem; line: string; result?: { text: string; failed: boolean } }, messages: readonly TranscriptMessage[], active: boolean) {
+  const subagent = call.item.subagent!;
+  if (call.result?.failed)
+    subagent.status = "failed";
+  else if (hasFinished(messages))
+    subagent.status = "done";
+  else
+    subagent.status = active ? "running" : "stopped";
+  if (call.result?.failed && call.result.text.trim())
+    subagent.items.push({ key: `${call.item.key}-error`, role: "notice", html: renderToolResult(call.result.text) });
+  const calls = subagent.items.filter(item => item.role === "tool").length;
+  const status = subagent.status === "failed" ? ` <span class="tool__failed">failed</span>`
+    : subagent.status === "done" ? ""
+      : ` <span class="tool__status">${subagent.status}</span>`;
+  call.item.html = call.line + status + (calls ? ` <span class="tool__count">${calls === 1 ? "1 tool call" : `${calls} tool calls`}</span>` : "");
 }
 
 /** The text the user typed in a message, "" if none */

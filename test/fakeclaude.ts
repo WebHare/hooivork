@@ -227,6 +227,16 @@ export function assistantText(text: string): SDKMessage {
   return { type: "assistant", message: { role: "assistant", content: [{ type: "text", text }] } } as SDKMessage;
 }
 
+/** A subagent's progress: the tool it used last */
+export function taskProgress(description: string, lastToolName: string): SDKMessage {
+  return { type: "system", subtype: "task_progress", task_id: "task1", tool_use_id: "toolu_agent", description, last_tool_name: lastToolName, usage: { total_tokens: 0, tool_uses: 1, duration_ms: 0 } } as SDKMessage;
+}
+
+/** Tool results, of Claude's own calls or (with `parentToolUseId`) of a subagent's */
+export function toolResult(toolUseId: string, parentToolUseId: string | null = null): SDKMessage {
+  return { type: "user", parent_tool_use_id: parentToolUseId, message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: "ok" }] } } as SDKMessage;
+}
+
 /** Claude Code's status, with the permission mode it switched to (eg. after leaving plan mode) */
 export function statusMode(permissionMode: PermissionMode): SDKMessage {
   return { type: "system", subtype: "status", status: null, permissionMode } as SDKMessage;

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
-import { assistantText, backgroundTasks, colourQuestions, fakeClaude, init, promptSuggestion, resultMessage, sessionState, statusMode, streamText, streamThinking, type Script } from "./fakeclaude.ts";
+import { assistantText, backgroundTasks, colourQuestions, fakeClaude, init, promptSuggestion, resultMessage, sessionState, statusMode, streamText, streamThinking, taskProgress, toolResult, type Script } from "./fakeclaude.ts";
 import { eventually, FakeViewers, until, type LiveState } from "./helpers.ts";
 import type { TitleFunction } from "../src/server/conversations.ts";
 
@@ -1279,7 +1279,7 @@ test("Only a Done or Dismissed conversation can be archived; then it is read-onl
   await until(runner, done, ended);
 });
 
-test("Claude's archive_this_conversation archives the conversation after the turn, if it ends well", async () => {
+test("Claude's archive_conversation archives its own conversation after the turn, if it ends well", async () => {
   /** The conversation of each prompt (the prompts differ), for the script to archive */
   const convIds = new Map<string, string>();
   const convIdOf = async (prompt: string) => {
@@ -1355,13 +1355,14 @@ test("Claude's archive_this_conversation archives the conversation after the tur
   //The tool tells Claude what happens, or why it refused
   const { archiveTool, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
-  const accepted = await archiveTool(() => "").handler({}, undefined);
+  const noParams = { conversation_id: undefined, unarchive: undefined };
+  const accepted = await archiveTool(workspaceId, fine, () => "").handler(noParams, undefined);
   assert.equal(accepted.isError, undefined);
   assert.match(text(accepted), /will be archived when this turn ends/);
-  const refused = await archiveTool(() => "Not archived: because.").handler({}, undefined);
+  const refused = await archiveTool(workspaceId, fine, () => "Not archived: because.").handler(noParams, undefined);
   assert.equal(refused.isError, true);
   assert.equal(text(refused), "Not archived: because.");
-  assert.ok(allowedTools.has("mcp__hooivork__archive_this_conversation"));
+  assert.ok(allowedTools.has("mcp__hooivork__archive_conversation"));
   assert.match(toolInstructions, /explicitly asks you to archive/);
 });
 
@@ -1534,4 +1535,44 @@ test("report_open_question's result is an error when the runner refuses, and nev
   assert.equal(ok.isError, undefined);
   assert.equal(ok._meta, undefined, "no claude/endTurn: Claude ends its turn with its reply");
   assert.deepEqual(await handler("No turn of this conversation is running."), { content: [{ type: "text", text: "No turn of this conversation is running." }], isError: true });
+});
+
+test("While a subagent works, the activity says what it uses, and its tool results don't change that", async () => {
+  //step() lets the script go on past its next next(), also when it gets there only later
+  let released = 0;
+  let waiting = () => { };
+  const step = () => { released++; waiting(); };
+  const next = () => new Promise<void>(resolve => {
+    waiting = () => {
+      if (released > 0) {
+        released--;
+        waiting = () => { };
+        resolve();
+      }
+    };
+    waiting();
+  });
+  const { runner, convId } = await setup(async function* () {
+    yield init("fake-session-agent", home);
+    yield taskProgress("Find the code", "Grep");
+    await next();
+    yield toolResult("toolu_sub1", "toolu_agent");
+    await next();
+    yield toolResult("toolu_agent");
+    await next();
+    yield resultMessage();
+  });
+
+  let live = await until(runner, convId, l => l.activity.startsWith("Agent"), "the subagent's activity");
+  assert.equal(live.activity, "Agent “Find the code”: using Grep…");
+  let version = live.transcriptVersion;
+  step();
+  live = await until(runner, convId, l => l.transcriptVersion > version, "the subagent's result in the transcript");
+  assert.equal(live.activity, "Agent “Find the code”: using Grep…", "a subagent's tool result isn't Claude thinking");
+  version = live.transcriptVersion;
+  step();
+  live = await until(runner, convId, l => l.transcriptVersion > version, "the Agent call's result");
+  assert.equal(live.activity, "Thinking…");
+  step();
+  await until(runner, convId, ended, "the end of the turn");
 });

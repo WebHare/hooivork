@@ -46,13 +46,16 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
   const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
   const [error, setError] = useState("");
-  /** The groups of tool calls you opened, by key. Kept here, so a group stays open while calls are added to it */
+  /** The groups of tool calls and the subagents (as "agent-<key>") you opened, by key. Kept here, so a group stays open
+      while calls are added to it */
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set);
   const { collapseToolCalls, showThinking } = useSettings();
-  const entries = useMemo(() => {
-    const shown = showThinking ? items : items.filter(item => item.role !== "thinking");
+  /** Items (the chat's, or a subagent's) as they are drawn: without thinking unless it's shown, tool calls grouped */
+  const toEntries = useCallback((shownItems: readonly ChatItem[]) => {
+    const shown = showThinking ? shownItems : shownItems.filter(item => item.role !== "thinking");
     return collapseToolCalls ? groupToolCalls(shown) : shown;
-  }, [items, collapseToolCalls, showThinking]);
+  }, [collapseToolCalls, showThinking]);
+  const entries = useMemo(() => toEntries(items), [items, toEntries]);
   /** The conversation whose items were fetched (at least once): until they are for this one, they aren't loaded */
   const [loadedFor, setLoadedFor] = useState("");
   const loaded = loadedFor === convId;
@@ -347,7 +350,9 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
     });
   }
 
-  function renderItem(item: ChatItem) {
+  function renderItem(item: ChatItem): React.ReactNode {
+    if (item.subagent)
+      return renderSubagent(item, item.subagent);
     //A page is drawn by React, not as HTML: replacing the HTML would reload it
     if (item.role === "page" && item.page && item.toolUseId)
       return <div key={item.key} data-key={item.key} className={`chat__item chat__item--page${item.key === highlighted ? " chat__item--highlighted" : ""}`}>
@@ -357,7 +362,21 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
       onContextMenu={item.messageId ? event => onItemContextMenu(event, item) : undefined} />;
   }
 
-  function renderGroup(group: ToolGroup<ChatItem>) {
+  /** An Agent call: its line, that you can expand to what its subagent did. Drawn by React, so it stays open while the
+      subagent works. Its items are only drawn while it is open */
+  function renderSubagent(item: ChatItem, subagent: NonNullable<ChatItem["subagent"]>) {
+    const openKey = `agent-${item.key}`;
+    const open = openGroups.has(openKey);
+    return <details key={item.key} data-key={item.key} className={`chat__item chat__item--tool chat__subagent chat__subagent--${subagent.status}${item.key === highlighted ? " chat__item--highlighted" : ""}`}
+      open={open} onToggle={event => toggleGroup(openKey, event.currentTarget.open)}>
+      <summary dangerouslySetInnerHTML={{ __html: item.html }} />
+      {open && <div className="chat__subagent-items">
+        {toEntries(subagent.items).map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry))}
+      </div>}
+    </details>;
+  }
+
+  function renderGroup(group: ToolGroup<ChatItem>): React.ReactNode {
     return <details key={`group-${group.key}`} className="chat__item chat__toolgroup" open={openGroups.has(group.key)}
       onToggle={event => toggleGroup(group.key, event.currentTarget.open)}>
       <summary>

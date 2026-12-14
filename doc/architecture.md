@@ -105,6 +105,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |
 | `api.ts` | The API for the UI |
+| `convstatus.ts` | A conversation's status (Working, Has a question, Done, …), whether it waits for you, and archiving and unarchiving a conversation: for the API and Claude's tools |
 | `push.ts` | The WebSocket: what the backend pushes |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
@@ -115,7 +116,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp` |
 | `mcpsignin.ts` | Signs in to an MCP server from the `/mcp` dialog: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_this_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `restart_hooivork` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `inbox.ts` | Messages between conversations (`send_to_conversation`): `inbox.yml`, what the user does with them, the blocks Claude gets them in, and what the sender is told (see "Messages between conversations" in conversations.md) |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
@@ -124,9 +125,9 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `pagetool.ts` | `show_page`: checking the address (`src/shared/pages.ts`). The chat draws the page from the call (`src/client/chat/PageFrame.tsx`) |
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
 | `todos.ts` | A workspace's todo list, for the API and Claude's todo tools |
-| `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
+| `chatmodel.ts` | Turns a Claude transcript into chat items with HTML, with the work of its subagents below their Agent calls |
 | `tooldiff.ts` | The diff of an edit tool call (Edit, MultiEdit, Write), from its stored patch or its input, for the chat and the log |
-| `editpatches.ts` | Reads the patches of edit tool calls from a transcript file, which the SDK leaves out |
+| `editpatches.ts` | Reads the patches of edit tool calls from a transcript file (also a subagent's), which the SDK leaves out |
 | `contextstats.ts` | How full a conversation's context is and when its prompt cache expires, from its transcript |
 | `turnusage.ts` | The tokens and estimated cost of each turn of a conversation and of all turns up to it, subagents included |
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |

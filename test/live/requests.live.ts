@@ -353,7 +353,7 @@ test("Claude drafts a new conversation in another workspace without starting it,
   assert.deepEqual(await api.listConversations({ workspaceId: frontendId }), [], "the conversation isn't started");
 });
 
-test("Claude archives the conversation with archive_this_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
+test("Claude archives the conversation with archive_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
   const statusOf = async (api: Awaited<ReturnType<typeof start>>["api"], workspaceId: string, convId: string) =>
     (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
 
@@ -388,4 +388,32 @@ test("Claude reports a turn that waits for the user with report_open_question, a
   await finished.wait("the end of the turn", l => !l.running);
   assert.match(finished.results.at(-1) ?? "", /4/);
   assert.equal((await conv(finished)).status, "done", "a finished turn reports no question");
+});
+
+test("A subagent's work shows up below its Agent call in the chat", { timeout: 3 * turnTimeout }, async () => {
+  const { api, workspaceId, convId, cwd, runner, wait } = await start(
+    "Use the Agent tool exactly once, with subagent_type general-purpose, to have a subagent read the file notes.txt in "
+    + "the working folder with its Read tool and report the codeword in it. Then reply with only the codeword.", true);
+  try {
+    writeFileSync(path.join(cwd, "notes.txt"), "The codeword is MARMALADE-7.\n");
+    //Allow whatever it asks for (the subagent's Read, if that needs permission)
+    for (;;) {
+      const live = await wait("a request or the end of the turn", l => l.requests.length > 0 || !l.running);
+      if (!live.running)
+        break;
+      await api.answerRequest({ workspaceId, convId, requestId: live.requests[0].id, allow: true });
+    }
+    assert.equal(runner.getLive(convId).error, "");
+    const { items } = await api.getChat({ workspaceId, convId });
+    const agent = items.find(item => item.subagent);
+    assert.ok(agent, `expected an Agent call with its subagent's items, got ${JSON.stringify(items.map(item => item.html))}`);
+    assert.equal(agent.subagent!.status, "done");
+    assert.match(agent.html, /<span class="tool__name">Agent<\/span>/);
+    const nested = agent.subagent!.items;
+    assert.equal(nested[0].role, "user", "it starts with the prompt the subagent got");
+    assert.ok(nested.some(item => item.tool?.name === "Read"), `expected the subagent's Read, got ${JSON.stringify(nested.map(item => item.html))}`);
+    assert.ok(nested.some(item => item.role === "assistant" && /MARMALADE-7/.test(item.html)), "and its answer");
+  } finally {
+    removeTranscripts(cwd);
+  }
 });

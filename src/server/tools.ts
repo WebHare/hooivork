@@ -8,8 +8,8 @@
      user to send it along with a message or dismiss it: it never starts a turn (inbox.ts). list_sent_messages tells
      what became of the messages this conversation sent
    - add_work_location lists a git checkout Claude made for the conversation's work (worklocations.ts)
-   - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
-     (ConversationRunner.requestArchive)
+   - archive_conversation archives or unarchives a conversation, if the user asked for it: another one right away
+     (convstatus.ts), this one when the turn ends (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
      active right away after the user's /blocked, otherwise a proposal the user accepts first
    - report_open_question tells that the turn ends waiting for the user, and for what: the status "Has a question"
@@ -36,6 +36,9 @@ import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
 import { requestRestart, type RestartAnswer } from "./restart.ts";
+import { archiveConversation, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey, type StatusSource } from "./convstatus.ts";
+import { getInboxSummary, type InboxSummary } from "./inbox.ts";
+import { getDraftSummary } from "./drafts.ts";
 import { allowedBrowserToolNames, browserInstructions, browserTools } from "./browsertools.ts";
 
 export const toolServerName = "hooivork";
@@ -50,7 +53,7 @@ export const openQuestionToolName = `mcp__${toolServerName}__report_open_questio
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
     the user to restart the backend (a dialog: the user decides), or open, look at and navigate the conversation's
     browser (not act in it: see browsertools.ts) */
-export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_this_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list). When the user asks what you can do, or what Hooivork is or offers, load the skill hooivork:about first.
 
@@ -80,7 +83,7 @@ To hand files to that conversation (eg. a mockup, a screenshot or notes that are
 
 Report all new temporary git checkouts (eg. git worktree or git clone) (and first use of such a checkout) to hooivork with add_work_location, without asking or telling the user. Do not report the workspace's own folders.
 
-When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative.
+When the user explicitly asks you to archive or unarchive a conversation (this one or another), call archive_conversation. Never archive or unarchive on your own initiative. list_conversations tells each conversation's status, and its status filter finds eg. the conversations that wait for the user.
 
 When the user marks this conversation as blocked (a message that starts with /blocked), call register_blocker: Hooivork then checks on a schedule whether the blocker is resolved, and tells the user, who continues the conversation. You may also propose a blocker yourself with register_blocker when you can't go on until something outside your control happens (a reply from someone, a pipeline or deploy to finish, a certain time): the user has to accept it first. Don't wait, sleep or poll for such things yourself.`;
 
@@ -186,13 +189,43 @@ function matchesQuery(conv: Conversation, words: string[]) {
   return words.every(word => haystack.includes(word));
 }
 
+/** The statuses list_conversations can filter on: a conversation's status (as the conversation list shows it), and
+    "waiting" (it waits for the user, as counted for the waiting count) and "unread" */
+const statusFilters = ["waiting", "unread", "resume", "input", "question", "unblocked", "message", "working", "background", "blocked", "error", "done", "dismissed", "draft", "new", "archived"] as const;
+type StatusFilter = typeof statusFilters[number];
+
+/** No Claude Code runs: for the tests that use the tools without a ConversationRunner */
+const idleStatusSource: StatusSource = { getLive: () => ({ running: false, background: [], requests: [] }) as never, hasRun: () => false };
+
+/** A conversation's status as the conversation list shows it, and whether it waits for the user and is unread */
+interface ListedStatus { status: StatusKey; label: string; detail: string; waiting: boolean; unread: boolean }
+
+function getListedStatus(workspace: Workspace, conv: Conversation, runner: StatusSource, inbox: InboxSummary, withText: Set<string>): ListedStatus {
+  const unread = Boolean(conv.unread);
+  if (conv.archived || workspace.archived) //an archived workspace makes everything in it read-only, like an archived conversation
+    return { status: "archived", label: statusLabels.archived, detail: "", waiting: false, unread: false };
+  const { status, label, detail } = withDraft(getClaudeStatus(conv, runner, inbox), withText.has(conv.id));
+  return { status, label, detail, waiting: isWaiting(status, unread), unread };
+}
+
+function matchesStatus(listed: ListedStatus, filters: readonly StatusFilter[]) {
+  return filters.some(filter => filter === "waiting" ? listed.waiting : filter === "unread" ? listed.unread : listed.status === filter);
+}
+
 /** A conversation as list_conversations lists it */
-function describeConversation(workspace: Workspace, conv: Conversation, own: { workspaceId: string; convId: string }) {
+function describeConversation(workspace: Workspace, conv: Conversation, listed: ListedStatus, own: { workspaceId: string; convId: string }) {
+  const status = [
+    `${listed.label} (${listed.status})`,
+    listed.detail && `: ${oneLine(listed.detail, promptLength)}`,
+    listed.unread && ", unread",
+    listed.waiting && ", waits for the user"
+  ].filter(Boolean).join("");
   return [
     `- ${conv.name || "(no name yet)"}${conv.id === own.convId ? " (this conversation)" : ""}`,
     `  link: ${linkTo(workspace.id, conv.id)}`,
     `  id: ${conv.id}`,
     `  workspace: ${workspace.title} (id ${workspace.id}${workspace.id === own.workspaceId ? ", this conversation's workspace" : ""})`,
+    `  status: ${status}`,
     `  first prompt: ${oneLine(conv.prompt, promptLength) || "(none)"}`,
     `  started: ${conv.started}`,
     `  last message: ${conv.lastMessage ?? conv.started}`,
@@ -202,8 +235,9 @@ function describeConversation(workspace: Workspace, conv: Conversation, own: { w
   ].join("\n");
 }
 
-/** The workspace tools. workspaceId: the workspace the conversation belongs to, convId the conversation */
-export function workspaceTools(workspaceId: string, convId = "") {
+/** The workspace tools. workspaceId: the workspace the conversation belongs to, convId the conversation, runner tells
+    what Claude Code does for the conversations (for their statuses) */
+export function workspaceTools(workspaceId: string, convId = "", runner: StatusSource = idleStatusSource) {
   return {
     listWorkspaces: tool("list_workspaces",
       "List the workspaces in Hooivork: their id (for draft_new_conversation), title, folders and number of conversations, and how many drafts for new conversations wait for the user. Archived workspaces are left out unless include_archived is set.",
@@ -231,30 +265,38 @@ export function workspaceTools(workspaceId: string, convId = "") {
       },
       { annotations: { readOnlyHint: true }, alwaysLoad: true }),
     listConversations: tool("list_conversations",
-      "Find conversations in Hooivork, newest first (by their last message): their name, link, id, workspace, first prompt (shortened), when they started and had their last message, their folder, whether they're archived and their Claude session id. `query` searches the names and first prompts (all its words must occur), and also matches a conversation id or Claude session id, eg. the name of a transcript file in ~/.claude/projects (looked up by its id, an archived conversation is found too). Without workspace_id it searches all workspaces. Use the link to refer the user to a conversation, as a Markdown link.",
+      "Find conversations in Hooivork, newest first (by their last message): their name, link, id, workspace, status, first prompt (shortened), when they started and had their last message, their folder, whether they're archived and their Claude session id. The status is the one the conversation list shows (eg. 'Has a question (question): which config file?'), with its key in parentheses, followed by ', unread' and ', waits for the user' when so. `query` searches the names and first prompts (all its words must occur), and also matches a conversation id or Claude session id, eg. the name of a transcript file in ~/.claude/projects (looked up by its id, an archived conversation is found too). `status` keeps only the conversations with one of the given statuses. Without workspace_id it searches all workspaces. Use the link to refer the user to a conversation, as a Markdown link.",
       {
         workspace_id: z.string().describe("Only the conversations of this workspace (an id from list_workspaces). Default: all workspaces").optional(),
         query: z.string().describe("Words that must all occur in the name or first prompt, or a conversation or session id").optional(),
+        status: z.array(z.enum(statusFilters)).describe("Only conversations with one of these statuses. 'waiting': they wait for the user (have to be resumed, need input, have a question, are unblocked, have a message waiting, or are unread and not working). 'unread': a turn ended since the user last looked. The others are status keys: resume, input (Needs your input), question (Has a question), unblocked, message (Message waiting), working, background (Background task), blocked, error, done, dismissed, draft (the user started typing a message), new (Not started), archived (implies include_archived)").optional(),
         include_archived: z.boolean().describe("Also list archived conversations (default: no)").optional(),
         limit: z.number().int().positive().describe(`At most this many (default ${defaultConversationLimit})`).optional()
       },
-      async ({ workspace_id, query, include_archived, limit }) => {
+      async ({ workspace_id, query, status, include_archived, limit }) => {
         try {
           const { workspaces } = await readState();
           const target = workspace_id?.trim();
           if (target && !workspaces.some(t => t.id === target))
             throw new Error(`There is no workspace with id '${target}': use list_workspaces for the ids`);
           const words = (query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+          const filters = status ?? [];
+          const withArchived = include_archived || filters.includes("archived");
           /** Looked up by its id or session id: also when it's archived */
           const isExactId = (conv: Conversation) => words.length === 1 && (conv.id === words[0] || conv.sessionId === words[0]);
-          const found = workspaces.filter(workspace => !target || workspace.id === target)
+          const inbox = await getInboxSummary();
+          const searched = workspaces.filter(workspace => !target || workspace.id === target);
+          const drafts = new Map(await Promise.all(searched.map(async workspace => [workspace.id, (await getDraftSummary(workspace.id)).withText] as const)));
+          const found = searched
             .flatMap(workspace => workspace.conversations.map(conv => ({ workspace, conv })))
-            .filter(({ workspace, conv }) => (include_archived || (!conv.archived && !workspace.archived) || isExactId(conv)) && matchesQuery(conv, words))
+            .filter(({ workspace, conv }) => (withArchived || (!conv.archived && !workspace.archived) || isExactId(conv)) && matchesQuery(conv, words))
+            .map(({ workspace, conv }) => ({ workspace, conv, listed: getListedStatus(workspace, conv, runner, inbox, drafts.get(workspace.id)!) }))
+            .filter(({ listed }) => !filters.length || matchesStatus(listed, filters))
             .sort((a, b) => (b.conv.lastMessage ?? b.conv.started).localeCompare(a.conv.lastMessage ?? a.conv.started));
           const max = limit ?? defaultConversationLimit;
-          const shown = found.slice(0, max).map(({ workspace, conv }) => describeConversation(workspace, conv, { workspaceId, convId }));
+          const shown = found.slice(0, max).map(({ workspace, conv, listed }) => describeConversation(workspace, conv, listed, { workspaceId, convId }));
           if (!shown.length)
-            return { content: [{ type: "text", text: `No conversations found${include_archived ? "" : " (archived ones left out: use include_archived)"}.` }] };
+            return { content: [{ type: "text", text: `No conversations found${withArchived ? "" : " (archived ones left out: use include_archived)"}.` }] };
           const more = found.length > max ? `\n\n${found.length - max} more: use a query or a higher limit.` : "";
           return { content: [{ type: "text", text: shown.join("\n") + more }] };
         } catch (e) {
@@ -379,17 +421,36 @@ export function messageTools(workspaceId: string, convId: string) {
   };
 }
 
-/** The archive_this_conversation tool. `archive` asks the runner to archive the conversation when the turn ends,
-    and returns why it refuses ("" if it will) */
-export function archiveTool(archive: () => string) {
-  return tool("archive_this_conversation",
-    "Archive this conversation in Hooivork: it becomes read-only and is hidden from the conversation list. ONLY call this when the user explicitly asks you to archive this conversation, never on your own initiative. Don't call it when the user's last request failed or isn't finished, when you still have a question for the user, or while background tasks run. It takes effect when your turn ends: end with a short final message that doesn't ask the user anything. It refuses (and tells why) when the conversation can't be archived now.",
-    {},
-    async () => {
-      const refusal = archive();
-      return refusal
-        ? { content: [{ type: "text", text: refusal }], isError: true }
-        : { content: [{ type: "text", text: "The conversation will be archived when this turn ends, unless the turn fails, a background task still runs or your final message asks the user something. End your turn now with a short final message, without questions." }] };
+/** The archive_conversation tool, for the conversation `convId` in workspace `workspaceId`. It archives or unarchives
+    another conversation right away (like the UI does, see convstatus.ts), and this one when its turn ends: `archiveThis`
+    asks the runner for that, and returns why it refuses ("" if it will). `runner`: see workspaceTools */
+export function archiveTool(workspaceId: string, convId: string, archiveThis: () => string, runner: StatusSource = idleStatusSource) {
+  return tool("archive_conversation",
+    "Archive a conversation in Hooivork, or unarchive it (unarchive: true). An archived conversation is read-only and hidden from the conversation list; unarchived it is Done or Dismissed as before. ONLY call this when the user explicitly asks you to archive or unarchive that conversation, never on your own initiative. Without conversation_id it works on this conversation: then it takes effect when your turn ends, so end with a short final message that doesn't ask the user anything, and don't call it when the user's last request failed or isn't finished, when you still have a question for the user, or while background tasks run. Another conversation is archived or unarchived right away: find it with list_conversations. Only a conversation that is Done or Dismissed can be archived, and nothing in an archived workspace can be unarchived (the user has to unarchive the workspace). It refuses (and tells why) when it can't.",
+    {
+      conversation_id: z.string().describe("The id of the conversation, from list_conversations, or its link. Default: this conversation").optional(),
+      unarchive: z.boolean().describe("Unarchive it instead (default: archive)").optional()
+    },
+    async ({ conversation_id, unarchive }) => {
+      try {
+        const found = conversation_id?.trim() ? await findTarget(conversation_id) : null;
+        if (found && !found.conv)
+          throw new Error(`'${found.name}' is a draft for a new conversation, not a conversation: it can't be archived`);
+        if (!found || found.target === convId) {
+          if (unarchive)
+            throw new Error("This conversation isn't archived.");
+          const refusal = archiveThis();
+          if (refusal)
+            throw new Error(refusal);
+          return { content: [{ type: "text", text: "The conversation will be archived when this turn ends, unless the turn fails, a background task still runs or your final message asks the user something. End your turn now with a short final message, without questions." }] };
+        }
+        const name = `'${found.name || found.target}' (${linkTo(found.workspace.id, found.target)})`;
+        if (unarchive)
+          return { content: [{ type: "text", text: await unarchiveConversation(found.workspace.id, found.target) ? `Unarchived the conversation ${name}.` : `The conversation ${name} isn't archived.` }] };
+        return { content: [{ type: "text", text: await archiveConversation(runner, found.workspace.id, found.target) ? `Archived the conversation ${name}.` : `The conversation ${name} was archived already.` }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+      }
     },
     { alwaysLoad: true });
 }
@@ -524,12 +585,13 @@ export function workLocationTools(workspaceId: string, convId: string, cwd: stri
 }
 
 /** The tool server for one Claude Code process. cwd is the folder it runs in, convId the conversation. `archive`:
-    see archiveTool, `approveBlocker`: see blockerTool, `reportQuestion`: see openQuestionTool */
-export function createToolServer({ cwd, workspaceId, convId, archive, approveBlocker, reportQuestion, checkMcpTools = [] }: { cwd: string; workspaceId: string; convId: string; archive: () => string; approveBlocker: () => boolean; reportQuestion: (question: string) => string; checkMcpTools?: readonly string[] }) {
+    see archiveTool, `approveBlocker`: see blockerTool, `reportQuestion`: see openQuestionTool, `runner`: see
+    workspaceTools */
+export function createToolServer({ cwd, workspaceId, convId, archive, approveBlocker, reportQuestion, runner, checkMcpTools = [] }: { cwd: string; workspaceId: string; convId: string; archive: () => string; approveBlocker: () => boolean; reportQuestion: (question: string) => string; runner: StatusSource; checkMcpTools?: readonly string[] }) {
   return createSdkMcpServer({
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(workspaceId, convId),
-    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(archive), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
+    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId, runner)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(workspaceId, convId, archive, runner), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
   });
 }

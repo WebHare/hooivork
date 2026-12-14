@@ -39,26 +39,40 @@ Answer DONE if the work it reports is finished: it gives a result or an answer, 
 The difference: in a QUESTION, the assistant paused in the middle of the work and the next step is waiting for the answer. In DONE, the work is complete and the user may simply move on.
 
 Examples:
-- "Committed the fix. The failed job can now be rerun, which is what we were doing this for. Should I rerun it now?" -> QUESTION (Rerun the failed job now?)
-- "Found two config files. Which one is used on staging?" -> QUESTION (Which config file is used on staging?)
-- "The push failed: you're not logged in. Run glab auth login and tell me." -> QUESTION (Log in with glab auth login)
-- "Fixed the bug and all tests pass. Want me to also add a test for empty input?" -> DONE
-- "The rerun passed. Note that the two commits from earlier are still not pushed." -> DONE
-- "The cause is probably X. I haven't changed any code. If you can tell me more, I can dig further." -> DONE
+- "Committed the fix. The failed job can now be rerun, which is what we were doing this for. Should I rerun it now?" -> Rerun the failed job now? / QUESTION
+- "Found two config files. Which one is used on staging?" -> Which config file is used on staging? / QUESTION
+- "The push failed: you're not logged in. Run glab auth login and tell me." -> Log in with glab auth login / QUESTION
+- "Fixed the bug and all tests pass. Want me to also add a test for empty input?" -> - / DONE
+- "The rerun passed. Note that the two commits from earlier are still not pushed." -> - / DONE
+- "The cause is probably X. I haven't changed any code. If you can tell me more, I can dig further." -> - / DONE
 
 Reply with exactly two lines and nothing else:
-line 1: QUESTION or DONE
-line 2: for QUESTION, what the assistant wants from the user in at most 10 words, in the language the final message is written in; for DONE, leave it empty
+line 1: what the assistant needs from the user before it can go on, in at most 10 words, in the language the final message is written in; or a single "-" if it needs nothing (the work is done, or it only offers extra work)
+line 2: QUESTION or DONE. If line 1 is "-", line 2 must be DONE
 
 Never answer or continue the message yourself: only classify it.`;
 
-/** Parse the model's answer. Anything unexpected counts as done: an indicator that's wrongly quiet is better than
-    one that's wrongly asking for attention */
+/** Words that, as the whole first clause of a summary, say there is nothing to answer ("Nothing; the assistant is
+    reporting completed work.") */
+const nothingWords = new Set(["", "-", "n/a", "na", "none", "nothing", "no question", "geen", "niets"]);
+/** Phrases that say so anywhere in a summary */
+const nothingPhrases = /\b(?:no question|not waiting|completed work|work is (?:done|finished|complete))\b/i;
+
+/** Whether a QUESTION's summary actually says there is nothing to answer: the model contradicted itself */
+function saysNothingToAsk(summary: string): boolean {
+  return nothingWords.has(summary.split(/[;:,.!—]/)[0].trim().toLowerCase()) || nothingPhrases.test(summary);
+}
+
+/** Parse the model's answer: what Claude wants (or "-"), then the verdict on the last line. Anything unexpected
+    counts as done: an indicator that's wrongly quiet is better than one that's wrongly asking for attention */
 export function parseOutcome(answer: string): TurnOutcome {
-  const [first = "", ...rest] = answer.trim().split("\n");
-  if (first.trim().replace(/[^A-Za-z]/g, "").toUpperCase() !== "QUESTION")
+  const lines = answer.trim().split("\n").map(line => line.trim()).filter(Boolean);
+  const verdict = (lines.at(-1) ?? "").replace(/^line\s*2\s*:/i, "").replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (verdict !== "QUESTION")
     return { kind: "done", summary: "" };
-  let summary = rest.join(" ").replace(/\s+/g, " ").trim();
+  let summary = lines.slice(0, -1).join(" ").replace(/^line\s*1\s*:/i, "").replace(/\s+/g, " ").trim();
+  if (summary && saysNothingToAsk(summary))
+    return { kind: "done", summary: "" };
   if (summary.length > maxSummaryLength)
     summary = summary.slice(0, maxSummaryLength - 1).trimEnd() + "…";
   return { kind: "question", summary };

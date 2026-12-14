@@ -28,7 +28,7 @@ const workspaceA = "0b7a3c52-4e1f-4c3b-9a65-2f8d1e0c9b11";
 const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 
 /** Add a conversation to a workspace directly, without running it */
-async function addConversation(workspaceId: string, fields: { name: string; prompt?: string; sessionId?: string; archived?: string; lastMessage?: string }) {
+async function addConversation(workspaceId: string, fields: { name: string; prompt?: string; sessionId?: string; archived?: string; lastMessage?: string; question?: string; unread?: boolean; dismissed?: boolean }) {
   const id = newConversationId();
   await updateState(state => {
     getWorkspace(state, workspaceId).conversations.push({ id, sessionId: "", prompt: "", started: "2026-11-01T10:00:00.000Z", startFolder: home, cwd: home, ...fields });
@@ -115,7 +115,7 @@ test("Claude can find conversations, with their links", async () => {
   const login = await addConversation(other, { name: "Login page", prompt: "Fix the login page:\n  the button\tis misaligned", sessionId: "11111111-2222-3333-4444-555555555555", lastMessage: "2026-11-04T10:00:00.000Z" });
   const oldLogin = await addConversation(other, { name: "Old login work", prompt: "Login redesign " + "x".repeat(400), sessionId: "66666666-2222-3333-4444-555555555555", archived: "2026-11-03T10:00:00.000Z" });
   const { listConversations, listWorkspaces } = workspaceTools(own, current);
-  const list = async (params: { workspace_id?: string; query?: string; include_archived?: boolean; limit?: number }) => text(await listConversations.handler({ workspace_id: undefined, query: undefined, include_archived: undefined, limit: undefined, ...params }, undefined));
+  const list = async (params: { workspace_id?: string; query?: string; include_archived?: boolean; limit?: number }) => text(await listConversations.handler({ workspace_id: undefined, query: undefined, status: undefined, include_archived: undefined, limit: undefined, ...params }, undefined));
 
   //All workspaces, newest first; archived ones left out
   const all = await list({});
@@ -126,6 +126,7 @@ test("Claude can find conversations, with their links", async () => {
     `  link: http://127.0.0.1:7781/#!/workspace/${other}/conversation/${login}`,
     `  id: ${login}`,
     `  workspace: Other (id ${other})`,
+    "  status: Done (done)",
     "  first prompt: Fix the login page: the button is misaligned",
     "  started: 2026-11-01T10:00:00.000Z",
     "  last message: 2026-11-04T10:00:00.000Z",
@@ -151,7 +152,7 @@ test("Claude can find conversations, with their links", async () => {
 
   //One workspace; an unknown one fails
   assert.doesNotMatch(await list({ workspace_id: own }), /Login page/);
-  const unknown = await listConversations.handler({ workspace_id: workspaceA, query: undefined, include_archived: undefined, limit: undefined }, undefined);
+  const unknown = await listConversations.handler({ workspace_id: workspaceA, query: undefined, status: undefined, include_archived: undefined, limit: undefined }, undefined);
   assert.equal(unknown.isError, true);
   assert.match(text(unknown), /no workspace with id/);
 
@@ -168,6 +169,37 @@ test("Claude can find conversations, with their links", async () => {
   assert.match(instructions, /Markdown link/);
   assert.ok(instructions.includes(`This conversation's own link is http://127.0.0.1:7781/#!/workspace/${own}/conversation/${current}, and its workspace's http://127.0.0.1:7781/#!/workspace/${own}.`));
   assert.ok(allowedTools.has("mcp__hooivork__list_conversations"));
+});
+
+test("Claude sees the status of each conversation, and can list only those with some statuses", async () => {
+  setBaseUrl("127.0.0.1", 7781);
+  const ws = await api.addWorkspace({ title: "Statuses", folders: [{ type: "folder", value: home }] });
+  const session = (n: number) => `${n}${n}${n}${n}${n}${n}${n}${n}-0000-0000-0000-000000000000`;
+  const asking = await addConversation(ws, { name: "Asking", sessionId: session(1), question: "Which config file?" });
+  const unread = await addConversation(ws, { name: "Unread one", sessionId: session(2), unread: true });
+  const dismissed = await addConversation(ws, { name: "Dismissed one", sessionId: session(3), dismissed: true });
+  await addConversation(ws, { name: "Never started" });
+  await addConversation(ws, { name: "Put away", sessionId: session(4), archived: "2026-11-03T10:00:00.000Z" });
+  const { listConversations } = workspaceTools(ws, asking);
+  const list = async (status?: Array<"waiting" | "unread" | "question" | "done" | "dismissed" | "new" | "archived">) => text(await listConversations.handler({ workspace_id: ws, query: undefined, status, include_archived: undefined, limit: undefined }, undefined));
+
+  const all = await list();
+  assert.match(all, new RegExp(`id: ${asking}\n  workspace: .*\n  status: Has a question \\(question\\): Which config file\\?, waits for the user\n`));
+  assert.match(all, new RegExp(`id: ${unread}\n  workspace: .*\n  status: Done \\(done\\), unread, waits for the user\n`));
+  assert.match(all, new RegExp(`id: ${dismissed}\n  workspace: .*\n  status: Dismissed \\(dismissed\\)\n`));
+  assert.match(all, /- Never started\n(.*\n){3}  status: Not started \(new\)\n/);
+
+  const names = (listed: string) => [...listed.matchAll(/^- (.*?)(?: \(this conversation\))?$/gm)].map(match => match[1]).sort();
+  assert.deepEqual(names(await list(["waiting"])), ["Asking", "Unread one"]);
+  assert.deepEqual(names(await list(["unread"])), ["Unread one"]);
+  assert.deepEqual(names(await list(["done", "new"])), ["Never started", "Unread one"]);
+  assert.deepEqual(names(await list(["dismissed"])), ["Dismissed one"]);
+  //Archived ones come along when asked for by their status
+  assert.deepEqual(names(await list(["archived"])), ["Put away"]);
+  assert.match(await list(["archived"]), /status: Archived \(archived\)\n/);
+  assert.deepEqual(names(await list(["question"])), ["Asking"]);
+  //Along with a query: both must match
+  assert.match(text(await listConversations.handler({ workspace_id: ws, query: "unread", status: ["question"], include_archived: undefined, limit: undefined }, undefined)), /No conversations found/);
 });
 
 test("the VS Code extension opens a conversation in the browser from its ids only", () => {

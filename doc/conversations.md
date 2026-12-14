@@ -18,6 +18,12 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
 - From the stream it uses: `system/init` (session id, and cwd for a new session, written to `workspaces.yml`), `stream_event`
   `text_delta`s (partial text) and `content_block_start` of a `tool_use` (activity), complete `assistant`
   messages (clear the partial, as it's in the transcript now), `result` (errors) and `prompt_suggestion`.
+- While a subagent works, Claude Code sends its tool calls and results too (with `parent_tool_use_id` set, not
+  their text), and `system/task_progress` with the tool it used last. Each of these increases the
+  `transcriptVersion`, so the subagent's work shows up in the chat as it goes. A subagent's tool result doesn't
+  set the activity to "Thinking…" (Claude itself still waits), and its progress sets it to
+  `Agent “<description>”: using <tool>…`, until Claude's own next step. Hooivork doesn't ask for the subagents'
+  progress summaries (`agentProgressSummaries`): they cost a model call every 30 seconds per subagent.
 - Stop interrupts the turn through its `AbortController`. If the turn is waiting for the user (see below), Stop
   denies the open requests with `interrupt: true` instead, so Claude Code ends the turn itself, and only aborts
   if the turn hasn't ended 3 seconds later. Aborting right away would close the permission channel first, and
@@ -47,14 +53,16 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `list_workspaces` lists the workspaces (the archived ones only with `include_archived`): id, link, title, folders,
     number of (unarchived) conversations, and how many drafts for new conversations it has. The conversation's own
     workspace is marked.
-  - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).
+  - `list_conversations` finds conversations, with a link to each and their status (see "Finding conversations"
+    below).
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
     conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
     drafted by Claude" below.
   - `add_work_location` lists a git checkout that Claude made for the conversation's work (eg. a `git worktree`) with a
     `folder` (absolute, or relative to the conversation's folder), so it shows in the conversation's folder list (see
     "Work locations" in [ui.md](ui.md)). The instructions tell Claude to call it right after creating a checkout.
-  - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
+  - `archive_conversation` archives or unarchives a conversation: another one right away, its own when the turn
+    ends (see "Archiving" below).
   - `report_open_question` tells that Claude's turn ends waiting for you, with what it waits for in a few words:
     the status Has a question (see "What Claude wants after a turn" below).
   - `restart_hooivork` asks you to restart Hooivork's backend, with a `reason`: for when Claude works on Hooivork's
@@ -348,16 +356,27 @@ Claude can look up conversations, eg. for "find my earlier conversation about X"
 read `workspaces.yml` to find its workspace and conversation.
 
 - **Parameters**, all optional: `workspace_id` (only that workspace's conversations; default all workspaces, an
-  unknown id fails), `query`, `include_archived` (default no) and `limit` (default 30).
+  unknown id fails), `query`, `status`, `include_archived` (default no) and `limit` (default 30).
 - **The query** matches when every word of it occurs, in any case, in the conversation's name or first prompt, or
   in its id or Claude session id. So a session id found by grepping the transcripts (the name of the `.jsonl`
   file) leads to its conversation. A query that is exactly a conversation or session id also finds an archived
   conversation.
+- **The status filter** (`status`, a list) keeps only the conversations with one of the given statuses, so Claude can
+  answer eg. "which conversations wait for me?". The values are the status keys (`resume`, `input`, `question`,
+  `unblocked`, `message`, `working`, `background`, `blocked`, `error`, `done`, `dismissed`, `draft`, `new`,
+  `archived`), matched against the status the conversation list shows (so a Done conversation whose message box has
+  text is `draft`), and two more: `waiting` (it waits for you, as counted for the waiting count, see "The waiting
+  count" in [ui.md](ui.md)) and `unread`. `archived` brings in the archived conversations without
+  `include_archived`. With a query too, both must match.
 - **The result** lists the conversations, the one with the latest message first, each with: its
-  name, `link`, id, workspace (title and id, its own marked), first prompt (on one line, cut off after 300
+  name, `link`, id, workspace (title and id, its own marked), status, first prompt (on one line, cut off after 300
   characters), when it started and had its last message, its folder (`cwd`), when it was archived (if it is) and
   its session id. The conversation that calls the tool is marked "(this conversation)". When more match than the
   limit, it says how many more.
+- **The status** is the one the conversation list shows (label and detail, as `listConversations` in `api.ts` gives
+  them, see `convstatus.ts`), followed by its key, and by ", unread" and ", waits for the user" when so, eg.
+  `Has a question (question): which config file?, waits for the user` or `Done (done), unread, waits for the user`.
+  A conversation in an archived workspace is Archived, like an archived one.
 - **The link** is the full URL of the conversation (see "Links to conversations" in [ui.md](ui.md)), made with
   the address the backend listens on (`host` in `config.yml` and the port, also when it was given with `--port`),
   so Claude never builds one itself. `list_workspaces` gives each workspace's link, and `draft_new_conversation`
@@ -810,6 +829,30 @@ record of it). While its form is open the question itself isn't repeated in the 
     returns (role `thinking`): the browser leaves them out while the setting is off, so switching it shows or hides
     them in the open chats right away. A blocker check's view follows the setting too (its checks don't ask for
     summaries, so it rarely has any).
+- **Subagents.** A call of the `Agent` tool (`Task` in older Claude Code versions) is one tool line, with the
+  subagent's type, the call's description and how many tool calls the subagent made
+  (`Agent Explore Find the chat code · 12 tool calls`). It starts closed. Opened, it shows what the subagent did,
+  as a chat of its own: the prompt Claude gave it (labelled "Prompt", not as your message), its text, thinking and
+  tool calls with their results and diffs, grouped like the chat's own tool calls, and its final answer.
+  - The status follows the description: "running" while it works, "failed" (in red) when the call failed (its
+    error is then the last item), "stopped" when it didn't finish and Claude Code no longer runs for the
+    conversation (eg. the turn was stopped). Done shows nothing.
+  - A background subagent (`run_in_background`, or a foreground one moved to the background) gets its call's
+    result right away: it counts as running until its own transcript ends with an answer.
+  - Like any tool call, an Agent call is part of a run of tool calls and their group ("Read 2 files, started 1
+    agent"): open the group, then the call.
+  - A subagent's own subagents are nested the same way, at any depth.
+  - Its items are drawn only while it is open, and it stays open (and its groups too) while the subagent works and
+    the items are fetched again. The conversation's log shows subagents the same way, closed.
+  - Each subagent has a transcript of its own: `<session id>/subagents/agent-<agent id>.jsonl` next to the
+    session's, with `agent-<agent id>.meta.json` naming the Agent call that started it (`toolUseId`). `getChat`
+    reads them with the SDK's `listSubagents()` and `getSubagentMessages()` (which set `parent_tool_use_id` from that
+    file), and the patches of their edits from the file itself (as for the session's own, see "Diffs of edits").
+    The items of a subagent are in its Agent call's item (`subagent.items`); its messages can't be forked from.
+    An Agent call whose subagent has no transcript (eg. a remote agent) is an ordinary tool line with its result.
+  - Whether a subagent finished is read from its transcript: Claude Code writes a response's entries once it is
+    complete, each with the response's `stop_reason`, and its final answer is a response that didn't stop for tool
+    calls.
 - Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
   background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
   `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification
@@ -1232,8 +1275,11 @@ work.
 - It runs Haiku through the Agent SDK `query()`, on the same Claude login, without tools, settings (CLAUDE.md,
   hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
   and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
-- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words, in the language of
-  Claude's message. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
+- The model first writes what Claude wants in at most 10 words, in the language of Claude's message (or "-" if it
+  wants nothing), and then QUESTION or DONE. The verdict comes last so that it follows from what the model just
+  wrote: with the verdict first, it sometimes answered QUESTION and then wrote "Nothing; the assistant is reporting
+  completed work." A QUESTION whose summary still says there is nothing to answer ("-", "Nothing; ...", "None",
+  "completed work", "not waiting") counts as DONE. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
   something you must answer, asks you to choose, asks permission for a concrete next step of the task ("Should I
   rerun the job now?", "OK to go ahead?") or asks you to do something first. DONE: the work is finished and Claude
   at most offers extra work, mentions things left for later or invites more input ("Want me to also ...?", "If you
@@ -1289,12 +1335,22 @@ you. It is available for Has a question, Needs your input, Unblocked and the Res
 ### Archiving
 
 Archiving (see "Archiving conversations" in [ui.md](ui.md)) is stored as `archived` (the date) on
-the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
-own conversation with the `archive_this_conversation` tool:
+the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive
+and unarchive conversations with the `archive_conversation` tool: `conversation_id` (an id from `list_conversations`
+or a conversation's link; default its own conversation) and `unarchive` (default false, archive).
 
 - **Only when you ask.** The tool's description and the server's instructions tell Claude to use it only when you
-  explicitly ask it to archive the conversation, never on its own, and not when your last request failed or isn't
-  finished, or when it still has a question for you.
+  explicitly ask it to archive or unarchive a conversation, never on its own, and for its own conversation not when
+  your last request failed or isn't finished, or when it still has a question for you.
+- **Another conversation**, in any workspace, is archived or unarchived right away, with the same rules as Archive
+  and Unarchive in the UI (`archiveConversation` and `unarchiveConversation` in `convstatus.ts`, which the API uses
+  too): only one that is Done or Dismissed can be archived, and nothing in an archived workspace can be archived or
+  unarchived. The tool tells Claude what it did (with the conversation's link), that it was archived (or not
+  archived) already, or why it refused. A draft for a new conversation can't be archived.
+
+For its own conversation:
+
+- **Unarchiving** it makes no sense (it runs, so it isn't archived): the tool says so.
 - **Refusals.** The tool refuses, and tells Claude why, while a question or permission request of the turn is still
   open, while background tasks run, or when you sent another message that the turn hasn't answered yet
   (`ConversationRunner.requestArchive`).

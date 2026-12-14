@@ -21,8 +21,8 @@ import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
 import { getResultContextWindow } from "./contextstats.ts";
 import { loadModels, recordContextWindows } from "./models.ts";
-import { readTranscript } from "./chatmodel.ts";
-import { getTurnUsage, readSubagentTranscripts } from "./turnusage.ts";
+import { readSubagentTranscripts, readTranscript } from "./chatmodel.ts";
+import { getTurnUsage } from "./turnusage.ts";
 import { createSummarizer, type Summarizer } from "./summarizer.ts";
 import { addSummaryResume, getResumePrompt, resumeAfterSummaryCommand, toStoredUsage, type StoredUsage } from "./summaryresume.ts";
 
@@ -252,7 +252,7 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   queuedFiles: Map<string, SentFile[]>;
   /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
   titleTimer?: ReturnType<typeof setTimeout>;
-  /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
+  /** Claude asked to archive the conversation (archive_conversation): done when the turn ends well, see
       requestArchive */
   archiveAfterTurn?: boolean;
   /** The user sent /blocked in this turn: the next blocker Claude registers is accepted (see approveBlocker) */
@@ -330,7 +330,7 @@ export class ConversationRunner extends EventEmitter {
       live.workspaceId = workspaceId;
   }
 
-  /** Claude's archive_this_conversation tool: archive the conversation once the running turn ends. Claude calls it
+  /** Claude's archive_conversation tool, for its own conversation: archive the conversation once the running turn ends. Claude calls it
       in the middle of its turn, so it can't be archived right away. Refuses (returns why) while Claude still waits
       for the user (an open question or permission request), background tasks run, or the user sent another message
       that the turn hasn't answered yet. Otherwise returns "", and the conversation is archived when the turn ends,
@@ -840,7 +840,7 @@ export class ConversationRunner extends EventEmitter {
           plugins: [hooivorkClaudePlugin],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), checkMcpTools }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), runner: this, checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
              isn't applied when it's passed in `settings`. Adaptive thinking is what the models use by default */
@@ -1129,6 +1129,9 @@ export class ConversationRunner extends EventEmitter {
         if (msg.subtype === "init") {
           await this.recordSession(live, msg.session_id, msg.cwd);
           this.changed(live, {}, true);
+        } else if (msg.subtype === "task_progress" && msg.last_tool_name && live.running && !live.stopped) {
+          //A subagent used a tool: say so while Claude waits for it (Claude's own next step says what it does again)
+          this.changed(live, { activity: `Agent “${msg.description}”: using ${msg.last_tool_name}…` });
         }
         break;
       case "stream_event": {
@@ -1150,8 +1153,8 @@ export class ConversationRunner extends EventEmitter {
         this.changed(live, { partial: "", partialThinking: "" }, true);
         break;
       case "user":
-        //Tool results came back, Claude continues
-        this.changed(live, { activity: "Thinking…" }, true);
+        //Tool results came back, Claude continues. A subagent's results only change the transcript (its own)
+        this.changed(live, msg.parent_tool_use_id ? {} : { activity: "Thinking…" }, true);
         break;
       case "result":
         //When Claude ended its turn without text after report_open_question, the result has none: its final message is
