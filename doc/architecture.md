@@ -124,9 +124,9 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `pagetool.ts` | `show_page`: checking the address (`src/shared/pages.ts`). The chat draws the page from the call (`src/client/chat/PageFrame.tsx`) |
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
 | `todos.ts` | A workspace's todo list, for the API and Claude's todo tools |
-| `chatmodel.ts` | Turns a Claude transcript into chat items with HTML |
+| `chatmodel.ts` | Turns a Claude transcript into chat items with HTML, with the work of its subagents below their Agent calls |
 | `tooldiff.ts` | The diff of an edit tool call (Edit, MultiEdit, Write), from its stored patch or its input, for the chat and the log |
-| `editpatches.ts` | Reads the patches of edit tool calls from a transcript file, which the SDK leaves out |
+| `editpatches.ts` | Reads the patches of edit tool calls from a transcript file (also a subagent's), which the SDK leaves out |
 | `contextstats.ts` | How full a conversation's context is and when its prompt cache expires, from its transcript |
 | `turnusage.ts` | The tokens and estimated cost of each turn of a conversation and of all turns up to it, subagents included |
 | `models.ts` | What Hooivork knows per model: Anthropic's API prices (to estimate what a response costs) and the context window, from the table or as Claude Code last reported it (`models.json`) |

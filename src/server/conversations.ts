@@ -21,8 +21,8 @@ import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
 import { getResultContextWindow } from "./contextstats.ts";
 import { loadModels, recordContextWindows } from "./models.ts";
-import { readTranscript } from "./chatmodel.ts";
-import { getTurnUsage, readSubagentTranscripts } from "./turnusage.ts";
+import { readSubagentTranscripts, readTranscript } from "./chatmodel.ts";
+import { getTurnUsage } from "./turnusage.ts";
 import { createSummarizer, type Summarizer } from "./summarizer.ts";
 import { addSummaryResume, getResumePrompt, resumeAfterSummaryCommand, toStoredUsage, type StoredUsage } from "./summaryresume.ts";
 
@@ -1129,6 +1129,9 @@ export class ConversationRunner extends EventEmitter {
         if (msg.subtype === "init") {
           await this.recordSession(live, msg.session_id, msg.cwd);
           this.changed(live, {}, true);
+        } else if (msg.subtype === "task_progress" && msg.last_tool_name && live.running && !live.stopped) {
+          //A subagent used a tool: say so while Claude waits for it (Claude's own next step says what it does again)
+          this.changed(live, { activity: `Agent “${msg.description}”: using ${msg.last_tool_name}…` });
         }
         break;
       case "stream_event": {
@@ -1150,8 +1153,8 @@ export class ConversationRunner extends EventEmitter {
         this.changed(live, { partial: "", partialThinking: "" }, true);
         break;
       case "user":
-        //Tool results came back, Claude continues
-        this.changed(live, { activity: "Thinking…" }, true);
+        //Tool results came back, Claude continues. A subagent's results only change the transcript (its own)
+        this.changed(live, msg.parent_tool_use_id ? {} : { activity: "Thinking…" }, true);
         break;
       case "result":
         //When Claude ended its turn without text after report_open_question, the result has none: its final message is

@@ -55,3 +55,14 @@ test("The log has Claude's thinking only with showThinking", () => {
   assert.doesNotMatch(renderChatLog({ title: "T" }, conv, items, new Date(0)), /class="item thinking"/);
   assert.match(renderChatLog({ title: "T" }, conv, items, new Date(0), { showThinking: true }), /<div class="item thinking"><details class="chat-thinking">k1<\/details><\/div>/);
 });
+
+test("An Agent call is grouped like other tool calls; the log shows its subagent's items below it, grouped and without thinking", () => {
+  const conv = { id: "c1", name: "Test", type: "claude", sessionId: "s", cwd: "/work", started: 0 } as unknown as Parameters<typeof renderChatLog>[1];
+  const agent: ChatItem = { ...tool("g", "Agent"), subagent: { status: "done", items: [{ key: "p", role: "user", html: "Find it" }, thinking("k1"), tool("s1", "Grep"), tool("s2", "Read"), text("answer")] } };
+  const entries = groupToolCalls([tool("a", "Read"), agent]);
+  assert.ok(isToolGroup(entries[0]));
+  assert.equal(entries[0].summary, "Read 1 file, started 1 agent");
+  const log = renderChatLog({ title: "T" }, conv, [agent], new Date(0));
+  assert.match(log, /<details class="item tool subagent"><summary><span class="tool__name">Agent<\/span><\/summary><div class="subagent__items"><div class="item user">Find it<\/div>\n<details class="item toolgroup"><summary>Searched once, read 1 file<\/summary>.*<\/details>\n<div class="item assistant"><p>answer<\/p><\/div><\/div><\/details>/s);
+  assert.doesNotMatch(log, /<details class="chat-thinking">k1/);
+});

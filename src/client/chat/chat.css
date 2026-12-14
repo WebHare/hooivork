@@ -224,6 +224,59 @@
   }
 }
 
+/* An Agent call: one line with the subagent's type, description and status, that you can expand to what the subagent
+   did (its prompt, text, thinking and tool calls, grouped like the chat's own) */
+.chat__subagent {
+  > summary {
+    cursor: pointer;
+  }
+
+  &[open] {
+    align-self: stretch;
+  }
+}
+
+.tool__agent-type,
+.tool__status,
+.tool__count {
+  color: light-dark(#888, #8a8a90);
+}
+
+.tool__status::before,
+.tool__count::before {
+  content: "· ";
+}
+
+.chat__subagent--running .tool__status {
+  font-style: italic;
+}
+
+.chat__subagent-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 2px;
+  font-size: 14px;
+  color: var(--text);
+
+  /* The prompt the subagent got: from Claude, not from you */
+  .chat__item--user {
+    align-self: stretch;
+    max-width: none;
+    font-size: 13px;
+    background: light-dark(#eef1f5, #2a2d33);
+
+    &::before {
+      content: "Prompt";
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: light-dark(#666, #a0a0a6);
+    }
+  }
+}
+
 /* The summary a session started from (/resume-after-summary): one line, with the details when you open it */
 .chat__item--summary {
   align-self: stretch;

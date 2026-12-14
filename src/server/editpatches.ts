@@ -1,7 +1,8 @@
 /* The patches of edit tool calls, as Claude Code stores them in the transcript: each Edit, MultiEdit or Write result
    has a `toolUseResult` with a `structuredPatch` (hunks with line numbers and the lines around the change). The SDK's
    getSessionMessages() leaves `toolUseResult` out, so the transcript file is read here too, and the patches are put
-   on the messages by their uuid (see readTranscript in chatmodel.ts). See "Diffs of edits" in doc/conversations.md */
+   on the messages by their uuid (see readTranscript and readSubagentTranscripts in chatmodel.ts). A subagent's
+   transcript is a file of its own. See "Diffs of edits" in doc/conversations.md */
 
 import { createReadStream } from "node:fs";
 import { access, readdir } from "node:fs/promises";
@@ -60,11 +61,21 @@ function isHunk(hunk: unknown): hunk is PatchHunk {
   return typeof h?.oldStart === "number" && typeof h.newStart === "number" && Array.isArray(h.lines) && h.lines.every(line => typeof line === "string");
 }
 
-/** The edit patches in a session's transcript, by the uuid of the entry with the result. Only the patches are kept,
-    not the rest of `toolUseResult` (which has the whole file, before the edit) */
-export async function readEditPatches(sessionId: string, cwd: string, configDir?: string): Promise<Map<string, EditPatches>> {
-  const patches = new Map<string, EditPatches>();
+/** The transcript file of one of a session's subagents: Claude Code keeps it next to the session's own, in
+    `<session id>/subagents/agent-<agent id>.jsonl`. null if the session has no transcript (yet) */
+export async function findSubagentTranscriptFile(sessionId: string, agentId: string, cwd: string, configDir?: string): Promise<string | null> {
+  if (!/^[\w-]+$/.test(agentId))
+    return null;
   const file = await findTranscriptFile(sessionId, cwd, configDir);
+  return file && path.join(path.dirname(file), sessionId, "subagents", `agent-${agentId}.jsonl`);
+}
+
+/** The edit patches in a session's transcript (or with `agentId`, in the transcript of that subagent of the session),
+    by the uuid of the entry with the result. Only the patches are kept, not the rest of `toolUseResult` (which has the
+    whole file, before the edit) */
+export async function readEditPatches(sessionId: string, cwd: string, configDir?: string, agentId?: string): Promise<Map<string, EditPatches>> {
+  const patches = new Map<string, EditPatches>();
+  const file = agentId === undefined ? await findTranscriptFile(sessionId, cwd, configDir) : await findSubagentTranscriptFile(sessionId, agentId, cwd, configDir);
   if (!file)
     return patches;
   try {

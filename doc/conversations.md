@@ -18,6 +18,12 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
 - From the stream it uses: `system/init` (session id, and cwd for a new session, written to `workspaces.yml`), `stream_event`
   `text_delta`s (partial text) and `content_block_start` of a `tool_use` (activity), complete `assistant`
   messages (clear the partial, as it's in the transcript now), `result` (errors) and `prompt_suggestion`.
+- While a subagent works, Claude Code sends its tool calls and results too (with `parent_tool_use_id` set, not
+  their text), and `system/task_progress` with the tool it used last. Each of these increases the
+  `transcriptVersion`, so the subagent's work shows up in the chat as it goes. A subagent's tool result doesn't
+  set the activity to "Thinking…" (Claude itself still waits), and its progress sets it to
+  `Agent “<description>”: using <tool>…`, until Claude's own next step. Hooivork doesn't ask for the subagents'
+  progress summaries (`agentProgressSummaries`): they cost a model call every 30 seconds per subagent.
 - Stop interrupts the turn through its `AbortController`. If the turn is waiting for the user (see below), Stop
   denies the open requests with `interrupt: true` instead, so Claude Code ends the turn itself, and only aborts
   if the turn hasn't ended 3 seconds later. Aborting right away would close the permission channel first, and
@@ -810,6 +816,30 @@ record of it). While its form is open the question itself isn't repeated in the 
     returns (role `thinking`): the browser leaves them out while the setting is off, so switching it shows or hides
     them in the open chats right away. A blocker check's view follows the setting too (its checks don't ask for
     summaries, so it rarely has any).
+- **Subagents.** A call of the `Agent` tool (`Task` in older Claude Code versions) is one tool line, with the
+  subagent's type, the call's description and how many tool calls the subagent made
+  (`Agent Explore Find the chat code · 12 tool calls`). It starts closed. Opened, it shows what the subagent did,
+  as a chat of its own: the prompt Claude gave it (labelled "Prompt", not as your message), its text, thinking and
+  tool calls with their results and diffs, grouped like the chat's own tool calls, and its final answer.
+  - The status follows the description: "running" while it works, "failed" (in red) when the call failed (its
+    error is then the last item), "stopped" when it didn't finish and Claude Code no longer runs for the
+    conversation (eg. the turn was stopped). Done shows nothing.
+  - A background subagent (`run_in_background`, or a foreground one moved to the background) gets its call's
+    result right away: it counts as running until its own transcript ends with an answer.
+  - Like any tool call, an Agent call is part of a run of tool calls and their group ("Read 2 files, started 1
+    agent"): open the group, then the call.
+  - A subagent's own subagents are nested the same way, at any depth.
+  - Its items are drawn only while it is open, and it stays open (and its groups too) while the subagent works and
+    the items are fetched again. The conversation's log shows subagents the same way, closed.
+  - Each subagent has a transcript of its own: `<session id>/subagents/agent-<agent id>.jsonl` next to the
+    session's, with `agent-<agent id>.meta.json` naming the Agent call that started it (`toolUseId`). `getChat`
+    reads them with the SDK's `listSubagents()` and `getSubagentMessages()` (which set `parent_tool_use_id` from that
+    file), and the patches of their edits from the file itself (as for the session's own, see "Diffs of edits").
+    The items of a subagent are in its Agent call's item (`subagent.items`); its messages can't be forked from.
+    An Agent call whose subagent has no transcript (eg. a remote agent) is an ordinary tool line with its result.
+  - Whether a subagent finished is read from its transcript: Claude Code writes a response's entries once it is
+    complete, each with the response's `stop_reason`, and its final answer is a response that didn't stop for tool
+    calls.
 - Not everything in the user's role was typed by the user. Claude Code also puts eg. the notification that a
   background task finished (`<task-notification>` XML) there, and marks those entries with an `origin` whose
   `kind` isn't `human`. These are shown as a small `notice` line, not as a user bubble: for a task notification

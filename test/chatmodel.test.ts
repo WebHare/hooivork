@@ -11,7 +11,7 @@ const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-chatmodel-"));
 after(() => rmSync(configDir, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded, as it may remember the folder
 
-const { getChatItems, renderMarkdown, renderNotice } = await import("../src/server/chatmodel.ts");
+const { getChatItems, getSubagents, messagesToChatItems, readSubagentTranscripts, readTranscript, renderMarkdown, renderNotice } = await import("../src/server/chatmodel.ts");
 
 const cwd = "/work/project";
 
@@ -29,6 +29,22 @@ function writeTranscript(entries: Array<Record<string, unknown>>) {
   });
   writeFileSync(path.join(folder, `${sessionId}.jsonl`), lines.join("\n") + "\n");
   return sessionId;
+}
+
+/** Write the transcript of a subagent of session `sessionId`, started by the Agent call `toolUseId`, as Claude Code
+    does: in <session id>/subagents/agent-<agent id>.jsonl, with the call's id in the .meta.json next to it */
+function writeSubagent(sessionId: string, agentId: string, toolUseId: string, entries: Array<Record<string, unknown>>) {
+  const folder = path.join(configDir, "projects", cwd.replace(/[^a-zA-Z0-9]/g, "-"), sessionId, "subagents");
+  mkdirSync(folder, { recursive: true });
+  let parentUuid: string | null = null;
+  const lines = entries.map((entry, idx) => {
+    const uuid = crypto.randomUUID();
+    const line = { parentUuid, isSidechain: true, agentId, sessionId, cwd, uuid, timestamp: new Date(Date.UTC(2026, 0, 1, 0, 1, idx)).toISOString(), userType: "external", ...entry };
+    parentUuid = uuid;
+    return JSON.stringify(line);
+  });
+  writeFileSync(path.join(folder, `agent-${agentId}.jsonl`), lines.join("\n") + "\n");
+  writeFileSync(path.join(folder, `agent-${agentId}.meta.json`), JSON.stringify({ agentType: "Explore", description: "x", toolUseId }));
 }
 
 /** A background task's notification as Claude Code writes it: in the user's role, marked by its origin */
@@ -216,4 +232,92 @@ test("report_open_question calls aren't shown in the chat", async () => {
   ]);
   const items = await getChatItems(sessionId, cwd);
   assert.deepEqual(items.map(item => item.role), ["user", "assistant"]);
+});
+
+test("A subagent's work is shown below its Agent call, with its own tool calls, diffs and subagents", async () => {
+  const sessionId = writeTranscript([
+    { type: "user", message: { role: "user", content: "look around" }, origin: { kind: "human" } },
+    {
+      type: "assistant", message: {
+        role: "assistant", stop_reason: "tool_use", content: [
+          { type: "tool_use", id: "toolu_a1", name: "Agent", input: { description: "Find the <chat> code", prompt: "Find it", subagent_type: "Explore" } },
+          { type: "tool_use", id: "toolu_a2", name: "Agent", input: { description: "Watch the build", prompt: "Watch it", run_in_background: true } },
+          { type: "tool_use", id: "toolu_a3", name: "Agent", input: { description: "Old style", prompt: "No transcript" } }
+        ]
+      }
+    },
+    {
+      type: "user", message: {
+        role: "user", content: [
+          { type: "tool_result", tool_use_id: "toolu_a1", content: "It's in chatmodel.ts" },
+          { type: "tool_result", tool_use_id: "toolu_a2", content: "Async agent launched successfully." },
+          { type: "tool_result", tool_use_id: "toolu_a3", content: "Done without a transcript" }
+        ]
+      }
+    },
+    { type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "Found it." }] } }
+  ]);
+  const hunk = { oldStart: 7, oldLines: 1, newStart: 7, newLines: 1, lines: ["-a", "+b"] };
+  writeSubagent(sessionId, "agentone", "toolu_a1", [
+    { type: "user", message: { role: "user", content: "Find it" } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_s1", name: "Grep", input: { pattern: "chat" } }] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_s1", content: "src/server/chatmodel.ts" }] } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_s2", name: "Edit", input: { file_path: "/work/project/a.ts", old_string: "a", new_string: "b" } }] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_s2", content: "Updated" }] }, toolUseResult: { structuredPatch: [hunk] } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_s3", name: "Agent", input: { description: "Dig deeper", prompt: "Dig" } }] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_s3", content: "Deep" }] } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "It's in **chatmodel.ts**" }] } }
+  ]);
+  writeSubagent(sessionId, "agentnested", "toolu_s3", [
+    { type: "user", message: { role: "user", content: "Dig" } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "Deep" }] } }
+  ]);
+  //Runs in the background: its call returned at once, its transcript doesn't end with an answer yet
+  writeSubagent(sessionId, "agenttwo", "toolu_a2", [
+    { type: "user", message: { role: "user", content: "Watch it" } },
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_b1", name: "Bash", input: { command: "npm run build" } }] } }
+  ]);
+
+  const items = await getChatItems(sessionId, cwd);
+  assert.deepEqual(items.map(item => item.role), ["user", "tool", "tool", "tool", "assistant"]);
+  const [, done, background, plain] = items;
+  assert.equal(done.html, `<span class="tool__name">Agent</span> <span class="tool__agent-type">Explore</span> <code>Find the &#60;chat&#62; code</code> <span class="tool__count">3 tool calls</span>`);
+  assert.equal(done.subagent?.status, "done");
+  const nested = done.subagent!.items;
+  assert.deepEqual(nested.map(item => item.role), ["user", "tool", "tool", "tool", "assistant"]);
+  assert.equal(nested[0].html, "Find it");
+  assert.equal(nested[0].messageId, undefined, "a subagent's prompt can't be forked from");
+  assert.match(nested[1].html, /chatmodel\.ts/, "its tool calls have their results");
+  assert.match(nested[2].html, /<span class="tool__diffno">7<\/span>\+b/, "its edits have the diff from the patch in its transcript");
+  assert.equal(nested[3].subagent?.status, "done", "a subagent's own subagent is nested again");
+  assert.deepEqual(nested[3].subagent?.items.map(item => item.html), ["Dig", "<p>Deep</p>\n"]);
+  assert.equal(nested[4].html, "<p>It's in <strong>chatmodel.ts</strong></p>\n");
+
+  //Not finished while Claude Code no longer runs: stopped. While it runs: running
+  assert.equal(background.subagent?.status, "stopped");
+  assert.match(background.html, /<span class="tool__status">stopped<\/span> <span class="tool__count">1 tool call<\/span>$/);
+  const [messages, subagents] = await Promise.all([readTranscript(sessionId, cwd), readSubagentTranscripts(sessionId, cwd)]);
+  const active = messagesToChatItems(messages, new Set, [], undefined, getSubagents(subagents, true));
+  assert.equal(active[2].subagent?.status, "running");
+  assert.equal(active[1].subagent?.status, "done");
+
+  //Without a transcript of its subagent, an Agent call is an ordinary tool call
+  assert.equal(plain.subagent, undefined);
+  assert.match(plain.html, /Done without a transcript/);
+});
+
+test("A failed subagent shows its error at the end of its items", async () => {
+  const sessionId = writeTranscript([
+    { type: "assistant", message: { role: "assistant", stop_reason: "tool_use", content: [{ type: "tool_use", id: "toolu_f1", name: "Agent", input: { description: "Try", prompt: "Try" } }] } },
+    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_f1", content: "[Request interrupted by user]", is_error: true }] } }
+  ]);
+  writeSubagent(sessionId, "agentfail", "toolu_f1", [
+    { type: "user", message: { role: "user", content: "Try" } }
+  ]);
+  const [call] = await getChatItems(sessionId, cwd);
+  assert.equal(call.subagent?.status, "failed");
+  assert.equal(call.tool?.failed, true, "counted as failed in its group");
+  assert.match(call.html, /<span class="tool__failed">failed<\/span>$/);
+  assert.deepEqual(call.subagent?.items.map(item => item.role), ["user", "notice"]);
+  assert.match(call.subagent!.items[1].html, /Request interrupted by user/);
 });

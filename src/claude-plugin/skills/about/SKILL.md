@@ -111,6 +111,8 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
     conversation cheaper again. The chat keeps the full history.
   - `/mcp`: show the conversation's MCP servers, their status and tools, and sign in to one.
   - `/restart`: restart Hooivork's backend.
+- **Subagents.** Each `Agent` call is a line in the chat that the user can open to see what the subagent did: its
+  prompt, text, tool calls and diffs.
 - **Permission mode and model** can be changed per conversation below the message box. Permission requests and your
   `AskUserQuestion` questions show up in the chat.
 - **File links.** Links to files in the workspace's folders (relative path, `#L<line>`) open the file, its changes,

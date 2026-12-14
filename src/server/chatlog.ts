@@ -68,6 +68,13 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .chat-thinking__text > :last-child { margin-bottom: 0; }
 .toolgroup__items .thinking { border-left: none; padding: 0 0 0 12px; }
 .toolgroup:has(> .toolgroup__items > .thinking) { align-self: stretch; }
+.subagent > summary { cursor: pointer; }
+.tool__agent-type, .tool__status, .tool__count { color: #888; }
+.tool__count::before, .tool__status::before { content: "· "; }
+.subagent__items { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 2px; color: #1f1f1f; font-size: 14px; }
+.subagent__items .user { align-self: stretch; max-width: none; background: #eef1f5; font-size: 13px; }
+.subagent__items .user::before { content: "Prompt"; display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #666; }
+.subagent:has(> .subagent__items) { align-self: stretch; }
 .summary { align-self: stretch; padding: 2px 10px; font-size: 12px; color: #666; border-left: 3px solid #d0d0d0; border-radius: 0; }
 .chat-summary > summary { cursor: pointer; }
 .chat-summary__usage { display: block; max-width: 100%; margin: 6px 0; overflow-x: auto; white-space: nowrap; }
@@ -89,23 +96,36 @@ th, td { border: 1px solid #ddd; padding: 4px 8px; }
 @media print { body { background: #fff; } .assistant { box-shadow: none; border: 1px solid #ddd; } }
 `;
 
-function renderItem(item: ChatItem) {
+interface LogOptions {
+  collapseToolCalls: boolean;
+  showThinking: boolean;
+}
+
+/** An item. An Agent call with what its subagent did is a line you can expand to the subagent's items, like in the chat */
+function renderItem(item: ChatItem, options: LogOptions): string {
+  if (item.subagent)
+    return `<details class="item tool subagent"><summary>${item.html}</summary>`
+      + `<div class="subagent__items">${renderEntries(item.subagent.items, options)}</div></details>`;
   return `<div class="item ${item.role}">${item.html}</div>`;
 }
 
 /** A run of tool calls as one line you can expand, like in the chat */
-function renderGroup(group: ToolGroup<ChatItem>) {
+function renderGroup(group: ToolGroup<ChatItem>, options: LogOptions) {
   const failed = group.failed ? `<span class="tool__failed"> · ${group.failed} failed</span>` : "";
   return `<details class="item toolgroup"><summary>${escapeHTML(group.summary)}${failed}</summary>`
-    + `<div class="toolgroup__items">${group.items.map(renderItem).join("\n")}</div></details>`;
+    + `<div class="toolgroup__items">${group.items.map(item => renderItem(item, options)).join("\n")}</div></details>`;
+}
+
+/** Items (the chat's, or a subagent's) with their runs of tool calls grouped, and without thinking unless it's shown */
+function renderEntries(items: readonly ChatItem[], options: LogOptions) {
+  const shown = options.showThinking ? items : items.filter(item => item.role !== "thinking");
+  return (options.collapseToolCalls ? groupToolCalls(shown) : shown).map(entry => isToolGroup(entry) ? renderGroup(entry, options) : renderItem(entry, options)).join("\n");
 }
 
 /** The log as an HTML document. Item HTML is already safe to insert (see chatmodel.ts), everything else is escaped
     here. With `collapseToolCalls`, runs of tool calls are grouped as in the chat. Claude's thinking is only in it
     with `showThinking` */
 export function renderChatLog(workspace: Pick<Workspace, "title">, conv: Conversation, items: ChatItem[], generated: Date, { collapseToolCalls = true, showThinking = false } = {}): string {
-  if (!showThinking)
-    items = items.filter(item => item.role !== "thinking");
   const facts: Array<[string, string]> = [
     ["Workspace", workspace.title],
     ["Started", new Date(conv.started).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })],
@@ -131,7 +151,7 @@ export function renderChatLog(workspace: Pick<Workspace, "title">, conv: Convers
 ${facts.filter(([, value]) => value).map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("\n")}
 </dl>
 </header>
-${(collapseToolCalls ? groupToolCalls(items) : items).map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry)).join("\n")}
+${renderEntries(items, { collapseToolCalls, showThinking })}
 </main>
 </body>
 </html>
