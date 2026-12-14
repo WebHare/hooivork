@@ -840,7 +840,7 @@ export class ConversationRunner extends EventEmitter {
           plugins: [hooivorkClaudePlugin],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
           env: { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), checkMcpTools }) },
+          mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), runner: this, checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
              isn't applied when it's passed in `settings`. Adaptive thinking is what the models use by default */

@@ -53,7 +53,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `list_workspaces` lists the workspaces (the archived ones only with `include_archived`): id, link, title, folders,
     number of (unarchived) conversations, and how many drafts for new conversations it has. The conversation's own
     workspace is marked.
-  - `list_conversations` finds conversations, with a link to each (see "Finding conversations" below).
+  - `list_conversations` finds conversations, with a link to each and their status (see "Finding conversations"
+    below).
   - `draft_new_conversation` prepares a new conversation in a workspace (`workspace_id`, default the
     conversation's own) with a `prompt` and optionally files to hand over (`attachments`), see "Conversations
     drafted by Claude" below.
@@ -354,16 +355,27 @@ Claude can look up conversations, eg. for "find my earlier conversation about X"
 read `workspaces.yml` to find its workspace and conversation.
 
 - **Parameters**, all optional: `workspace_id` (only that workspace's conversations; default all workspaces, an
-  unknown id fails), `query`, `include_archived` (default no) and `limit` (default 30).
+  unknown id fails), `query`, `status`, `include_archived` (default no) and `limit` (default 30).
 - **The query** matches when every word of it occurs, in any case, in the conversation's name or first prompt, or
   in its id or Claude session id. So a session id found by grepping the transcripts (the name of the `.jsonl`
   file) leads to its conversation. A query that is exactly a conversation or session id also finds an archived
   conversation.
+- **The status filter** (`status`, a list) keeps only the conversations with one of the given statuses, so Claude can
+  answer eg. "which conversations wait for me?". The values are the status keys (`resume`, `input`, `question`,
+  `unblocked`, `message`, `working`, `background`, `blocked`, `error`, `done`, `dismissed`, `draft`, `new`,
+  `archived`), matched against the status the conversation list shows (so a Done conversation whose message box has
+  text is `draft`), and two more: `waiting` (it waits for you, as counted for the waiting count, see "The waiting
+  count" in [ui.md](ui.md)) and `unread`. `archived` brings in the archived conversations without
+  `include_archived`. With a query too, both must match.
 - **The result** lists the conversations, the one with the latest message first, each with: its
-  name, `link`, id, workspace (title and id, its own marked), first prompt (on one line, cut off after 300
+  name, `link`, id, workspace (title and id, its own marked), status, first prompt (on one line, cut off after 300
   characters), when it started and had its last message, its folder (`cwd`), when it was archived (if it is) and
   its session id. The conversation that calls the tool is marked "(this conversation)". When more match than the
   limit, it says how many more.
+- **The status** is the one the conversation list shows (label and detail, as `listConversations` in `api.ts` gives
+  them, see `convstatus.ts`), followed by its key, and by ", unread" and ", waits for the user" when so, eg.
+  `Has a question (question): which config file?, waits for the user` or `Done (done), unread, waits for the user`.
+  A conversation in an archived workspace is Archived, like an archived one.
 - **The link** is the full URL of the conversation (see "Links to conversations" in [ui.md](ui.md)), made with
   the address the backend listens on (`host` in `config.yml` and the port, also when it was given with `--port`),
   so Claude never builds one itself. `list_workspaces` gives each workspace's link, and `draft_new_conversation`
@@ -1262,8 +1274,11 @@ work.
 - It runs Haiku through the Agent SDK `query()`, on the same Claude login, without tools, settings (CLAUDE.md,
   hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
   and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
-- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words, in the language of
-  Claude's message. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
+- The model first writes what Claude wants in at most 10 words, in the language of Claude's message (or "-" if it
+  wants nothing), and then QUESTION or DONE. The verdict comes last so that it follows from what the model just
+  wrote: with the verdict first, it sometimes answered QUESTION and then wrote "Nothing; the assistant is reporting
+  completed work." A QUESTION whose summary still says there is nothing to answer ("-", "Nothing; ...", "None",
+  "completed work", "not waiting") counts as DONE. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
   something you must answer, asks you to choose, asks permission for a concrete next step of the task ("Should I
   rerun the job now?", "OK to go ahead?") or asks you to do something first. DONE: the work is finished and Claude
   at most offers extra work, mentions things left for later or invites more input ("Want me to also ...?", "If you

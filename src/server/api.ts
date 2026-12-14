@@ -27,18 +27,18 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
-import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type InboxSummary, type OutgoingInboxMessage } from "./inbox.ts";
+import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
 import { getBaseUrl, homeDir, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, type FileDiff, type FileView } from "./filelinks.ts";
-import type { ConversationRunner, LiveState } from "./conversations.ts";
+import type { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener } from "../shared/settings.ts";
 import { expandMacro, findMacro } from "../shared/macros.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
-import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type TurnState, type WorkFolder } from "./state.ts";
+import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
 import type { AccountUsage } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
@@ -55,8 +55,11 @@ import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { browsers } from "./browser.ts";
 import type { BrowserState } from "../shared/browser.ts";
-import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, openBlockers, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
+import { archivable, dismissable, getClaudeStatus, isWaiting, statusLabels, withDraft, type StatusKey } from "./convstatus.ts";
+import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
+
+export type { StatusKey };
 
 export interface Services {
   conversations: ConversationRunner;

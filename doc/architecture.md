@@ -105,6 +105,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |
 | `api.ts` | The API for the UI |
+| `convstatus.ts` | A conversation's status (Working, Has a question, Done, …) and whether it waits for you: for the API and Claude's tools |
 | `push.ts` | The WebSocket: what the backend pushes |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
