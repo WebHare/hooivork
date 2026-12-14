@@ -50,7 +50,9 @@ export function launch(script: string, args: string[], { log = console.error }: 
           restart = true;
       });
       current.on("error", e => log(`Hooivork's backend: ${e.message}`));
-      current.on("exit", (code, signal) => {
+      /* "close", not "exit": the process may have exited before its last message (the restart it sends right before it
+         stops) came in. "close" waits for the IPC channel too, which delivers its messages before it closes */
+      current.on("close", (code, signal) => {
         child = null;
         if (restart && !stopping) {
           log("Restarting Hooivork's backend");
