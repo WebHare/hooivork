@@ -429,3 +429,21 @@ export async function getFileWebLink(folders: readonly string[], file: string, l
     return null;
   return filePermalink(webUrl, head.stdout.trim(), path.relative(await realpath(top.stdout.trim()), real), line, endLine);
 }
+
+/** Show a file in the work folders in the file manager of the machine the backend runs on: selected in the Finder on
+    macOS and in Explorer on Windows; elsewhere its folder is opened */
+export async function revealFile(folders: readonly string[], file: string): Promise<void> {
+  await checkFileInFolders(folders, file);
+  const [command, args] = process.platform === "darwin" ? ["open", ["-R", file]]
+    : process.platform === "win32" ? ["explorer", [`/select,${file}`]]
+      : ["xdg-open", [path.dirname(file)]];
+  await new Promise<void>((resolve, reject) => {
+    execFile(command, args, { timeout: 10_000 }, error => {
+      //explorer exits with 1 even when it worked
+      if (error && !(process.platform === "win32" && error.code === 1))
+        reject(new Error(`Could not show the file: ${error.message}`));
+      else
+        resolve();
+    });
+  });
+}

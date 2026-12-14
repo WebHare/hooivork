@@ -13,7 +13,7 @@ process.env.HOOIVORK_HOME = path.join(home, "hooivork"); //before config.ts is l
 after(() => rmSync(home, { recursive: true, force: true }));
 
 const { renderMarkdown } = await import("../src/server/chatmodel.ts");
-const { checkFileInFolders, filePermalink, getFileDiff, parseDiff, parseFileHref, readFileView, remoteWebUrl } = await import("../src/server/filelinks.ts");
+const { checkFileInFolders, filePermalink, getFileDiff, parseDiff, parseFileHref, readFileView, remoteWebUrl, revealFile } = await import("../src/server/filelinks.ts");
 
 const project = path.join(home, "project");
 const other = path.join(home, "other");
@@ -85,6 +85,14 @@ test("the viewer only reads files inside the work folders", async () => {
   await assert.rejects(readFileView(folders, path.join(project, "image.bin")), /binary/);
   await assert.rejects(readFileView([], path.join(project, "README.md")), /Not in the workspace's folders/);
   await assert.rejects(checkFileInFolders(folders, 42 as never), /Invalid file path/);
+});
+
+test("only files inside the work folders are shown in the file manager", async () => {
+  //Only the refusals: a file that is allowed would really open the Finder
+  await assert.rejects(revealFile(folders, path.join(outside, "secret.txt")), /Not in the workspace's folders/);
+  await assert.rejects(revealFile(folders, path.join(project, "escape.txt")), /Not in the workspace's folders/);
+  await assert.rejects(revealFile(folders, "src/main.ts"), /Invalid file path/);
+  await assert.rejects(revealFile(folders, path.join(project, "nope.ts")), /File not found/);
 });
 
 test("diffs: uncommitted changes, else the last commit, of files in a git repository", async () => {
