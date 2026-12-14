@@ -461,6 +461,12 @@ The conversation's menu: Stop, Dismiss (see "Dismissing" in
 Copy link, Download log (see "The log in the workspace's folder" in conversations.md), Settings…,
 Move to workspace…, Remove from workspace…
 
+**Keys in the conversation list.** While the conversation list has the keyboard focus, **D** dismisses the selected
+conversation and **A** archives it, just like Dismiss and Archive in its menu (which show these keys). They only work
+when that menu item would (it isn't greyed out), not on a draft for a new conversation, not with Ctrl, Alt or Cmd
+held, and not while the key repeats. When they act, the key doesn't also jump to a conversation whose name starts
+with it (see "Keyboard" above); when they don't, it still does.
+
 The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
 
 ## Workspaces
@@ -587,7 +593,7 @@ The dialog is `src/client/components/WorkspaceDialog.tsx`; the API calls are `ad
 Archiving puts away a conversation you're done with, without removing it: it disappears from the list, but its chat
 stays, and you can get it back.
 
-- **Archive** in the conversation's menu archives it. Only a conversation that is Done or Dismissed can be
+- **Archive** in the conversation's menu (or **A** in the conversation list) archives it. Only a conversation that is Done or Dismissed can be
   archived. For others the item is greyed out, and the API refuses.
 - **Claude** can archive or unarchive a conversation, in any workspace, with its `archive_conversation` tool, but
   only when you explicitly ask it to. Its own conversation is archived only once the turn ends well (see

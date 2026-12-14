@@ -121,6 +121,7 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   usage limits.
 - **Background tasks** you start keep Claude Code running, and you continue by yourself when they end.
 - **Dismiss**: the user can dismiss what a conversation wants from them, so it no longer counts as waiting.
+  In the conversation list, the keys D (Dismiss) and A (Archive) do this for the selected conversation.
 - **Logs.** After every turn the conversation is written as a self-contained HTML file in the workspace's data folder,
   which the user can download.
 
