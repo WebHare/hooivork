@@ -758,6 +758,10 @@ record of it). While its form is open the question itself isn't repeated in the 
   Web links (`http:` and `https:`) get `target="_blank"` and `rel="noopener noreferrer"`, so clicking one opens
   it in a new tab instead of replacing Hooivork in its own. A link to a conversation of this Hooivork is the
   exception: clicking it selects the conversation in the same tab (see "Links to conversations" in ui.md).
+- **Expanded stays expanded.** Whatever you expand in an item's HTML (a tool result, a diff, thinking, a message
+  from another conversation) stays expanded when the browser draws that HTML again: when the item changes (eg. a
+  tool call gets its result), moves into a group of tool calls, or the streaming text grows. The browser
+  (`chat/opendetails.ts`) remembers them per item key and index, for as long as the chat is open.
 - **Tool results.** Once a tool call has its result, its line can be expanded to show the start of that result:
   at most 20 lines and 3000 characters, escaped, with a note on how many lines were left out. A call whose result
   is an error is marked **failed** (also while collapsed). A call that is still running, or whose result has no
@@ -824,7 +828,8 @@ record of it). While its form is open the question itself isn't repeated in the 
     ("Thinking…"), like the assistant text that streams in: the live state has it as `partialThinking`, and the
     browser gets it rendered (`partialThinkingHtml` in `chat.live`). It is cleared when the message is complete
     (then the item comes from the transcript), when a new message starts and at the end of the turn. The browser
-    shows it only with the setting on.
+    shows it only with the setting on. Opened while it streams, it stays open as it grows, and the thinking item
+    that replaces it opens too.
   - Thinking blocks without text, and redacted ones, are never shown. The items are always in what `getChat`
     returns (role `thinking`): the browser leaves them out while the setting is off, so switching it shows or hides
     them in the open chats right away. A blocker check's view follows the setting too (its checks don't ask for

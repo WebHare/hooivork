@@ -11,6 +11,7 @@ import { api, type ChatItem, type ContextStats, type TurnUsage } from "../api.ts
 import "../chat/chat.css";
 import { useBottomUp } from "../chat/bottomup.ts";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
+import { useKeepDetailsOpen } from "../chat/opendetails.ts";
 import { FileViewer, getFileLinks, type RefPosition, type ViewerSource } from "../chat/fileviewer.ts";
 import { hostOpensFiles, openInEditor, useCanOpenInEditor } from "../editor.ts";
 import { getConversationLink, hostOpensLinks, openConversationLink, takeChatAnchor, useChatAnchor } from "../links.ts";
@@ -156,6 +157,8 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
     else
       closeViewer();
   });
+
+  useKeepDetailsOpen(content, convId, items);
 
   const changeKey = live ? `${live.transcriptVersion}/${live.requests.length}/${live.running}` : "";
   useEffect(() => {
@@ -425,8 +428,8 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
     <div className="chat" ref={scroller} onScroll={onScroll}>
       <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
         {renderEntries()}
-        {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
-        {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
+        {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" data-partial="thinking" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
+        {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" data-partial="text" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
         {live?.requests.map(request => <RequestCard key={request.id} workspaceId={workspaceId} convId={convId} request={request} />)}
         {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
         {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
