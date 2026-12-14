@@ -20,19 +20,29 @@ const { createAPI } = await import("../src/server/api.ts");
 const { createClassifier, parseOutcome } = await import("../src/server/turnoutcome.ts");
 
 test("The model's answer is parsed, and anything unexpected counts as done", () => {
-  assert.deepEqual(parseOutcome("QUESTION\nWhich branch to use"), { kind: "question", summary: "Which branch to use" });
-  assert.deepEqual(parseOutcome("  **Question**  \n  Log in  to GitLab \n"), { kind: "question", summary: "Log in to GitLab" });
+  assert.deepEqual(parseOutcome("Which branch to use\nQUESTION"), { kind: "question", summary: "Which branch to use" });
+  assert.deepEqual(parseOutcome("  Log in  to GitLab \n  **Question**  \n"), { kind: "question", summary: "Log in to GitLab" });
   assert.deepEqual(parseOutcome("QUESTION"), { kind: "question", summary: "" });
-  assert.deepEqual(parseOutcome("DONE\n"), { kind: "done", summary: "" });
+  assert.deepEqual(parseOutcome("-\nDONE\n"), { kind: "done", summary: "" });
+  assert.deepEqual(parseOutcome("DONE"), { kind: "done", summary: "" });
   assert.deepEqual(parseOutcome(""), { kind: "done", summary: "" });
   assert.deepEqual(parseOutcome("I think the assistant asks a QUESTION"), { kind: "done", summary: "" });
-  const long = parseOutcome("QUESTION\n" + "word ".repeat(50));
+  assert.deepEqual(parseOutcome("QUESTION\nWhich branch to use"), { kind: "done", summary: "" }, "the verdict must come last");
+  const long = parseOutcome("word ".repeat(50) + "\nQUESTION");
   assert.ok(long.summary.length <= 80 && long.summary.endsWith("…"));
+});
+
+test("A QUESTION whose summary says there is nothing to answer counts as done", () => {
+  for (const summary of ["Nothing; the assistant is reporting completed work.", "-", "None", "N/A", "No question",
+    "The assistant is not waiting for anything", "The work is done", "Niets"])
+    assert.deepEqual(parseOutcome(`${summary}\nQUESTION`), { kind: "done", summary: "" }, summary);
+  for (const summary of ["Should nothing be cached?", "Nothing to commit yet: push anyway?", "None of the tests run: which config?"])
+    assert.deepEqual(parseOutcome(`${summary}\nQUESTION`), { kind: "question", summary }, summary);
 });
 
 test("The classifier asks a small model without tools, settings or a saved session", async () => {
   const claude = fakeClaude(async function* (): AsyncGenerator<SDKMessage, void> {
-    yield { type: "result", subtype: "success", is_error: false, result: "QUESTION\nPick a colour" } as SDKMessage;
+    yield { type: "result", subtype: "success", is_error: false, result: "Pick a colour\nQUESTION" } as SDKMessage;
   });
   const classify = createClassifier(claude.query);
   assert.deepEqual(await classify("Red or blue?"), { kind: "question", summary: "Pick a colour" });

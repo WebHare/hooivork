@@ -1275,8 +1275,11 @@ work.
 - It runs Haiku through the Agent SDK `query()`, on the same Claude login, without tools, settings (CLAUDE.md,
   hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
   and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
-- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words, in the language of
-  Claude's message. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
+- The model first writes what Claude wants in at most 10 words, in the language of Claude's message (or "-" if it
+  wants nothing), and then QUESTION or DONE. The verdict comes last so that it follows from what the model just
+  wrote: with the verdict first, it sometimes answered QUESTION and then wrote "Nothing; the assistant is reporting
+  completed work." A QUESTION whose summary still says there is nothing to answer ("-", "Nothing; ...", "None",
+  "completed work", "not waiting") counts as DONE. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
   something you must answer, asks you to choose, asks permission for a concrete next step of the task ("Should I
   rerun the job now?", "OK to go ahead?") or asks you to do something first. DONE: the work is finished and Claude
   at most offers extra work, mentions things left for later or invites more input ("Want me to also ...?", "If you
