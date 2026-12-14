@@ -1,11 +1,11 @@
 /* The status of a conversation (Working, Has a question, Done, …), as the conversation lists show it and Claude's
    list_conversations tool tells it, and what follows from it: whether it waits for the user, can be dismissed or
-   archived */
+   archived. Also archiving and unarchiving a conversation, for the API and Claude's archive_conversation tool */
 
 import type { ConversationRunner, LiveState } from "./conversations.ts";
 import { openBlockers } from "./blockers.ts";
-import type { InboxSummary } from "./inbox.ts";
-import type { Blocker, Conversation, TurnState } from "./state.ts";
+import { getInboxSummary, type InboxSummary } from "./inbox.ts";
+import { getConversation, getWorkspace, readState, updateState, type Blocker, type Conversation, type TurnState } from "./state.ts";
 
 export type StatusKey = "resume" | "working" | "input" | "question" | "unblocked" | "message" | "unread" | "background" | "blocked" | "done" | "dismissed" | "error" | "new" | "archived" | "draft";
 
@@ -117,3 +117,35 @@ export function isWaiting(status: StatusKey, unread: boolean) {
   return waitingStatuses.includes(status) || (unread && status !== "working");
 }
 
+/** Archive a conversation that is Done or Dismissed. It is then read-only (nothing can be sent to it, its settings
+    can't change) and the UI hides it unless archived ones are shown. It no longer counts for the workspace's status,
+    and isn't unread. Returns false if it was archived already */
+export async function archiveConversation(conversations: StatusSource, workspaceId: string, convId: string): Promise<boolean> {
+  const state = await readState();
+  const conv = getConversation(state, workspaceId, convId);
+  if (conv.archived)
+    return false;
+  if (getWorkspace(state, workspaceId).archived)
+    throw new Error("This workspace is archived: unarchive it first");
+  if (!archivable.includes(getClaudeStatus(conv, conversations, await getInboxSummary()).status))
+    throw new Error("Only a conversation that is Done or Dismissed can be archived");
+  await updateState(state => {
+    const found = getConversation(state, workspaceId, convId);
+    found.archived = new Date().toISOString();
+    delete found.unread;
+  });
+  return true;
+}
+
+/** Make an archived conversation normal again: it is Done or Dismissed as before. Returns false if it wasn't archived */
+export async function unarchiveConversation(workspaceId: string, convId: string): Promise<boolean> {
+  return await updateState(state => {
+    if (getWorkspace(state, workspaceId).archived)
+      throw new Error("This workspace is archived: unarchive it first");
+    const conv = getConversation(state, workspaceId, convId);
+    if (!conv.archived)
+      return false;
+    delete conv.archived;
+    return true;
+  });
+}

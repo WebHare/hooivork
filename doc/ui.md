@@ -589,8 +589,9 @@ stays, and you can get it back.
 
 - **Archive** in the conversation's menu archives it. Only a conversation that is Done or Dismissed can be
   archived. For others the item is greyed out, and the API refuses.
-- **Claude** can archive its own conversation with its `archive_this_conversation` tool, but only when you
-  explicitly ask it to, and only once the turn ends well (see "Archiving" in [conversations.md](conversations.md)).
+- **Claude** can archive or unarchive a conversation, in any workspace, with its `archive_conversation` tool, but
+  only when you explicitly ask it to. Its own conversation is archived only once the turn ends well (see
+  "Archiving" in [conversations.md](conversations.md)).
 - **Hidden.** Archived conversations are left out of the conversation list, unless **Show archived
   conversations** in the footer of the list is ticked (its label tells how many there are). Ticked, they are listed
   greyed out, with the status Archived. The choice is remembered in the browser, for all workspaces, and applies to

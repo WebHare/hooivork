@@ -61,7 +61,8 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   - `add_work_location` lists a git checkout that Claude made for the conversation's work (eg. a `git worktree`) with a
     `folder` (absolute, or relative to the conversation's folder), so it shows in the conversation's folder list (see
     "Work locations" in [ui.md](ui.md)). The instructions tell Claude to call it right after creating a checkout.
-  - `archive_this_conversation` archives the conversation when the turn ends (see "Archiving" below).
+  - `archive_conversation` archives or unarchives a conversation: another one right away, its own when the turn
+    ends (see "Archiving" below).
   - `report_open_question` tells that Claude's turn ends waiting for you, with what it waits for in a few words:
     the status Has a question (see "What Claude wants after a turn" below).
   - `restart_hooivork` asks you to restart Hooivork's backend, with a `reason`: for when Claude works on Hooivork's
@@ -1274,11 +1275,8 @@ work.
 - It runs Haiku through the Agent SDK `query()`, on the same Claude login, without tools, settings (CLAUDE.md,
   hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
   and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
-- The model first writes what Claude wants in at most 10 words, in the language of Claude's message (or "-" if it
-  wants nothing), and then QUESTION or DONE. The verdict comes last so that it follows from what the model just
-  wrote: with the verdict first, it sometimes answered QUESTION and then wrote "Nothing; the assistant is reporting
-  completed work." A QUESTION whose summary still says there is nothing to answer ("-", "Nothing; ...", "None",
-  "completed work", "not waiting") counts as DONE. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
+- The model answers QUESTION or DONE and, for a question, what Claude wants in at most 10 words, in the language of
+  Claude's message. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks
   something you must answer, asks you to choose, asks permission for a concrete next step of the task ("Should I
   rerun the job now?", "OK to go ahead?") or asks you to do something first. DONE: the work is finished and Claude
   at most offers extra work, mentions things left for later or invites more input ("Want me to also ...?", "If you
@@ -1334,12 +1332,22 @@ you. It is available for Has a question, Needs your input, Unblocked and the Res
 ### Archiving
 
 Archiving (see "Archiving conversations" in [ui.md](ui.md)) is stored as `archived` (the date) on
-the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive its
-own conversation with the `archive_this_conversation` tool:
+the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive
+and unarchive conversations with the `archive_conversation` tool: `conversation_id` (an id from `list_conversations`
+or a conversation's link; default its own conversation) and `unarchive` (default false, archive).
 
 - **Only when you ask.** The tool's description and the server's instructions tell Claude to use it only when you
-  explicitly ask it to archive the conversation, never on its own, and not when your last request failed or isn't
-  finished, or when it still has a question for you.
+  explicitly ask it to archive or unarchive a conversation, never on its own, and for its own conversation not when
+  your last request failed or isn't finished, or when it still has a question for you.
+- **Another conversation**, in any workspace, is archived or unarchived right away, with the same rules as Archive
+  and Unarchive in the UI (`archiveConversation` and `unarchiveConversation` in `convstatus.ts`, which the API uses
+  too): only one that is Done or Dismissed can be archived, and nothing in an archived workspace can be archived or
+  unarchived. The tool tells Claude what it did (with the conversation's link), that it was archived (or not
+  archived) already, or why it refused. A draft for a new conversation can't be archived.
+
+For its own conversation:
+
+- **Unarchiving** it makes no sense (it runs, so it isn't archived): the tool says so.
 - **Refusals.** The tool refuses, and tells Claude why, while a question or permission request of the turn is still
   open, while background tasks run, or when you sent another message that the turn hasn't answered yet
   (`ConversationRunner.requestArchive`).

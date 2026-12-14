@@ -353,7 +353,7 @@ test("Claude drafts a new conversation in another workspace without starting it,
   assert.deepEqual(await api.listConversations({ workspaceId: frontendId }), [], "the conversation isn't started");
 });
 
-test("Claude archives the conversation with archive_this_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
+test("Claude archives the conversation with archive_conversation when asked to, and only then", { timeout: 2 * turnTimeout }, async () => {
   const statusOf = async (api: Awaited<ReturnType<typeof start>>["api"], workspaceId: string, convId: string) =>
     (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
 

@@ -8,8 +8,8 @@
      user to send it along with a message or dismiss it: it never starts a turn (inbox.ts). list_sent_messages tells
      what became of the messages this conversation sent
    - add_work_location lists a git checkout Claude made for the conversation's work (worklocations.ts)
-   - archive_this_conversation archives the conversation when the turn ends, if the user asked for it
-     (ConversationRunner.requestArchive)
+   - archive_conversation archives or unarchives a conversation, if the user asked for it: another one right away
+     (convstatus.ts), this one when the turn ends (ConversationRunner.requestArchive)
    - register_blocker registers what the conversation waits for, checked by Hooivork on a schedule (blockers.ts):
      active right away after the user's /blocked, otherwise a proposal the user accepts first
    - report_open_question tells that the turn ends waiting for the user, and for what: the status "Has a question"
@@ -36,7 +36,7 @@ import { addBlocker } from "./blockers.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
 import { requestRestart, type RestartAnswer } from "./restart.ts";
-import { getClaudeStatus, isWaiting, statusLabels, withDraft, type StatusKey, type StatusSource } from "./convstatus.ts";
+import { archiveConversation, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey, type StatusSource } from "./convstatus.ts";
 import { getInboxSummary, type InboxSummary } from "./inbox.ts";
 import { getDraftSummary } from "./drafts.ts";
 import { allowedBrowserToolNames, browserInstructions, browserTools } from "./browsertools.ts";
@@ -53,7 +53,7 @@ export const openQuestionToolName = `mcp__${toolServerName}__report_open_questio
     register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
     the user to restart the backend (a dialog: the user decides), or open, look at and navigate the conversation's
     browser (not act in it: see browsertools.ts) */
-export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_this_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "show_page", "add_todo", "list_todos", "set_todo_done", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_conversation", "register_blocker", "add_work_location", "report_open_question", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders, conversations and todo list). When the user asks what you can do, or what Hooivork is or offers, load the skill hooivork:about first.
 
@@ -83,7 +83,7 @@ To hand files to that conversation (eg. a mockup, a screenshot or notes that are
 
 Report all new temporary git checkouts (eg. git worktree or git clone) (and first use of such a checkout) to hooivork with add_work_location, without asking or telling the user. Do not report the workspace's own folders.
 
-When the user explicitly asks you to archive this conversation, call archive_this_conversation. Never archive on your own initiative. list_conversations tells each conversation's status, and its status filter finds eg. the conversations that wait for the user.
+When the user explicitly asks you to archive or unarchive a conversation (this one or another), call archive_conversation. Never archive or unarchive on your own initiative. list_conversations tells each conversation's status, and its status filter finds eg. the conversations that wait for the user.
 
 When the user marks this conversation as blocked (a message that starts with /blocked), call register_blocker: Hooivork then checks on a schedule whether the blocker is resolved, and tells the user, who continues the conversation. You may also propose a blocker yourself with register_blocker when you can't go on until something outside your control happens (a reply from someone, a pipeline or deploy to finish, a certain time): the user has to accept it first. Don't wait, sleep or poll for such things yourself.`;
 
@@ -421,17 +421,36 @@ export function messageTools(workspaceId: string, convId: string) {
   };
 }
 
-/** The archive_this_conversation tool. `archive` asks the runner to archive the conversation when the turn ends,
-    and returns why it refuses ("" if it will) */
-export function archiveTool(archive: () => string) {
-  return tool("archive_this_conversation",
-    "Archive this conversation in Hooivork: it becomes read-only and is hidden from the conversation list. ONLY call this when the user explicitly asks you to archive this conversation, never on your own initiative. Don't call it when the user's last request failed or isn't finished, when you still have a question for the user, or while background tasks run. It takes effect when your turn ends: end with a short final message that doesn't ask the user anything. It refuses (and tells why) when the conversation can't be archived now.",
-    {},
-    async () => {
-      const refusal = archive();
-      return refusal
-        ? { content: [{ type: "text", text: refusal }], isError: true }
-        : { content: [{ type: "text", text: "The conversation will be archived when this turn ends, unless the turn fails, a background task still runs or your final message asks the user something. End your turn now with a short final message, without questions." }] };
+/** The archive_conversation tool, for the conversation `convId` in workspace `workspaceId`. It archives or unarchives
+    another conversation right away (like the UI does, see convstatus.ts), and this one when its turn ends: `archiveThis`
+    asks the runner for that, and returns why it refuses ("" if it will). `runner`: see workspaceTools */
+export function archiveTool(workspaceId: string, convId: string, archiveThis: () => string, runner: StatusSource = idleStatusSource) {
+  return tool("archive_conversation",
+    "Archive a conversation in Hooivork, or unarchive it (unarchive: true). An archived conversation is read-only and hidden from the conversation list; unarchived it is Done or Dismissed as before. ONLY call this when the user explicitly asks you to archive or unarchive that conversation, never on your own initiative. Without conversation_id it works on this conversation: then it takes effect when your turn ends, so end with a short final message that doesn't ask the user anything, and don't call it when the user's last request failed or isn't finished, when you still have a question for the user, or while background tasks run. Another conversation is archived or unarchived right away: find it with list_conversations. Only a conversation that is Done or Dismissed can be archived, and nothing in an archived workspace can be unarchived (the user has to unarchive the workspace). It refuses (and tells why) when it can't.",
+    {
+      conversation_id: z.string().describe("The id of the conversation, from list_conversations, or its link. Default: this conversation").optional(),
+      unarchive: z.boolean().describe("Unarchive it instead (default: archive)").optional()
+    },
+    async ({ conversation_id, unarchive }) => {
+      try {
+        const found = conversation_id?.trim() ? await findTarget(conversation_id) : null;
+        if (found && !found.conv)
+          throw new Error(`'${found.name}' is a draft for a new conversation, not a conversation: it can't be archived`);
+        if (!found || found.target === convId) {
+          if (unarchive)
+            throw new Error("This conversation isn't archived.");
+          const refusal = archiveThis();
+          if (refusal)
+            throw new Error(refusal);
+          return { content: [{ type: "text", text: "The conversation will be archived when this turn ends, unless the turn fails, a background task still runs or your final message asks the user something. End your turn now with a short final message, without questions." }] };
+        }
+        const name = `'${found.name || found.target}' (${linkTo(found.workspace.id, found.target)})`;
+        if (unarchive)
+          return { content: [{ type: "text", text: await unarchiveConversation(found.workspace.id, found.target) ? `Unarchived the conversation ${name}.` : `The conversation ${name} isn't archived.` }] };
+        return { content: [{ type: "text", text: await archiveConversation(runner, found.workspace.id, found.target) ? `Archived the conversation ${name}.` : `The conversation ${name} was archived already.` }] };
+      } catch (e) {
+        return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+      }
     },
     { alwaysLoad: true });
 }
@@ -573,6 +592,6 @@ export function createToolServer({ cwd, workspaceId, convId, archive, approveBlo
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(workspaceId, convId),
-    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId, runner)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(archive), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
+    tools: [showImageTool(cwd), showPageTool(), ...Object.values(todoTools(workspaceId, convId)), ...Object.values(workspaceTools(workspaceId, convId, runner)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(workspaceId, convId, archive, runner), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
   });
 }

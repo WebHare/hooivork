@@ -105,7 +105,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |
 | `api.ts` | The API for the UI |
-| `convstatus.ts` | A conversation's status (Working, Has a question, Done, …) and whether it waits for you: for the API and Claude's tools |
+| `convstatus.ts` | A conversation's status (Working, Has a question, Done, …), whether it waits for you, and archiving and unarchiving a conversation: for the API and Claude's tools |
 | `push.ts` | The WebSocket: what the backend pushes |
 | `conversations.ts` | Runs Claude turns and keeps their live state |
 | `turnoutcome.ts` | After a turn: asks Haiku whether Claude's final message waits for the user |
@@ -116,7 +116,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp` |
 | `mcpsignin.ts` | Signs in to an MCP server from the `/mcp` dialog: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_this_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `restart_hooivork` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `restart_hooivork` |
 | `inbox.ts` | Messages between conversations (`send_to_conversation`): `inbox.yml`, what the user does with them, the blocks Claude gets them in, and what the sender is told (see "Messages between conversations" in conversations.md) |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |

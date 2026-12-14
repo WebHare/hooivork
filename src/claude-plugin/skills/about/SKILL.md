@@ -72,7 +72,7 @@ Hooivork gives you an MCP server named `hooivork`. The tools below never need pe
 | `register_blocker` | Register what the conversation waits for (a pipeline, a reply, a time). Hooivork checks it on a schedule and tells the user when it's resolved |
 | `report_open_question` | Tell Hooivork your turn ends waiting for the user, shown in the conversation's status |
 | `add_work_location` | Report a git worktree or clone you made for this conversation, so the user sees its changes |
-| `archive_this_conversation` | Archive this conversation, only when the user asks for it |
+| `archive_conversation` | Archive or unarchive a conversation (this one, or any other in any workspace), only when the user asks for it |
 | `restart_hooivork` | Ask the user to restart Hooivork's backend, only when you changed Hooivork's own backend code |
 
 ## The conversation's browser

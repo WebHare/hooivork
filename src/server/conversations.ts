@@ -252,7 +252,7 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   queuedFiles: Map<string, SentFile[]>;
   /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
   titleTimer?: ReturnType<typeof setTimeout>;
-  /** Claude asked to archive the conversation (archive_this_conversation): done when the turn ends well, see
+  /** Claude asked to archive the conversation (archive_conversation): done when the turn ends well, see
       requestArchive */
   archiveAfterTurn?: boolean;
   /** The user sent /blocked in this turn: the next blocker Claude registers is accepted (see approveBlocker) */
@@ -330,7 +330,7 @@ export class ConversationRunner extends EventEmitter {
       live.workspaceId = workspaceId;
   }
 
-  /** Claude's archive_this_conversation tool: archive the conversation once the running turn ends. Claude calls it
+  /** Claude's archive_conversation tool, for its own conversation: archive the conversation once the running turn ends. Claude calls it
       in the middle of its turn, so it can't be archived right away. Refuses (returns why) while Claude still waits
       for the user (an open question or permission request), background tasks run, or the user sent another message
       that the turn hasn't answered yet. Otherwise returns "", and the conversation is archived when the turn ends,

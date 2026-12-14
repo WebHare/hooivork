@@ -55,7 +55,7 @@ import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
 import type { RequestAnswer } from "./toolrequests.ts";
 import { browsers } from "./browser.ts";
 import type { BrowserState } from "../shared/browser.ts";
-import { archivable, dismissable, getClaudeStatus, isWaiting, statusLabels, withDraft, type StatusKey } from "./convstatus.ts";
+import { archivable, archiveConversation, dismissable, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey } from "./convstatus.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 
@@ -1107,30 +1107,14 @@ export function createAPI(services: Services) {
       await conversations.dismiss(convId);
     },
 
-    /** Archive a conversation that is Done or Dismissed. It is then read-only (nothing can be sent to it, its
-        settings can't change) and the UI hides
-        it unless archived ones are shown. It no longer counts for the workspace's status, and isn't unread */
+    /** Archive a conversation that is Done or Dismissed (see convstatus.ts) */
     async archiveConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
-      const state = await readState();
-      const conv = getConversation(state, workspaceId, convId);
-      if (conv.archived)
-        return;
-      checkNotArchived(getWorkspace(state, workspaceId));
-      if (!archivable.includes(getClaudeStatus(conv, conversations, await getInboxSummary()).status))
-        throw new Error("Only a conversation that is Done or Dismissed can be archived");
-      await updateState(state => {
-        const found = getConversation(state, workspaceId, convId);
-        found.archived = new Date().toISOString();
-        delete found.unread;
-      });
+      await archiveConversation(conversations, workspaceId, convId);
     },
 
     /** Make an archived conversation normal again: it is Done or Dismissed as before */
     async unarchiveConversation({ workspaceId, convId }: { workspaceId: string; convId: string }) {
-      await updateState(state => {
-        checkNotArchived(getWorkspace(state, workspaceId));
-        delete getConversation(state, workspaceId, convId).archived;
-      });
+      await unarchiveConversation(workspaceId, convId);
     },
 
     /** Archive a workspace that is done with (see getArchiveProblem). It is then read-only, along with everything in it:

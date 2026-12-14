@@ -1279,7 +1279,7 @@ test("Only a Done or Dismissed conversation can be archived; then it is read-onl
   await until(runner, done, ended);
 });
 
-test("Claude's archive_this_conversation archives the conversation after the turn, if it ends well", async () => {
+test("Claude's archive_conversation archives its own conversation after the turn, if it ends well", async () => {
   /** The conversation of each prompt (the prompts differ), for the script to archive */
   const convIds = new Map<string, string>();
   const convIdOf = async (prompt: string) => {
@@ -1355,13 +1355,14 @@ test("Claude's archive_this_conversation archives the conversation after the tur
   //The tool tells Claude what happens, or why it refused
   const { archiveTool, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
-  const accepted = await archiveTool(() => "").handler({}, undefined);
+  const noParams = { conversation_id: undefined, unarchive: undefined };
+  const accepted = await archiveTool(workspaceId, fine, () => "").handler(noParams, undefined);
   assert.equal(accepted.isError, undefined);
   assert.match(text(accepted), /will be archived when this turn ends/);
-  const refused = await archiveTool(() => "Not archived: because.").handler({}, undefined);
+  const refused = await archiveTool(workspaceId, fine, () => "Not archived: because.").handler(noParams, undefined);
   assert.equal(refused.isError, true);
   assert.equal(text(refused), "Not archived: because.");
-  assert.ok(allowedTools.has("mcp__hooivork__archive_this_conversation"));
+  assert.ok(allowedTools.has("mcp__hooivork__archive_conversation"));
   assert.match(toolInstructions, /explicitly asks you to archive/);
 });
 
