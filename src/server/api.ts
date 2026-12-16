@@ -37,6 +37,7 @@ import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener } from "../shared/settings.ts";
 import { expandMacro, findMacro } from "../shared/macros.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
+import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
 import type { AccountUsage } from "./usage.ts";
@@ -459,6 +460,18 @@ export function createAPI(services: Services) {
         }
         return { type: type.type, title: type.title, group: type.group?.id ?? "", groupTitle: type.group?.title ?? "", input: type.input, valueTitle: type.valueTitle ?? "", options, error };
       }));
+    },
+
+    /** The build of the VS Code extension that goes with this backend: the extension compares its own with it to see
+        whether it is out of date. See "Keeping it up to date" in doc/vscode-extension.md */
+    async getExtensionInfo() {
+      return expectedExtension();
+    },
+
+    /** The packaged VS Code extension to update it from, with its build. In a checkout it is built first if it is
+        older than the sources (npm run build:vsix), which can take a minute */
+    async prepareExtension() {
+      return await prepareExtension();
     },
 
     /** About Hooivork, for the About page of the Settings dialog */

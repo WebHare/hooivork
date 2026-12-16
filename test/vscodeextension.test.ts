@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
@@ -11,9 +11,10 @@ import * as path from "node:path";
 import { after, before, test } from "node:test";
 import { WebSocketServer } from "ws";
 import { Auth } from "../src/server/auth.ts";
-import { callBackend, connectBackend, findBackend, getHomeDir } from "../vscode-extension/src/backend.ts";
+import { callBackend, checkExtension, connectBackend, findBackend, getHomeDir, readOwnBuild } from "../vscode-extension/src/backend.ts";
 import { matchWorkspaces, workspaceIdFromWorkspaceFile } from "../vscode-extension/src/workspace.ts";
-import { isFromExtension } from "../src/shared/webview.ts";
+import { compareExtension, compareVersions, isFromExtension, webviewProtocol } from "../src/shared/webview.ts";
+import { expectedExtension, extensionBuildId, isCheckout } from "../src/server/vscodeextension.ts";
 
 const token = "x".repeat(40);
 let home: string;
@@ -183,3 +184,87 @@ test("the webview takes only the extension's messages for the extension's", () =
   assert.equal(isFromExtension({ source: page, origin: "vscode-webview://abc" }, page), false);
   assert.equal(isFromExtension({ source: null, origin: "vscode-webview://abc" }, page), false);
 });
+
+test("extensionBuildId: changes with the extension's sources, not with the backend's", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "hooivork-buildid-"));
+  try {
+    for (const dir of ["src/client", "src/shared", "src/server", "vscode-extension/src"])
+      await mkdir(path.join(root, dir), { recursive: true });
+    await writeFile(path.join(root, "src/client/App.tsx"), "one");
+    await writeFile(path.join(root, "vscode-extension/package.json"), "{}");
+    const first = extensionBuildId(root);
+    assert.match(first, /^[0-9a-f]{16}$/);
+    assert.equal(extensionBuildId(root), first, "the same sources, the same id");
+
+    await writeFile(path.join(root, "src/server/main.ts"), "backend only");
+    await writeFile(path.join(root, "src/client/.DS_Store"), "hidden");
+    assert.equal(extensionBuildId(root), first, "the backend's sources and hidden files don't count");
+
+    await writeFile(path.join(root, "src/client/App.tsx"), "two");
+    const second = extensionBuildId(root);
+    assert.notEqual(second, first, "a changed file");
+    await writeFile(path.join(root, "src/shared/new.ts"), "");
+    assert.notEqual(extensionBuildId(root), second, "a new (even empty) file");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("the backend expects the build of its sources in a checkout, with its webview protocol", () => {
+  const expected = expectedExtension();
+  assert.equal(expected.protocol, webviewProtocol);
+  assert.equal(expected.version, JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+  if (isCheckout)
+    assert.equal(expected.buildId, extensionBuildId());
+});
+
+test("compareExtension: up to date, outdated, incompatible or newer than the backend", () => {
+  assert.equal(compareVersions("1.2.10", "1.2.9") > 0, true);
+  assert.equal(compareVersions("1.2", "1.2.0"), 0);
+  assert.equal(compareVersions("0.9.0", "1.0.0-beta") < 0, true);
+
+  const build = (version: string, buildId: string, protocol = 1) => ({ version, buildId, protocol });
+  assert.equal(compareExtension(build("1.0.0", "aaa"), build("1.0.0", "aaa")), null);
+  assert.equal(compareExtension(build("1.0.0", ""), build("1.0.0", "bbb")), null, "an unknown build can't be compared");
+  assert.deepEqual(compareExtension(build("1.0.0", "aaa"), build("1.0.0", "bbb")),
+    { state: "outdated", incompatible: false, extensionVersion: "1.0.0 (build aaa)", backendVersion: "1.0.0 (build bbb)" });
+  assert.deepEqual(compareExtension(build("0.9.0", ""), build("1.0.0", "")),
+    { state: "outdated", incompatible: false, extensionVersion: "0.9.0", backendVersion: "1.0.0" });
+  assert.equal(compareExtension(build("0.9.0", "aaa", 1), build("1.0.0", "bbb", 2))?.incompatible, true);
+  assert.deepEqual(compareExtension(build("1.1.0", "aaa", 2), build("1.0.0", "bbb", 1)),
+    { state: "backendOlder", incompatible: true, extensionVersion: "1.1.0 (build aaa)", backendVersion: "1.0.0 (build bbb)" });
+});
+
+test("the extension reads its own build, and asks the backend for the build it expects", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "hooivork-ownbuild-"));
+  const backendServer = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ result: { version: "1.0.0", buildId: "bbb", protocol: webviewProtocol } }));
+  });
+  try {
+    assert.deepEqual(readOwnBuild(dir, "1.0.0"), { version: "1.0.0", buildId: "", protocol: webviewProtocol }, "not stamped");
+    await mkdir(path.join(dir, "dist"));
+    await writeFile(path.join(dir, "dist", "build.json"), JSON.stringify({ version: "1.0.0", buildId: "aaa", protocol: 99 }));
+    const own = readOwnBuild(dir, "1.0.0");
+    assert.deepEqual(own, { version: "1.0.0", buildId: "aaa", protocol: webviewProtocol }, "the protocol is the one it was built with");
+
+    await new Promise<void>(resolve => backendServer.listen(0, "127.0.0.1", resolve));
+    const other = { origin: `http://127.0.0.1:${(backendServer.address() as AddressInfo).port}`, cookie: "" };
+    assert.equal((await checkExtension(other, own))?.state, "outdated");
+    assert.equal(await checkExtension(other, { ...own, buildId: "bbb" }), null);
+
+    //A backend from before getExtensionInfo (here one that answers something else), or none at all: can't tell
+    const backend = await findBackendForTest();
+    assert.equal(await checkExtension(backend, own), null);
+    assert.equal(await checkExtension({ origin: "http://127.0.0.1:1", cookie: "" }, own), null);
+  } finally {
+    backendServer.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+async function findBackendForTest() {
+  await writeFile(path.join(home, "config.yml"), `port: ${port}\n`);
+  await writeFile(path.join(home, "token"), token);
+  return await findBackend(home);
+}

@@ -172,6 +172,33 @@ select {
   align-items: flex-start;
 }
 
+/* The extension is out of date (or newer than the backend): a bar below the toolbar, with Update */
+.vscode-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--vscode-editorInfo-background, var(--vscode-inputValidation-infoBackground));
+  border-bottom: 1px solid var(--vscode-inputValidation-infoBorder, var(--border));
+}
+
+.vscode-problem .vscode-update {
+  border: 1px solid var(--vscode-inputValidation-infoBorder, var(--border));
+  align-self: stretch;
+}
+
+.vscode-update > span {
+  flex: 1;
+}
+
+.vscode-update__versions {
+  color: var(--muted);
+}
+
+.vscode-update__error {
+  color: var(--vscode-errorForeground);
+}
+
 /* The extension's page while it looks for the backend, before the UI loads */
 .vscode-loading {
   padding: 16px;

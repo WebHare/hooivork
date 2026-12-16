@@ -2,7 +2,8 @@
    what the extension put in the page */
 
 import { vscode } from "./transport.ts"; //first: see there
-import { isFromExtension, type ExtensionMessage, type WebviewSetup } from "../../shared/webview.ts";
+import { useSyncExternalStore } from "react";
+import { isFromExtension, type ExtensionMessage, type ExtensionStatus, type WebviewSetup } from "../../shared/webview.ts";
 import type { ConversationLink } from "../../shared/links.ts";
 import { setFileOpener } from "../editor.ts";
 import { setConfirmer } from "../confirm.ts";
@@ -25,6 +26,15 @@ window.addEventListener("message", (event: MessageEvent<ExtensionMessage>) => {
   if (msg.type === "confirmed") {
     pendingConfirms.get(msg.id)?.(msg.ok);
     pendingConfirms.delete(msg.id);
+  }
+  if (msg.type === "extensionStatus") {
+    extensionStatus = msg.status;
+    extensionUpdate = { busy: false, error: "", done: false };
+    notifyExtension();
+  }
+  if (msg.type === "extensionUpdated") {
+    extensionUpdate = { busy: false, error: msg.error, done: !msg.error };
+    notifyExtension();
   }
   if (msg.type === "chatLogSaved") {
     pendingSaves.get(msg.id)?.(msg.error);
@@ -66,4 +76,32 @@ export function chooseWorkspace() {
 export function onSelectConversation(listener: (convId: string) => void) {
   selectListeners.add(listener);
   return () => void selectListeners.delete(listener);
+}
+
+/** How the extension compares with the backend: from the setup, then as the extension tells after reconnecting */
+let extensionStatus: ExtensionStatus | null = setup.extensionStatus ?? null;
+/** Where updating the extension is: busy, failed (error) or installed (done, the window must be reloaded) */
+let extensionUpdate = { busy: false, error: "", done: false };
+const extensionListeners = new Set<() => void>();
+let extensionSnapshot = { status: extensionStatus, update: extensionUpdate };
+
+function notifyExtension() {
+  extensionSnapshot = { status: extensionStatus, update: extensionUpdate };
+  for (const listener of extensionListeners)
+    listener();
+}
+
+/** How the extension compares with the backend, and where updating it is */
+export function useExtensionStatus() {
+  return useSyncExternalStore(listener => {
+    extensionListeners.add(listener);
+    return () => void extensionListeners.delete(listener);
+  }, () => extensionSnapshot);
+}
+
+/** Update the extension to the backend's build (answered with extensionUpdated) */
+export function updateExtension() {
+  extensionUpdate = { busy: true, error: "", done: false };
+  notifyExtension();
+  vscode.postMessage({ type: "updateExtension" });
 }

@@ -221,10 +221,14 @@ Before it opens the file, it makes sure Hooivork's VS Code extension is installe
 
 Its settings page has a button **Reinstall the extension in VS Code** (a settings action), for when VS Code should
 get the extension again although it has this version, eg. after you changed its UI while developing (the version
-only changes with a new Hooivork, so Open in VS Code doesn't install it then):
+only changes with a new Hooivork, so Open in VS Code doesn't install it then). The extension's view offers the same
+itself, with **Update** when it is out of date (see "Keeping it up to date" in
+[vscode-extension.md](vscode-extension.md)); this button is for when you want it through the command line tool, or
+in an editor whose view isn't loaded:
 
 - When Hooivork runs from a checkout (`vscode-extension/src/` is there), it first builds the `.vsix` from the
-  sources with `npm run build:vsix`, so it never installs a `.vsix` that is older than the sources. If the build
+  sources with `npm run build:vsix` (`buildExtension` in `src/server/vscodeextension.ts`, shared with the view's
+  Update), so it never installs a `.vsix` that is older than the sources. If the build
   fails, it shows the end of its output and installs nothing. The npm package has no sources and doesn't build.
 - It always installs the `.vsix` with the command line tool from the settings (`--install-extension <vsix>
   --force`), without asking which version VS Code has.

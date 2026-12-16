@@ -15,17 +15,56 @@ import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useN
 import { askConfirm } from "../confirm.ts";
 import { useStoredState } from "../storedstate.ts";
 import { setConversationLinkOpener } from "../links.ts";
-import { chooseWorkspace, onSelectConversation, openInBrowser, setup } from "./host.ts";
+import { chooseWorkspace, onSelectConversation, openInBrowser, setup, updateExtension, useExtensionStatus } from "./host.ts";
 
 export function WorkspaceView() {
+  const { status } = useExtensionStatus();
+  //Another protocol than the backend's: the workspace can't be shown, only the update
+  if (status?.incompatible)
+    return (
+      <div className="app vscode-problem">
+        <ExtensionStatusBar />
+      </div>
+    );
   if (!setup.workspaceId)
     return (
       <div className="app vscode-problem">
+        <ExtensionStatusBar />
         <p>{setup.problem || "This window isn't a Hooivork workspace."}</p>
         <button className="primary" onClick={chooseWorkspace}>Choose a workspace…</button>
       </div>
     );
   return <WorkspaceContent workspaceId={setup.workspaceId} />;
+}
+
+/** Says when the extension is out of date (or newer than the backend), with Update. See "Keeping it up to date" in
+    doc/vscode-extension.md */
+function ExtensionStatusBar() {
+  const { status, update } = useExtensionStatus();
+  if (!status)
+    return null;
+  const versions = `This extension: ${status.extensionVersion}. Hooivork: ${status.backendVersion}.`;
+  if (status.state === "backendOlder")
+    return (
+      <div className="vscode-update" role="status">
+        <span>
+          {status.incompatible ? "This extension is newer than Hooivork and can't work with it. " : "This extension is newer than Hooivork. "}
+          Restart or update Hooivork. <span className="vscode-update__versions">{versions}</span>
+        </span>
+      </div>
+    );
+  return (
+    <div className="vscode-update" role="status">
+      <span>
+        {update.done ? "The extension was updated. Reload the window to use it. "
+          : status.incompatible ? "This extension is too old for Hooivork: update it to show the workspace. "
+            : "This extension is out of date. "}
+        <span className="vscode-update__versions">{versions}</span>
+        {update.error && <span className="vscode-update__error"> {update.error}</span>}
+      </span>
+      {!update.done && <button className="primary" disabled={update.busy} onClick={updateExtension}>{update.busy ? "Updating…" : "Update"}</button>}
+    </div>
+  );
 }
 
 function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
@@ -152,6 +191,7 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={chooseWorkspace} title="Show another Hooivork workspace in this window">Workspace…</button>
       </header>
+      <ExtensionStatusBar />
       {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
 
       {narrow

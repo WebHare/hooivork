@@ -3,6 +3,7 @@
    the token as its cookie, so to the backend they look like the browser's (see "Access control" in
    doc/architecture.md). No VS Code API here, so this can be tested with plain Node */
 
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -10,6 +11,7 @@ import WebSocket from "ws";
 import * as YAML from "yaml";
 import { chatLogPath, fileNameOfAttachment } from "../../src/shared/chatlog.ts";
 import { conversationHash, parseConversationHash, type ConversationLink } from "../../src/shared/links.ts";
+import { compareExtension, webviewProtocol, type ExtensionBuild, type ExtensionStatus } from "../../src/shared/webview.ts";
 
 /** The default port of the backend, as in src/server/config.ts */
 const defaultPort = 7775;
@@ -146,4 +148,26 @@ export function connectBackend(backend: BackendAddress, handlers: SocketHandlers
       ws.close();
     }
   };
+}
+
+/** The extension's own build, from dist/build.json in `extensionDir` (stamped by npm run build:vscode). Without it
+    (eg. an extension in development that was bundled by hand) only the version and protocol are known */
+export function readOwnBuild(extensionDir: string, version: string): ExtensionBuild {
+  let buildId = "";
+  try {
+    buildId = String((JSON.parse(readFileSync(path.join(extensionDir, "dist", "build.json"), "utf8")) as { buildId?: unknown }).buildId ?? "");
+  } catch {
+    //not stamped
+  }
+  return { version, buildId, protocol: webviewProtocol };
+}
+
+/** How the extension (`own`) compares with the build the backend expects. null when it is up to date, or when that
+    can't be told: the backend can't be reached, or it is from before getExtensionInfo */
+export async function checkExtension(backend: BackendAddress, own: ExtensionBuild): Promise<ExtensionStatus | null> {
+  const response = await callBackend(backend, "getExtensionInfo", "null", 30_000);
+  const expected = (response.body as { result?: Partial<ExtensionBuild> } | null)?.result;
+  if (response.status !== 200 || !expected || typeof expected.version !== "string")
+    return null;
+  return compareExtension(own, { version: expected.version, buildId: String(expected.buildId ?? ""), protocol: Number(expected.protocol) || 0 });
 }

@@ -8,9 +8,9 @@ import { existsSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import type { ExtensionMessage, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
+import type { ExtensionBuild, ExtensionMessage, ExtensionStatus, WebviewMessage, WebviewSetup } from "../../src/shared/webview.ts";
 import type { ServerMessage } from "../../src/shared/protocol.ts";
-import { browserUrl, callBackend, connectBackend, fetchChatLog, findBackend, getHomeDir, type BackendAddress } from "./backend.ts";
+import { browserUrl, callBackend, checkExtension, connectBackend, fetchChatLog, findBackend, getHomeDir, readOwnBuild, type BackendAddress } from "./backend.ts";
 import { matchWorkspaces, workspaceIdFromWorkspaceFile, type WorkspaceFolders } from "./workspace.ts";
 
 const viewType = "hooivork.workspace";
@@ -45,8 +45,8 @@ async function listWorkspaceFolders(backend: BackendAddress): Promise<WorkspaceF
   }));
 }
 
-async function call<T>(backend: BackendAddress, method: string, params: unknown): Promise<T> {
-  const response = await callBackend(backend, method, JSON.stringify(params));
+async function call<T>(backend: BackendAddress, method: string, params: unknown, timeoutMs?: number): Promise<T> {
+  const response = await callBackend(backend, method, JSON.stringify(params), timeoutMs);
   const body = (response.body ?? {}) as { result?: unknown; error?: string };
   if (response.status !== 200)
     throw new Error(body.error ?? `Hooivork's ${method} failed (${response.status})`);
@@ -69,9 +69,15 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
   /** The conversations that wanted you since you last looked at the view: the count in the view's badge */
   private notified = new Set<string>();
   private windowState: vscode.Disposable;
+  /** This extension's build, compared with the backend's */
+  private ownBuild: ExtensionBuild;
+  /** How it compares, as the view last heard. null: up to date */
+  private extensionStatus: ExtensionStatus | null = null;
+  private updating = false;
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
+    this.ownBuild = readOwnBuild(context.extensionPath, String((context.extension.packageJSON as { version?: unknown }).version ?? ""));
     this.windowState = vscode.window.onDidChangeWindowState(() => this.clearIfLooking());
   }
 
@@ -104,6 +110,9 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
     try {
       this.backend = await findBackend(homeDir());
       setup.origin = this.backend.origin;
+      this.extensionStatus = await checkExtension(this.backend, this.ownBuild);
+      if (this.extensionStatus)
+        setup.extensionStatus = this.extensionStatus;
       this.workspaceId = setup.workspaceId = await this.findWorkspace(this.backend);
       if (!setup.workspaceId)
         setup.problem = "This window isn't one of your Hooivork workspaces. Open it with Open in VS Code in Hooivork, or choose the workspace to show here.";
@@ -181,7 +190,11 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
         }
         const socketId = msg.socketId;
         this.sockets.set(socketId, connectBackend(this.backend, {
-          onOpen: () => this.post({ type: "socket.open", socketId }),
+          onOpen: () => {
+            this.post({ type: "socket.open", socketId });
+            //(Re)connected, eg. after the backend restarted: it may be another build now
+            void this.recheckExtension();
+          },
           onMessage: data => {
             this.notify(data);
             this.post({ type: "socket.message", socketId, data });
@@ -218,12 +231,57 @@ class WorkspaceViewProvider implements vscode.WebviewViewProvider, vscode.Dispos
         this.post({ type: "chatLogSaved", id: msg.id, error });
         break;
       }
+      case "updateExtension":
+        void this.updateExtension();
+        break;
       case "openInBrowser": {
         const url = this.backend && typeof msg.workspaceId === "string" && typeof msg.convId === "string" ? browserUrl(this.backend, msg) : null;
         if (url)
           void vscode.env.openExternal(vscode.Uri.parse(url, true));
         break;
       }
+    }
+  }
+
+  /** Compare the extension with the backend again, and tell the view when that changed */
+  private async recheckExtension() {
+    if (!this.backend)
+      return;
+    const status = await checkExtension(this.backend, this.ownBuild);
+    if (JSON.stringify(status) === JSON.stringify(this.extensionStatus))
+      return;
+    this.extensionStatus = status;
+    this.post({ type: "extensionStatus", status });
+  }
+
+  /** Update the extension: the backend gives the .vsix of its build (building it first in a checkout), which VS Code
+      installs. The new code only runs after the window is reloaded */
+  private async updateExtension() {
+    if (this.updating)
+      return;
+    this.updating = true;
+    try {
+      const backend = this.backend;
+      if (!backend)
+        throw new Error("Hooivork isn't reachable");
+      const prepared = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: "Updating the Hooivork extension…" },
+        async () => {
+          const result = await call<{ vsixPath?: unknown; version?: unknown }>(backend, "prepareExtension", null, 6 * 60_000);
+          //Only a packaged extension, by its absolute path
+          if (typeof result.vsixPath !== "string" || !path.isAbsolute(result.vsixPath) || !result.vsixPath.endsWith(".vsix"))
+            throw new Error("Hooivork didn't give a packaged extension");
+          await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(result.vsixPath));
+          return result;
+        });
+      this.post({ type: "extensionUpdated", error: "" });
+      const choice = await vscode.window.showInformationMessage(`The Hooivork extension was updated to ${String(prepared.version)}. Reload the window to use it.`, "Reload Window");
+      if (choice)
+        await vscode.commands.executeCommand("workbench.action.reloadWindow");
+    } catch (e) {
+      this.post({ type: "extensionUpdated", error: `Cannot update the Hooivork extension: ${(e as Error).message}` });
+    } finally {
+      this.updating = false;
     }
   }
 
