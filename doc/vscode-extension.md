@@ -148,7 +148,43 @@ the VS Code plugin's **Open in VS Code** installs it into VS Code when VS Code d
 
 The extension always has Hooivork's own version: `npm version` runs `scripts/syncversion.ts`, which writes it into
 `vscode-extension/package.json`, and a test checks they're the same. So a new Hooivork brings a new extension, and
-the next Open in VS Code installs it.
+the next Open in VS Code installs it. The view also notices by itself, see below.
+
+## Keeping it up to date
+
+The view tells you when the extension doesn't match the backend, and updates it on request. This works without the
+VS Code plugin, also in a window that wasn't opened with Open in VS Code, and also in a checkout, where the version
+doesn't change between releases.
+
+- **Every build has a stamp.** `npm run build:vscode` writes `vscode-extension/dist/build.json`
+  (`scripts/stampvscode.ts`): Hooivork's version, a **build id** and the **webview protocol**. The build id is a hash
+  of the extension's sources (`src/client/`, `src/shared/`, `vscode-extension/src/`, `vscode-extension/package.json`
+  and `vite.vscode.config.ts`, see `extensionBuildId` in `src/server/vscodeextension.ts`), so every change to them
+  gives another one, also without a new version. `build:vsix` copies the stamp next to the `.vsix`
+  (`dist/vscode/build.json`).
+- **The backend says which build goes with it** (`getExtensionInfo`): in a checkout the build id of its sources as
+  they are now, in the npm package the stamp of its `.vsix`.
+- **The extension compares** its own stamp with that when the view loads (also after **Hooivork: Reload**) and
+  every time its WebSocket (re)connects, eg. after the backend restarted with a new version. When they differ the
+  view shows a bar below the toolbar with both versions:
+  - **Out of date** (an older version, or the same version with another build id): with **Update**.
+  - **Newer than Hooivork** (the backend wasn't restarted after an update, or is another installation): it says to
+    restart or update Hooivork. Updating the extension wouldn't help, so there is no Update.
+  - Without a build id on either side (eg. an extension in development that wasn't bundled by `build:vscode`) only
+    the version and the protocol are compared.
+- **Update** asks the backend for its `.vsix` (`prepareExtension`). In a checkout the backend first builds it
+  (`npm run build:vsix`) when it is missing or its stamp isn't the build of the sources, which can take a minute;
+  the view shows a progress notification meanwhile. The extension installs it with VS Code's own
+  `workbench.extensions.installExtension`, so this needs neither the plugin nor VS Code's command line tool, and then
+  offers **Reload Window**: VS Code keeps running the old code until the window is reloaded. It only installs a
+  `.vsix` by an absolute path that the backend gave, never one from the webview. Other windows that show Hooivork
+  keep their bar until they are reloaded too.
+- **The webview protocol** (`webviewProtocol` in `src/shared/webview.ts`) is the version of what the extension
+  expects of the backend's API and WebSocket messages. Raise it when a change to the backend breaks an extension
+  built before it, eg. an API call the view uses is removed or takes other parameters. Changes that don't break it
+  need no new number: the build id already marks the extension as out of date. When the protocols differ, the view
+  doesn't show the workspace at all, only the bar (with Update when the extension is the older one), since the UI
+  could fail in odd ways against an API it doesn't know.
 
 ## Building and trying it
 
@@ -161,9 +197,10 @@ and bundles the extension with esbuild into `vscode-extension/dist/extension.cjs
 build:vsix` does that and packages the result into `dist/vscode/hooivork-vscode.vsix`.
 
 The webview's UI doesn't hot-reload like the browser's: VS Code runs the installed copy. After a change to the UI
-(also in shared components like the chat), use **Reinstall the extension in VS Code** on the plugin's settings page,
-which in a checkout builds it (`npm run build:vsix`) and installs it (see "The VS Code plugin" in [plugins.md](plugins.md)), and **Developer: Reload
-Window** in VS Code. Open in VS Code doesn't do this by itself, as the version stays the same.
+(also in shared components like the chat), the view says it is out of date the next time it loads or reconnects (or
+use **Hooivork: Reload**): **Update** builds the extension from the checkout and installs it, then reload the window.
+**Reinstall the extension in VS Code** on the plugin's settings page does the same with VS Code's command line tool
+(see "The VS Code plugin" in [plugins.md](plugins.md)). Open in VS Code doesn't, as the version stays the same.
 
 To try it, open `vscode-extension/` as an extension in development: `code --extensionDevelopmentPath=$PWD/vscode-extension`,
 or F5 with a launch configuration of type `extensionHost`. To keep it away from your real Hooivork, start a second

@@ -10,12 +10,13 @@
    windows that have it open follow. See doc/plugins.md and doc/vscode-extension.md */
 
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Plugin, PluginSettingField } from "../../server/plugins.ts";
+import { buildExtension, hooivorkVersion, isCheckout, vsixPath } from "../../server/vscodeextension.ts";
+export { extensionBuild, vsixPath } from "../../server/vscodeextension.ts";
 import { parseSettingsYaml } from "../../shared/settingsyaml.ts";
 
 const execFileAsync = promisify(execFile);
@@ -100,30 +101,8 @@ const defaultCli = process.platform === "darwin" && existsSync(macCli) ? [macCli
 /** The extension's id in VS Code: <publisher>.<name> of vscode-extension/package.json */
 export const extensionId = "webhare.hooivork-vscode";
 
-/** The package's root: this file is src/plugins/vscode/index.ts in a checkout, dist/plugins/vscode/index.js in the
-    npm package */
-const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-/** The packaged extension, made by npm run build. Not there in a checkout that wasn't built */
-export const vsixPath = path.join(packageRoot, "dist", "vscode", "hooivork-vscode.vsix");
 /** The extension has Hooivork's version (npm version keeps them the same) */
-const hooivorkVersion = String((JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")) as { version: unknown }).version);
-
-/** In a checkout (not the npm package) the extension's sources are there, and Reinstall builds the .vsix from them
-    first: otherwise it would install whatever was built last, which is easily older than the sources */
-const isCheckout = existsSync(path.join(packageRoot, "vscode-extension", "src"));
-/** How Reinstall builds the .vsix in a checkout, run in the package's root. Tests replace it */
-export const extensionBuild = { command: ["npm", "run", "build:vsix"] };
-
-/** Build the .vsix from the checkout's sources */
-async function buildExtension() {
-  const [cmd, ...args] = extensionBuild.command;
-  try {
-    await execFileAsync(cmd, args, { cwd: packageRoot, timeout: 300_000, maxBuffer: 16 * 1024 * 1024 });
-  } catch (e) {
-    const output = ((e as { stderr?: string }).stderr || (e as { stdout?: string }).stdout || (e as Error).message).trim();
-    throw new Error(`Building the extension ('${extensionBuild.command.join(" ")}') failed: ${output.split("\n").slice(-15).join("\n")}`);
-  }
-}
+const version = hooivorkVersion();
 
 /** The versions of the extension known to be installed, by the CLI that was asked, so it is only checked once */
 const installed = new Map<string, string>();
@@ -220,9 +199,9 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
             await buildExtension();
           if (!existsSync(vsixPath))
             throw new Error(`There is no packaged extension at ${vsixPath}. Build it first with npm run build:vsix`);
-          await installExtension(cli, vsixPath, hooivorkVersion);
+          await installExtension(cli, vsixPath, version);
           const built = statSync(vsixPath).mtime.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
-          return `${isCheckout ? "Built and installed" : "Installed"} version ${hooivorkVersion} (built ${built}). Run Developer: Reload Window in the VS Code windows that show Hooivork to load it.`;
+          return `${isCheckout ? "Built and installed" : "Installed"} version ${version} (built ${built}). Run Developer: Reload Window in the VS Code windows that show Hooivork to load it.`;
         }
       }
     ],
@@ -244,7 +223,7 @@ export function createPlugin(settings: Record<string, unknown>): Plugin {
           //A checkout that wasn't built has no extension to install: open it without
           let installError = "";
           if (autoInstall && existsSync(vsixPath))
-            await ensureExtension(cli, vsixPath, hooivorkVersion).catch((e: Error) => installError = e.message);
+            await ensureExtension(cli, vsixPath, version).catch((e: Error) => installError = e.message);
           try {
             await execFileAsync(command[0], [...command.slice(1), file], { timeout: 15_000 });
           } catch (e) {

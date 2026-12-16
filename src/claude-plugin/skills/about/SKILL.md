@@ -131,7 +131,9 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   `hooivork run <macro> [text]`.
 - **Plugins** (Settings › Plugins): WebHare (folder types for the platform and modules), VS Code and Nova (open files
   in that editor, open a workspace in VS Code).
-- **VS Code extension.** Shows one workspace inside VS Code, on the same backend.
+- **VS Code extension.** Shows one workspace inside VS Code, on the same backend. When it is out of date (an
+  older or different build than the backend's) its view shows a bar with **Update**, which installs the matching
+  build; then reload the VS Code window.
 - **Listeners.** Extra addresses, eg. a VPN name, to reach Hooivork from another device.
 - **Settings** include the defaults for new conversations, how tool calls and thinking are shown, and the model and
   MCP tools that blocker checks may use.
