@@ -28,6 +28,13 @@ test("The model's answer is parsed, and anything unexpected counts as done", () 
   assert.deepEqual(parseOutcome(""), { kind: "done", summary: "" });
   assert.deepEqual(parseOutcome("I think the assistant asks a QUESTION"), { kind: "done", summary: "" });
   assert.deepEqual(parseOutcome("QUESTION\nWhich branch to use"), { kind: "done", summary: "" }, "the verdict must come last");
+  assert.deepEqual(parseOutcome("Rerun the failed job now? QUESTION"), { kind: "question", summary: "Rerun the failed job now?" }, "no line break before the verdict");
+  assert.deepEqual(parseOutcome("Log in with glab auth login / QUESTION"), { kind: "question", summary: "Log in with glab auth login" });
+  assert.deepEqual(parseOutcome("Log in to GitLab\n**QUESTION**"), { kind: "question", summary: "Log in to GitLab" });
+  assert.deepEqual(parseOutcome("line 1: Log in to GitLab\nline 2: QUESTION"), { kind: "question", summary: "Log in to GitLab" });
+  assert.deepEqual(parseOutcome("The assistant can't push yet.\n\nLog in to GitLab\nQUESTION"), { kind: "question", summary: "Log in to GitLab" }, "reasoning before it is ignored");
+  assert.deepEqual(parseOutcome("- / QUESTION"), { kind: "done", summary: "" });
+  assert.deepEqual(parseOutcome("- DONE"), { kind: "done", summary: "" });
   const long = parseOutcome("word ".repeat(50) + "\nQUESTION");
   assert.ok(long.summary.length <= 80 && long.summary.endsWith("…"));
 });
