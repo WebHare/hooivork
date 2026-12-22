@@ -65,6 +65,9 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     ends (see "Archiving" below).
   - `report_open_question` tells that Claude's turn ends waiting for you, with what it waits for in a few words:
     the status Has a question (see "What Claude wants after a turn" below).
+  - `about_hooivork` tells which Hooivork runs: its version, the Node.js version, the data folder and when the backend
+    started, the same as the About page (see [settings.md](settings.md)). So Claude can answer which version you use,
+    or whether an update or restart took effect.
   - `restart_hooivork` asks you to restart Hooivork's backend, with a `reason`: for when Claude works on Hooivork's
     own source and a backend change only takes effect after a restart. Every browser shows a dialog for it, and you
     decide (see "Restarting the backend" in [architecture.md](architecture.md)). The tool call waits for your
@@ -75,7 +78,7 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, `show_page` only shows a
   page, in which you decide what to do, the todo tools only
   change the workspace's todo list, which you see and can change right away, `list_workspaces` and
-  `list_conversations` only read, `add_work_location` only lists a checkout, which you can forget again,
+  `list_conversations` only read, as does `about_hooivork`, `add_work_location` only lists a checkout, which you can forget again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, archiving can be
   undone with Unarchive, and `restart_hooivork` only asks: you restart or cancel in its dialog. They are also in the SDK's `allowedTools`:
   in auto mode Claude Code's classifier decides before `canUseTool` would be asked, and it refused eg.
@@ -283,7 +286,8 @@ skill for that: **`hooivork:about`** (`skills/about/SKILL.md`).
   asks what it can do, or what Hooivork is or offers. The skill's description says the same, for when Claude picks
   skills by themselves.
 - It describes, for Claude: what Hooivork is, its main point first (the overview of which conversations need the
-  user: the statuses, the waiting count, and why Claude's `report_open_question` and blockers matter for it), workspaces and their folders, Hooivork's tools, what the user can do in
+  user: the statuses, the waiting count, and why Claude's `report_open_question` and blockers matter for it), workspaces and their folders, Hooivork's tools, how to
+  tell which version runs (`about_hooivork`), what the user can do in
   the chat (Hooivork's own slash commands, sending while Claude works, the meters, statuses), macros, plugins, the
   VS Code extension, and what Claude can't do here. It is a summary: the details stay in `doc/`. **Keep it up to
   date** when a feature that Claude or the user would want to know about is added, changed or removed.
@@ -1283,7 +1287,8 @@ work.
   hooks) or a saved session (`persistSession: false`), in the system's temporary folder. It takes about 2 seconds
   and costs a fraction of a cent, so the status is Done for a moment before it becomes Has a question.
 - The model first writes what Claude wants in at most 10 words, in the language of Claude's message (or "-" if it
-  wants nothing), and then QUESTION or DONE. The verdict comes last so that it follows from what the model just
+  wants nothing), and then QUESTION or DONE on a line of its own (also understood at the end of the same line, after
+  punctuation: Haiku sometimes forgets the line break). Reasoning it writes before those two lines is ignored. The verdict comes last so that it follows from what the model just
   wrote: with the verdict first, it sometimes answered QUESTION and then wrote "Nothing; the assistant is reporting
   completed work." A QUESTION whose summary still says there is nothing to answer ("-", "Nothing; ...", "None",
   "completed work", "not waiting") counts as DONE. QUESTION: Claude paused in the middle of the work and the next step waits for you. It asks

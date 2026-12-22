@@ -249,6 +249,25 @@ test("The work location tool is allowed without asking", async () => {
   assert.deepEqual(live.requests, []);
 });
 
+test("about_hooivork tells what the About page shows, without asking", async () => {
+  let answer: PermissionResult | undefined;
+  const { runner, convId, api } = await setup(async function* (turn) {
+    answer = await turn.ask("mcp__hooivork__about_hooivork", {});
+    yield resultMessage();
+  });
+  const live = await until(runner, convId, ended);
+  assert.equal(answer?.behavior, "allow");
+  assert.deepEqual(live.requests, []);
+
+  const about = await api.getAbout();
+  const { aboutTool } = await import("../src/server/tools.ts");
+  const result = await aboutTool().handler({}, {});
+  assert.deepEqual(result.content, [{
+    type: "text",
+    text: `Version: ${about.version}\nNode.js: ${process.version}\nData folder: ${home}\nBackend started: ${new Date(about.startedAt).toString()}`
+  }]);
+});
+
 test("The workspace tools are allowed without asking", async () => {
   const answers: PermissionResult[] = [];
   const { runner, convId } = await setup(async function* (turn) {

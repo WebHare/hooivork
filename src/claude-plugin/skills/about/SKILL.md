@@ -1,6 +1,6 @@
 ---
 name: about
-description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, todo lists, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, or how to get something done in Hooivork.
+description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, todo lists, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
 ---
 
 # About Hooivork
@@ -73,7 +73,16 @@ Hooivork gives you an MCP server named `hooivork`. The tools below never need pe
 | `report_open_question` | Tell Hooivork your turn ends waiting for the user, shown in the conversation's status |
 | `add_work_location` | Report a git worktree or clone you made for this conversation, so the user sees its changes |
 | `archive_conversation` | Archive or unarchive a conversation (this one, or any other in any workspace), only when the user asks for it |
+| `about_hooivork` | Which Hooivork runs: its version, the Node.js version, the data folder and when the backend started |
 | `restart_hooivork` | Ask the user to restart Hooivork's backend, only when you changed Hooivork's own backend code |
+
+## Which Hooivork runs
+
+When the user asks which version of Hooivork this is, where it keeps its data, when it was started, or whether an
+update or restart took effect, call `about_hooivork` and report what it says. The values are those of the backend that
+runs now, so call it again rather than repeating an earlier answer, and don't take them from a checkout's
+`package.json` or from this page. The user finds the same details in Settings › About. Never write in the data folder:
+it belongs to Hooivork.
 
 ## The conversation's browser
 
