@@ -3,6 +3,7 @@
 import "./transport.ts";
 import "./host.ts";
 import "../browsermenu.ts";
+import "../copywithoutcolors.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceView } from "./WorkspaceView.tsx";

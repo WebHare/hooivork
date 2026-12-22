@@ -41,6 +41,15 @@ then scrolls (`autogrow.ts`). Dragging its corner sizes it by hand until you typ
 "Stop" in [conversations.md](conversations.md)). Escape does nothing there when no turn runs. Escape in a dialog or a menu
 is unchanged.
 
+### Copying text
+
+Text you copy anywhere in the UI (also in the VS Code extension) never carries Hooivork's looks: no colours, backgrounds
+or fonts, so what you copy in dark mode isn't pasted as a dark area with light text. Its structure stays: paragraphs,
+lists, tables, links, bold and code are pasted as such in a program that supports them, in that program's own style.
+Line breaks and spaces stay as you see them, and what isn't visible (eg. the inside of a collapsed tool call) or isn't
+text (buttons, icons) isn't copied. The plain text is what the browser makes of the selection. See
+`copywithoutcolors.ts`. Text fields are left to the browser, which copies plain text from them.
+
 ### The waiting count
 
 The browser tab shows how many conversations, across all workspaces, wait for you. So you can see that
