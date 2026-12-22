@@ -29,7 +29,7 @@ import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
 import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
-import { getBaseUrl, homeDir, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
+import { getBaseUrl, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, revealFile, type FileDiff, type FileView } from "./filelinks.ts";
 import type { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
@@ -46,9 +46,10 @@ import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
 import { addTodo, listTodos } from "./todos.ts";
 import { addNewConversationDraft, describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { applyListOrder, conversationDefaultOrder, getListOrder, resetListOrder, workspaceDefaultOrder } from "./order.ts";
-import { canRestart, dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
+import { getAbout } from "./about.ts";
+import { dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
 import type { RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
@@ -349,10 +350,6 @@ export interface AccountInfo {
   statusError: string;
 }
 
-/** Hooivork's version, from its package.json (one level above src/ or dist/) */
-const hooivorkVersion = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
-const backendStarted = new Date().toISOString();
-
 /** The files to store with a message: the user's own (`files`), then those of the messages from other conversations
     that go along with it */
 function withOutgoingFiles(files: CheckedFile[], outgoing: OutgoingInboxMessage[]): CheckedFile[] {
@@ -476,15 +473,7 @@ export function createAPI(services: Services) {
 
     /** About Hooivork, for the About page of the Settings dialog */
     async getAbout() {
-      return {
-        version: hooivorkVersion,
-        nodeVersion: process.version,
-        dataDir: homeDir,
-        /** When this backend process started (ISO): it changes when the backend restarts */
-        startedAt: backendStarted,
-        /** Whether the backend can restart itself, see restartBackend */
-        canRestart: canRestart()
-      };
+      return getAbout();
     },
 
     /** For the welcome page shown while there are no workspaces (see doc/ui.md): the user's home folder, and
