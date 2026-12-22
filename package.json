@@ -1,6 +1,6 @@
 {
   "name": "hooivork",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Manage workspaces and the Claude Code conversations working on them, in the browser",
   "keywords": [
     "claude",

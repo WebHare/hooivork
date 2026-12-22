@@ -1,7 +1,7 @@
 {
   "name": "hooivork-electron",
   "productName": "Hooivork",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Hooivork in a window of its own, with the conversations' browsers as native views (see doc/electron.md)",
   "author": "WebHare bv",
