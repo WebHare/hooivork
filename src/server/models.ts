@@ -36,7 +36,8 @@ interface ModelInfo extends ModelPrices {
 const k200 = 200_000;
 const m1 = 1_000_000;
 
-/** By model id prefix: the longest one that matches counts, so "claude-opus-4-5" goes before "claude-opus-4" */
+/** By model id prefix: the longest one that matches counts, so "claude-opus-4-5" goes before "claude-opus-4". Add a
+    new version as soon as it comes out: until then it silently gets the prices of an older entry of its family */
 const models: Record<string, ModelInfo> = {
   "claude-fable-5-2": { input: 8, output: 40, cacheRead: 0.2, contextWindow: m1 },
   "claude-mythos-5-2": { input: 8, output: 40, cacheRead: 0.2, contextWindow: m1 },
@@ -44,6 +45,7 @@ const models: Record<string, ModelInfo> = {
   "claude-mythos-5-1": { input: 10, output: 50, cacheRead: 0.25, contextWindow: m1 },
   "claude-fable-5": { input: 10, output: 50, cacheRead: 1, contextWindow: m1 },
   "claude-mythos-5": { input: 10, output: 50, cacheRead: 1, contextWindow: m1 },
+  "claude-opus-5-6": { input: 4, output: 20, cacheRead: 0.2, contextWindow: m1 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, contextWindow: m1 },
   "claude-opus-5": { input: 5, output: 25, cacheRead: 0.5, contextWindow: m1 },
   "claude-opus-4-8": { input: 5, output: 25, cacheRead: 0.5, contextWindow: m1 },
@@ -52,6 +54,7 @@ const models: Record<string, ModelInfo> = {
   "claude-opus-4-5": { input: 5, output: 25, cacheRead: 0.5, contextWindow: k200 },
   "claude-opus-4-1": { input: 15, output: 75, cacheRead: 1.5, contextWindow: k200 },
   "claude-opus-4": { input: 15, output: 75, cacheRead: 1.5, contextWindow: k200 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.1, contextWindow: m1 },
   "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, contextWindow: m1 },
   "claude-sonnet-5": { input: 2, output: 10, cacheRead: 0.2, contextWindow: m1 },
   "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, contextWindow: m1 },

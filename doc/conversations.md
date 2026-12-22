@@ -986,7 +986,9 @@ the context meter's, so they survive a restart:
   prices (the table of models in `src/server/models.ts`, kept up to date by hand): input, output and cache reads at the model's own
   prices, cache writes at 1.25× the input price for 5 minutes and 2× for an hour (writes that don't tell their
   lifetime count as 5 minutes), twice as much in fast mode, and a model's higher prices above a prompt size where it
-  has them (Claude Haiku 5.5 above 100K tokens). Models are matched by the longest id prefix. Claude Code's own
+  has them (Claude Haiku 5.5 above 100K tokens). Models are matched by the longest id prefix, so a new version
+  of a model must be added to the table when it comes out: otherwise it matches an older entry of its family without a
+  warning (`claude-opus-5-6` would get the prices of `claude-opus-5`). Claude Code's own
   small requests on the side (eg. for titles and prompt suggestions) aren't in the transcript and aren't counted:
   compared with the cost Claude Code reports itself for the same run, the estimate came out 2–5% lower (and equal
   for sessions without such requests). On a subscription you

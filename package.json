@@ -45,7 +45,7 @@
     "version": "node scripts/syncversion.ts && git add vscode-extension/package.json electron/package.json"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.355",
     "@anthropic-ai/sdk": "^1.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@webhare/cli": "^0.600.0",
