@@ -4,6 +4,7 @@
 
 import type { NotifyMessage } from "../shared/protocol.ts";
 import { socket } from "./socket.ts";
+import { electron } from "./electron.ts";
 
 const storageKey = "hooivork.notifications";
 
@@ -74,22 +75,25 @@ function notificationOptions(body: string, tag: string): NotificationOptions {
 /** Show a notification right away, to try out whether notifications reach you. Resolves with what happened, as
     far as the browser tells: whether it handed the notification to the system, or why not */
 export function showTestNotification(): Promise<string> {
+  const browser = electron ? "The app" : "The browser";
   return new Promise(resolve => {
     let notification: Notification;
     try {
       notification = new Notification("Hooivork", notificationOptions("Notifications work. You'll get them while you aren't looking at Hooivork.", "hooivork-test"));
     } catch (e) {
-      resolve(`The browser refused to show it: ${(e as Error).message}`);
+      resolve(`${browser} refused to show it: ${(e as Error).message}`);
       return;
     }
-    const timer = setTimeout(() => resolve("The browser didn't report whether it showed the notification."), 5000);
+    const timer = setTimeout(() => resolve(`${browser} didn't report whether it showed the notification.`), 5000);
     notification.onshow = () => {
       clearTimeout(timer);
-      resolve("The browser passed it on to the system. If you didn't see it, the system hides it: on macOS, check System Settings > Notifications for this browser, and whether a Focus (Do Not Disturb) is on.");
+      resolve(`${browser} passed it on to the system. If you didn't see it, the system hides it: on macOS, check System Settings > Notifications for ${electron ? "Hooivork" : "this browser"}, and whether a Focus (Do Not Disturb) is on.`);
     };
     notification.onerror = () => {
       clearTimeout(timer);
-      resolve("The browser couldn't show it. Check whether notifications are allowed for this site and for the browser itself.");
+      resolve(electron
+        ? "The app couldn't show it. Check whether notifications are allowed for Hooivork in the system's settings."
+        : "The browser couldn't show it. Check whether notifications are allowed for this site and for the browser itself.");
     };
   });
 }

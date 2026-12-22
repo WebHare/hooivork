@@ -57,7 +57,9 @@ backend's stderr still also goes to the app's own stderr.
   - a link to a new window, or a popup, opening in the page itself (one page per conversation, as in the backend).
 - **The dock icon shows the waiting count**: the number of conversations that wait for you, as the favicon does in a
   browser (see doc/ui.md). The page passes it with `hooivorkElectron.setBadgeCount(count)`, the app sets it with
-  `app.setBadgeCount`.
+  `app.setBadgeCount`. On macOS that only works when Hooivork may show notifications (System Settings >
+  Notifications > Hooivork, with Badges on): without that permission macOS silently shows no badge, and there is no
+  way around it (`app.dock.setBadge` needs it too). See [faq.md](faq.md).
 - **The Browser tab places the view.** While the tab is shown, `BrowserPane` tells the app where its screen is
   (`hooivorkElectron.showBrowser(convId, rect)`) whenever the layout changes, and the app puts the view there. When
   the tab is hidden (the Chat tab, another conversation), or while a dialog or popup of Hooivork's own is open, which

@@ -2,9 +2,7 @@
    "(3) Hooivork", and as a badge on the favicon. An installed app also gets the number on its dock or taskbar icon,
    where the browser supports that, and so does the Electron app. See doc/ui.md */
 
-import type { HooivorkElectron } from "../shared/electron.ts";
-
-const electron = (window as { hooivorkElectron?: HooivorkElectron }).hooivorkElectron;
+import { electron } from "./electron.ts";
 
 const appName = "Hooivork";
 const iconUrl = "/icon.svg";
