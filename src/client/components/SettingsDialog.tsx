@@ -9,6 +9,7 @@ import { formatCommand, parseCommand } from "../../shared/commandline.ts";
 import { parseSettingsYaml } from "../../shared/settingsyaml.ts";
 import { api, type PluginInfo } from "../api.ts";
 import { updatePlugin, usePlugins } from "../plugins.ts";
+import { electron, thisBrowser } from "../electron.ts";
 import { getNotificationSupport, type NotificationSupport, isNotificationsOn, requestNotificationPermission, setNotificationsOn, showTestNotification } from "../notifications.ts";
 import { saveSettings, useSettings } from "../settings.ts";
 import { askToRestart, describeRestartImpact, useRestartImpact, waitForNewBackend } from "../restart.ts";
@@ -26,12 +27,21 @@ const sendKeyOptions: Array<{ value: Settings["sendKey"]; label: string }> = [
   { value: "enter", label: "Enter sends, Shift+Enter starts a new line" }
 ];
 
-const notificationHints: Record<NotificationSupport, string> = {
-  granted: "This setting is kept in this browser, not for every browser.",
-  default: "Your browser will ask whether Hooivork may show notifications. This setting is kept in this browser.",
-  denied: "Your browser blocks notifications from Hooivork. Allow them in the browser's settings for this site, then open Settings again.",
-  unsupported: "This browser can't show notifications for this page. Browsers only allow them for https pages or pages on localhost."
-};
+/** The hint below the notifications setting. In the Electron app the page has the permission already, but macOS
+    still decides whether it shows them (and the waiting count on the dock icon) */
+const notificationHints: Record<NotificationSupport, string> = electron
+  ? {
+    granted: `This setting is kept in this app, not for every browser.${isMac ? " macOS only shows them, and the number of conversations waiting for you on the dock icon, if Hooivork may show notifications in System Settings > Notifications." : ""}`,
+    default: "You'll be asked whether Hooivork may show notifications. This setting is kept in this app.",
+    denied: "Notifications from Hooivork are blocked. This setting is kept in this app.",
+    unsupported: "This app can't show notifications."
+  }
+  : {
+    granted: "This setting is kept in this browser, not for every browser.",
+    default: "Your browser will ask whether Hooivork may show notifications. This setting is kept in this browser.",
+    denied: "Your browser blocks notifications from Hooivork. Allow them in the browser's settings for this site, then open Settings again.",
+    unsupported: "This browser can't show notifications for this page. Browsers only allow them for https pages or pages on localhost."
+  };
 
 interface Page {
   key: string;
@@ -175,7 +185,7 @@ function GeneralSettings() {
         </select>
       </div>
       <div className="hint">
-        What a new conversation starts with. "Last used" keeps the last choice in the footer below the message box (remembered per browser). With any other value every new conversation starts with it: a different choice in the footer then only applies to the next conversation you start.
+        What a new conversation starts with. "Last used" keeps the last choice in the footer below the message box (remembered in {thisBrowser}). With any other value every new conversation starts with it: a different choice in the footer then only applies to the next conversation you start.
       </div>
     </fieldset>
     <fieldset className="field">

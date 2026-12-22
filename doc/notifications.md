@@ -23,6 +23,10 @@ until Hooivork offers them the first time you send a message.
   on to the system (its `show` event), that it couldn't show it (`error`), that it refused it (an exception), or
   nothing within 5 seconds. When the browser passed it on but you saw nothing, the operating system hides it: on
   macOS, check System Settings > Notifications for your browser, and Focus (Do Not Disturb).
+- **In the Electron app** the dialog and the test notification's result talk about "this app" instead of "this
+  browser", and the hint points to System Settings > Notifications > Hooivork on macOS: the page always has the
+  permission there, but macOS decides whether it shows the notifications, and the number of waiting conversations on
+  the dock icon (see [faq.md](faq.md)).
 - Browsers only allow notifications for secure pages: https, or http on `localhost` or `127.0.0.1` (Hooivork's
   default). Otherwise the dialog says notifications aren't available.
 

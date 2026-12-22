@@ -25,6 +25,8 @@ test("Prices are found by model id prefix, the longest one first", () => {
   assert.equal(getModelPrices("claude-opus-4-5-20251101")?.input, 5);
   assert.equal(getModelPrices("claude-opus-4-20250514")?.input, 15);
   assert.equal(getModelPrices("claude-sonnet-5-5")?.cacheRead, 0.1);
+  assert.equal(getModelPrices("claude-opus-5-6")?.cacheRead, 0.2, "not Opus 5's, which \"claude-opus-5\" would give");
+  assert.equal(getModelPrices("claude-sonnet-5-6")?.cacheRead, 0.1, "not Sonnet 5's");
   assert.equal(getModelPrices("gpt-5"), null);
 });
 

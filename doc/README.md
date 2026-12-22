@@ -14,4 +14,5 @@
 | [notifications.md](notifications.md) | Desktop notifications when a conversation wants you |
 | [vscode-extension.md](vscode-extension.md) | The VS Code extension: one workspace in a VS Code view, on the same backend |
 | [plugins.md](plugins.md) | Enabling plugins, the plugin interface, and the WebHare, VS Code and Nova plugins |
+| [faq.md](faq.md) | Frequently asked questions, eg. why the dock icon shows no badge |
 | [development.md](development.md) | Working on Hooivork: hot reloading, testing, known limitations, ideas |
