@@ -150,6 +150,10 @@ A React application (`src/client`), built by Vite.
 
 - **Production** (`npm start`, or `hooivork` when installed from npm): the backend serves the build in
   `dist/client` (made by `npm run build`).
+  After an update, opening Hooivork must show the new UI: the page is sent with `Cache-Control: no-cache`, so the
+  browser asks every time whether it changed (`createUIHandler` in `http.ts`). The files in `assets/` have a hash in
+  their name and stay in the cache. The Electron app also clears its cache when it starts, as versions before this
+  didn't send that header.
 - **Development** (`npm run dev`, the `--dev` flag): the backend starts the Vite dev server as a subprocess on a
   free port and passes every request that isn't for the API or `/ws` on to it, including Vite's own WebSocket for
   hot module reloading. The browser only ever talks to the backend's port, so access control covers the UI too.

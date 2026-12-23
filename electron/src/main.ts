@@ -228,7 +228,13 @@ function showWindow() {
     window = null;
     stop();
   });
-  void window.loadURL(hooivorkUrl);
+  /* The page of a version that didn't send a cache-control yet may still be in the cache, and would show the old UI
+     after an update */
+  const opened = window;
+  void window.webContents.session.clearCache().catch(() => { }).then(() => {
+    if (!opened.isDestroyed())
+      return opened.loadURL(hooivorkUrl);
+  });
 }
 
 /** Show the conversation's view where the Hooivork page asks, or keep it off-screen */
