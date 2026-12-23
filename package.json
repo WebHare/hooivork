@@ -38,6 +38,7 @@
     "build:electron": "esbuild electron/src/main.ts --bundle --platform=node --format=cjs --target=node22 --external:electron --outfile=electron/dist/main.cjs && esbuild electron/src/preload.ts --bundle --platform=node --format=cjs --target=node22 --external:electron --outfile=electron/dist/preload.cjs",
     "electron": "npm run build:electron && npm --prefix electron start --",
     "dist:app": "npm run build && npm run build:electron && scripts/stage-app.sh arm64 && npm --prefix electron run dist -- --arm64 -c.mac.identity=-",
+    "install:app": "node scripts/install-app.ts",
     "check": "tsc --noEmit && tsc --noEmit -p vscode-extension",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:live": "node --test --test-concurrency=1 \"test/live/*.live.ts\"",

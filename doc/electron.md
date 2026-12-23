@@ -164,6 +164,28 @@ while your own Hooivork runs:
 HOOIVORK_HOME=/tmp/hooivork-test electron/release/mac-arm64/Hooivork.app/Contents/MacOS/Hooivork --port 7823
 ```
 
+### Installing your own build
+
+```sh
+npm run install:app                  # build, then quit Hooivork, replace /Applications/Hooivork.app and start it again
+npm run install:app -- --on-quit     # build, and replace it when you quit Hooivork yourself
+```
+
+To use what is in your checkout (also uncommitted changes) as your daily Hooivork, without a release
+(`scripts/install-app.ts`):
+
+- The installed app is left alone until the new one is built, its signature is checked and it is copied next to the
+  installed one. When the build fails, nothing changes. When replacing it fails, the old app is put back and started.
+- **Quitting cuts off the running Claude turns.** With `--on-quit` you choose the moment.
+- It can run in Hooivork itself, eg. by Claude in a conversation: a detached process does the replacing. That one logs
+  to `~/Library/Logs/Hooivork/install-app.log`, and shows a notification when it fails.
+- It signs with WebHare's Developer ID when that certificate is in your keychain, so macOS sees the same app: it keeps
+  its permissions (notifications, access to folders) and still updates itself. Without the certificate it signs ad hoc,
+  and loses both.
+- The version stays the one in `package.json`, so a newer release replaces your build through the normal update.
+- macOS may ask to let your terminal manage other apps (System Settings > Privacy & Security > App Management).
+- `--target <path>` installs it elsewhere, `--no-build` installs the last build again.
+
 ### Signing, notarizing and releasing
 
 `.github/workflows/app.yml` builds both architectures on a macOS runner, signs them with the hardened runtime

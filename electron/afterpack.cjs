@@ -3,7 +3,7 @@
    before the app is signed, so its executables (eg. Claude Code) are signed with it. */
 
 const { execFileSync } = require("node:child_process");
-const { existsSync } = require("node:fs");
+const { existsSync, writeFileSync } = require("node:fs");
 const path = require("node:path");
 
 /** electron-builder's Arch enum: the names stage-app.sh uses */
@@ -21,4 +21,12 @@ exports.default = async function afterPack(context) {
   //cp -R keeps symlinks and the executable bits
   execFileSync("rm", ["-rf", target]);
   execFileSync("cp", ["-R", staged, target]);
+
+  /* Where the app looks for updates. electron-builder only adds it for the dmg and zip, not for a build of just the
+     app (scripts/install-app.ts), which couldn't update itself then */
+  const updateConfig = path.join(app, "Contents", "Resources", "app-update.yml");
+  if (!existsSync(updateConfig)) {
+    const { owner, repo } = context.packager.config.publish;
+    writeFileSync(updateConfig, `owner: ${owner}\nrepo: ${repo}\nprovider: github\nupdaterCacheDirName: hooivork-electron-updater\n`);
+  }
 };
