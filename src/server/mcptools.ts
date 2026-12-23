@@ -7,11 +7,15 @@
      servers of your user settings, not those of a project's .mcp.json. Remembered for a minute.
    - The MCP servers of a conversation, for the /mcp command (see "MCP servers" in doc/conversations.md): asked from
      the conversation's own Claude Code while one runs, otherwise from one started just for this in the folders the
-     conversation (or a new one) runs in. Remembered per folder for a minute */
+     conversation (or a new one) runs in. Remembered per folder for a minute
+
+   It also changes a server for that command (change()): reconnect, enable or disable it, sign out of it, or clear
+   everything Claude Code stored about it. Claude Code does it: the running one, or one started just for this */
 
 import { query as sdkQuery, type McpServerStatus, type Options, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { execFile } from "node:child_process";
 import { homedir } from "node:os";
-import { getClaudeEnv } from "./claude.ts";
+import { findClaudeExecutable, getClaudeEnv } from "./claude.ts";
 import type { QueryFunction } from "./conversations.ts";
 
 /** How long the list is remembered */
@@ -49,8 +53,52 @@ export interface McpToolInfo {
   destructive: boolean;
 }
 
-/** What a Query needs for this. The SDK's Query has it; a fake one in the tests may too */
-type StatusQuery = ReturnType<QueryFunction> & { mcpServerStatus?: () => Promise<McpServerStatus[]> };
+/** What a Query needs for this. The SDK's Query has it (mcpClearAuth isn't in its types); a fake one in the tests may
+    too */
+export interface McpControls {
+  mcpServerStatus?: () => Promise<McpServerStatus[]>;
+  reconnectMcpServer?: (serverName: string) => Promise<void>;
+  toggleMcpServer?: (serverName: string, enabled: boolean) => Promise<void>;
+  /** Signs out: revokes the token and forgets Claude Code's registration with the server's provider. It keeps the
+      addresses of the provider that it found */
+  mcpClearAuth?: (serverName: string) => Promise<unknown>;
+}
+
+/** What the /mcp dialog can do with a server. "clear" forgets all Claude Code stored for signing in to it, which is
+    more than "signOut" */
+export const mcpActions = ["reconnect", "enable", "disable", "signOut", "clear"] as const;
+export type McpAction = typeof mcpActions[number];
+
+/** Where Claude Code runs to list or change the servers */
+export interface McpFolders {
+  cwd: string;
+  additionalDirectories: string[];
+  /** The configuration folder of the account (see accounts.ts), undefined for the default account */
+  configDir?: string;
+}
+
+/** Makes Claude Code forget all it stored for signing in to a server */
+export type ClearStoredFunction = (server: string, cwd: string, configDir?: string) => Promise<void>;
+
+/** `claude mcp logout`: removes the whole entry of the server, where mcpClearAuth() leaves a part of it. It also works
+    for a server you aren't signed in to */
+const clearStored: ClearStoredFunction = (server, cwd, configDir) => new Promise((resolve, reject) => {
+  const exe = findClaudeExecutable();
+  if (!exe)
+    return reject(new Error(`Claude Code isn't installed for this system (${process.platform}-${process.arch})`));
+  execFile(exe, ["mcp", "logout", "--", server], { cwd, env: getClaudeEnv(configDir), timeout: 30_000 }, (error, stdout, stderr) => {
+    if (error)
+      reject(new Error((stderr.trim() || stdout.trim() || error.message).slice(0, 500)));
+    else
+      resolve();
+  });
+});
+
+/** Whether Claude Code keeps a sign-in for the server that you can remove here: not for a local command, nor for a
+    claude.ai connector (its sign-in is kept on claude.ai) */
+export function hasOwnSignIn(server: { transport?: string; scope?: string }) {
+  return (server.transport === "http" || server.transport === "sse") && server.scope !== "claudeai";
+}
 
 /** A server's or tool's name as it is in the names Claude Code gives MCP tools: other characters than letters,
     digits, _ and - become _ (eg. "claude.ai Gmail" becomes claude_ai_Gmail) */
@@ -110,10 +158,12 @@ export class McpToolSource {
   /** By the folders asked in. "" is the list for the settings */
   private cache = new Map<string, CacheEntry>();
   private pollMs: number;
+  private clearStored: ClearStoredFunction;
 
-  constructor(query: QueryFunction = sdkQuery, { pollMs: poll = pollMs } = {}) {
+  constructor(query: QueryFunction = sdkQuery, { pollMs: poll = pollMs, clearStored: clear = clearStored } = {}) {
     this.query = query;
     this.pollMs = poll;
+    this.clearStored = clear;
   }
 
   /** The MCP servers of your settings and their tools. `refresh` asks again, also within the minute */
@@ -135,6 +185,73 @@ export class McpToolSource {
     return toConversationServers(await waitForServers(status, this.pollMs));
   }
 
+  /** Do `action` with `server`, in the running Claude Code (`running`) or else in one started in `folders`. Resolves
+      with the servers after it, as getFromRunning and getInFolder do */
+  async change(server: string, action: McpAction, { cwd, additionalDirectories, configDir }: McpFolders, running?: McpControls | null): Promise<McpServerTools[]> {
+    const run = async (claude: McpControls, started?: number) => {
+      const status = () => {
+        if (!claude.mcpServerStatus)
+          throw new Error("This version of the Agent SDK can't list the MCP servers");
+        return claude.mcpServerStatus();
+      };
+      const target = toConversationServers([await this.waitForServer(status, server)]).at(0);
+      if (!target) //Hooivork's own
+        throw new Error(`The MCP server '${server}' can't be changed`);
+      if ((action === "signOut" || action === "clear") && !hasOwnSignIn(target))
+        throw new Error(target.scope === "claudeai" ? `You sign out of '${server}' on claude.ai` : `Claude Code keeps no sign-in for '${server}'`);
+      await this.runAction(claude, target.name, action, cwd, configDir);
+      return toConversationServers(await waitForServers(status, this.pollMs, started));
+    };
+    try {
+      return await (running ? run(running) : this.withClaude({ cwd, additionalDirectories }, configDir, run));
+    } finally {
+      this.forget(); //also when it failed: it may have done a part
+    }
+  }
+
+  private async runAction(claude: McpControls, server: string, action: McpAction, cwd: string, configDir?: string) {
+    if (!claude.reconnectMcpServer || !claude.toggleMcpServer || !claude.mcpClearAuth)
+      throw new Error("This version of the Agent SDK can't change MCP servers");
+    /** These throw when the server doesn't connect. That is no error of the action: the list shows its status */
+    const connecting = async (promise: Promise<void>) => {
+      try {
+        await promise;
+      } catch (e) {
+        const status = (await claude.mcpServerStatus!()).find(s => s.name === server)?.status;
+        if (status !== "failed" && status !== "needs-auth")
+          throw e;
+      }
+    };
+    if (action === "reconnect")
+      await connecting(claude.reconnectMcpServer!(server));
+    else if (action === "enable")
+      await connecting(claude.toggleMcpServer!(server, true));
+    else if (action === "disable")
+      await claude.toggleMcpServer!(server, false);
+    else if (action === "signOut")
+      await claude.mcpClearAuth!(server);
+    else {
+      await this.clearStored(server, cwd, configDir);
+      //It stays connected with what it had, until it connects again. Reconnecting would enable a disabled server
+      if ((await claude.mcpServerStatus!()).find(s => s.name === server)?.status !== "disabled")
+        await connecting(claude.reconnectMcpServer!(server));
+    }
+  }
+
+  /** Wait until Claude Code knows the server: claude.ai connectors show up a moment after it started */
+  private async waitForServer(status: () => Promise<McpServerStatus[]>, name: string): Promise<McpServerStatus> {
+    const started = Date.now();
+    for (;;) {
+      const servers = await status();
+      const server = servers.find(s => s.name === name);
+      if (server)
+        return server;
+      if (Date.now() - started > timeoutMs)
+        throw new Error(`There is no MCP server named '${name}' here`);
+      await new Promise(resolve => setTimeout(resolve, this.pollMs));
+    }
+  }
+
   /** Forget what was remembered: eg. a server you signed in to has more tools now */
   forget() {
     this.cache.clear();
@@ -154,7 +271,16 @@ export class McpToolSource {
     return servers;
   }
 
-  private async ask(options: Pick<Options, "cwd" | "additionalDirectories" | "settingSources">, configDir?: string): Promise<McpServerStatus[]> {
+  private ask(options: Pick<Options, "cwd" | "additionalDirectories" | "settingSources">, configDir?: string): Promise<McpServerStatus[]> {
+    return this.withClaude(options, configDir, (claude, started) => {
+      if (!claude.mcpServerStatus)
+        throw new Error("This version of the Agent SDK can't list the MCP servers");
+      return waitForServers(() => claude.mcpServerStatus!(), this.pollMs, started);
+    });
+  }
+
+  /** Start a Claude Code just for `run`, and stop it afterwards */
+  private async withClaude<T>(options: Pick<Options, "cwd" | "additionalDirectories" | "settingSources">, configDir: string | undefined, run: (claude: McpControls, started: number) => Promise<T>): Promise<T> {
     const abort = new AbortController;
     //Claude Code waits for a first message that never comes, and is stopped once it has answered
     const prompt: AsyncIterable<SDKUserMessage> = {
@@ -172,10 +298,8 @@ export class McpToolSource {
           env: getClaudeEnv(configDir),
           persistSession: false
         }
-      }) as StatusQuery;
-      if (!claude.mcpServerStatus)
-        throw new Error("This version of the Agent SDK can't list the MCP servers");
-      return await waitForServers(() => claude.mcpServerStatus!(), this.pollMs, started);
+      }) as McpControls;
+      return await run(claude, started);
     } finally {
       abort.abort();
     }

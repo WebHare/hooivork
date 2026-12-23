@@ -99,7 +99,9 @@ export interface ConversationSettings {
     `cancelAsyncMessage` sends Claude Code's cancel_async_message: it drops a message from Claude Code's queue by its
     uuid, and resolves with whether it did (false once Claude Code has taken it in). The SDK's Query has it, but its
     types don't list it */
-export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel" | "mcpServerStatus" | "reconnectMcpServer">> & {
+export type QueryControls = Partial<Pick<Query, "setPermissionMode" | "setModel" | "mcpServerStatus" | "reconnectMcpServer" | "toggleMcpServer">> & {
+  /** Signs out of an MCP server. Also not in the SDK's types */
+  mcpClearAuth?: (serverName: string) => Promise<unknown>;
   cancelAsyncMessage?: (messageUuid: string) => Promise<boolean>;
 };
 
@@ -715,13 +717,30 @@ export class ConversationRunner extends EventEmitter {
     return permissionMode;
   }
 
-  /** How to ask the Claude Code that runs for the conversation (for a turn, or kept for its background tasks) for
-      its MCP servers, as they are now. Null when none runs, or it can't tell */
-  getMcpServerStatus(convId: string): (() => Promise<McpServerStatus[]>) | null {
+  /** To ask the Claude Code that runs for the conversation (for a turn, or kept for its background tasks) for its MCP
+      servers as they are now, and to change them. Null when none runs, or it can't tell */
+  getMcpControls(convId: string): QueryControls & { mcpServerStatus: () => Promise<McpServerStatus[]> } | null {
     const controls = this.processes.get(convId)?.controls;
     if (!controls?.mcpServerStatus || this.processes.get(convId)!.input.closed)
       return null;
-    return () => controls.mcpServerStatus!();
+    return controls as QueryControls & { mcpServerStatus: () => Promise<McpServerStatus[]> };
+  }
+
+  /** You signed out of the MCP server `server` with the account of `configDir`: reconnect it in the other running
+      Claude Codes of that account (not that of `exceptConvId`), which otherwise stay connected with a token that is
+      no longer valid. Errors are ignored: without a sign-in, it can't connect */
+  async dropMcpSignIn(server: string, configDir: string | undefined, exceptConvId?: string) {
+    await Promise.all([...this.processes].map(async ([convId, proc]) => {
+      const controls = proc.controls;
+      if (convId === exceptConvId || proc.input.closed || !controls?.mcpServerStatus || !controls.reconnectMcpServer || this.conversations.get(convId)?.claudeConfigDir !== configDir)
+        return;
+      try {
+        if ((await controls.mcpServerStatus()).find(s => s.name === server)?.status === "connected")
+          await controls.reconnectMcpServer(server);
+      } catch {
+        //it needs a sign-in now, or stopped meanwhile
+      }
+    }));
   }
 
   /** Reconnect the MCP server `server` in every running Claude Code that has it but couldn't use it (it needed a

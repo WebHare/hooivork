@@ -1440,75 +1440,225 @@ textarea {
   color: var(--error);
 }
 
-/* The /mcp dialog: the MCP servers of a conversation */
+/* The /mcp dialog: the MCP servers of a conversation (components/McpDialog.tsx) */
 .mcpservers {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  width: min(900px, 94vw);
+  height: min(680px, 92vh);
+  overflow: hidden;
+  color: var(--text);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .grid {
+    min-height: 110px;
+  }
+
+  .grid__row,
+  .grid__cell {
+    height: 32px;
+  }
 }
 
-.mcpservers__list {
-  max-height: 55vh;
-  overflow-y: auto;
-}
-
-.mcpservers__bar {
+.mcpservers__header {
   display: flex;
-  gap: 8px;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+
+  h2 {
+    flex: none;
+  }
+
+  .hint {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
-.mcpservers__server summary {
-  cursor: pointer;
+.mcpservers__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 0 16px 10px;
+  border-bottom: 1px solid var(--border);
+
+  button {
+    border-radius: 999px;
+  }
+
+  input {
+    width: 190px;
+    margin-left: auto;
+  }
 }
 
-.mcpservers__status {
-  margin-left: 6px;
-  font-size: 0.85em;
-  padding: 0 5px;
-  border-radius: 3px;
-  background: var(--muted-bg, rgba(127, 127, 127, 0.15));
+.mcpservers__notice {
+  padding: 5px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mcpservers__row--disabled {
   color: var(--muted);
 }
 
-.mcpservers__status--failed,
+.mcpservers__status {
+  &::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    vertical-align: 1px;
+  }
+}
+
+.mcpservers__status--connected::before {
+  background: #10b981;
+}
+
 .mcpservers__status--needs-auth {
+  color: light-dark(#b26a00, #e0a040);
+  font-weight: 600;
+
+  &::before {
+    background: #f59e0b;
+  }
+}
+
+.mcpservers__status--failed {
   color: var(--error);
+
+  &::before {
+    background: var(--error);
+  }
+}
+
+.mcpservers__status--pending {
+  color: var(--muted);
+
+  &::before {
+    background: var(--accent);
+  }
+}
+
+.mcpservers__status--disabled::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+
+.mcpservers__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+
+  button {
+    padding: 1px 8px;
+    font-size: 12px;
+  }
+
+  .mcpservers__more:not(:hover) {
+    border-color: transparent;
+    background: transparent;
+  }
 }
 
 .mcpservers__details {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 4px 0 6px 18px;
+  flex: 0 1 250px;
+  min-height: 90px;
+  border-top: 1px solid var(--border);
+}
+
+.mcpservers__detailsheader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 16px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--border);
+
+  strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.mcpservers__detailsbody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 16px;
+  overflow-wrap: anywhere;
 }
 
 .mcpservers__signin {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  margin: 2px 0 4px;
+  gap: 6px;
+  max-height: 40%;
+  overflow: auto;
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
 }
 
 .mcpservers__paste {
   display: flex;
   gap: 6px;
-  align-self: stretch;
+
+  input {
+    flex: 1;
+  }
 }
 
-.mcpservers__paste input {
-  flex: 1;
+.mcpservers__toolstitle {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.mcpservers__tools {
+  display: grid;
+  grid-template-columns: fit-content(45%) max-content 1fr;
+  gap: 3px 10px;
 }
 
 .mcpservers__tool {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+
+  code {
+    font-size: 12px;
+  }
+
+  .hint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.mcpservers__footer {
+  flex: none;
+  padding: 6px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
 }
 
 /* An archived conversation or workspace: read-only, only listed when "Show archived ..." is ticked */

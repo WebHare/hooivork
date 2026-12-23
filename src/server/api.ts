@@ -13,7 +13,7 @@ import { findForkPoint, getContextTokens, readSubagentTranscripts, readTranscrip
 import { getConversationSessions, parseResumePrompt, type SummaryResume } from "./summaryresume.ts";
 import { findCommand } from "./commands.ts";
 import type { SlashCommandSource } from "./slashcommands.ts";
-import type { McpServerTools, McpToolSource } from "./mcptools.ts";
+import { mcpActions, type McpAction, type McpServerTools, type McpToolSource } from "./mcptools.ts";
 import { callbackPath as signInCallbackPath, type McpSignIns, type SignInStarted, type SignInStatus } from "./mcpsignin.ts";
 import type { SlashCommandInfo } from "../shared/commands.ts";
 import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
@@ -1500,10 +1500,26 @@ export function createAPI(services: Services) {
         some seconds while servers connect. `refresh` asks again, also within the minute */
     async getMcpServers({ workspaceId, convId, refresh = false }: { workspaceId: string; convId?: string; refresh?: boolean }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
       const { cwd, additional, configDir } = await getMcpFolders(workspaceId, convId);
-      const status = convId ? conversations.getMcpServerStatus(convId) : null;
-      if (status && services.mcpTools)
-        return { servers: await services.mcpTools.getFromRunning(status), live: true, folder: cwd };
+      const running = convId ? conversations.getMcpControls(convId) : null;
+      if (running && services.mcpTools)
+        return { servers: await services.mcpTools.getFromRunning(() => running.mcpServerStatus()), live: true, folder: cwd };
       return { servers: services.mcpTools ? await services.mcpTools.getInFolder(cwd, additional, refresh, configDir) : [], live: false, folder: cwd };
+    },
+
+    /** Reconnect, enable or disable an MCP server of a conversation (or of a new one, without `convId`), sign out of
+        it, or clear all Claude Code stored for signing in to it: from the /mcp dialog. Answers with the servers after
+        it, as getMcpServers does */
+    async changeMcpServer({ workspaceId, convId, server, action }: { workspaceId: string; convId?: string; server: string; action: McpAction }): Promise<{ servers: McpServerTools[]; live: boolean; folder: string }> {
+      if (!services.mcpTools)
+        throw new Error("Changing MCP servers isn't available");
+      if (typeof server !== "string" || !mcpActions.includes(action))
+        throw new Error("Unknown action for an MCP server");
+      const { cwd, additional, configDir } = await getMcpFolders(workspaceId, convId);
+      const running = convId ? conversations.getMcpControls(convId) : null;
+      const servers = await services.mcpTools.change(server, action, { cwd, additionalDirectories: additional, configDir }, running);
+      if (action === "signOut" || action === "clear")
+        void conversations.dropMcpSignIn(server, configDir, running ? convId : undefined);
+      return { servers, live: Boolean(running), folder: cwd };
     },
 
     /** Start signing in to an MCP server of a conversation (or of a new one, without `convId`), from the /mcp

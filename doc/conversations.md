@@ -230,18 +230,36 @@ go to Claude, and the message box is emptied.
   account (see "Accounts" in [settings.md](settings.md)): what the next turn connects to. For a new conversation, in
   the folders it would start in, with the workspace's account. The dialog says which of the two it shows. Servers that are
   still connecting are asked again, for at most 20 seconds; any still connecting then are shown as such.
-- **Per server**: its name, its status (connected, needs sign-in, failed, disabled, still connecting), where it is
-  configured, and its number of tools. Opened, it shows how Claude Code talks to it (stdio, http, sse, claude.ai
-  connector) and the address of an http or sse server, the error, and its tools: each with its name, whether its
-  server marks it read-only or destructive, and the first line of its description (when Claude Code reports one). A
-  server that needs sign-in has a **Sign in** button, see below.
+- **The list** has a row per server: its name, its status (connected, needs sign-in, failed, disabled, still
+  connecting), where it is configured, its number of tools, and a button for what that status asks for: Sign in, Retry
+  (failed), Enable (disabled) or Sign out (connected). At first it is sorted on status: what needs you comes first.
+  Buttons above it show only the servers with a status, with their number, and a field filters on the names of the
+  servers and their tools. The ⋯ button and a right click open a menu with all actions, and Copy address.
+- **The details** below the list are those of the selected server: how Claude Code talks to it (stdio, http, sse,
+  claude.ai connector) and the address of an http or sse server, the error, its actions, and its tools: each with its
+  name, whether its server marks it read-only or destructive, and the first line of its description (when Claude Code
+  reports one). While you filter on a tool's name, only the tools that match.
 - **Refresh** asks again. A list from a started Claude Code is otherwise remembered a minute per account and set of
   folders.
-- **`/mcp <server>`** opens that server and scrolls to it. The name may also be written as in the tools' names (eg.
+- **`/mcp <server>`** selects that server and scrolls to it. The name may also be written as in the tools' names (eg.
   `claude_ai_Gmail`), in any case. An unknown name gets a note in the dialog, above the full list.
 
-Besides signing in, the dialog changes nothing. Reconnecting, enabling or disabling a server, and signing out, are
-for later.
+**Changing a server** (`changeMcpServer`, `McpToolSource.change()`) is done by the conversation's running Claude Code,
+otherwise by one started just for it in the same folders and with the same account. One action runs at a time, and the
+list then shows the servers as they are after it. A server that doesn't connect isn't an error of the action: the list
+shows its status.
+
+- **Reconnect** (`reconnectMcpServer()`) connects again.
+- **Disable** and **Enable** (`toggleMcpServer()`). Claude Code remembers it per folder: it goes for every conversation
+  in that folder that starts its Claude Code after it, not for other folders.
+- **Sign out** (`mcpClearAuth()`, which the SDK's types don't list) revokes the token and forgets Claude Code's
+  registration with the provider. Claude Code keeps an entry with the addresses of the provider it found.
+- **Clear stored state** (`claude mcp logout`) removes that whole entry, for when signing in is stuck. It also works for
+  a server you aren't signed in to. Claude Code finds the addresses again when it next connects.
+- Signing out and clearing ask for confirmation, as they go for all conversations with the same Claude account. Their
+  running Claude Codes that are connected to the server reconnect, so they notice (`dropMcpSignIn`). Both are only
+  there for http and sse servers: a claude.ai connector is signed out of on claude.ai. Claude Code doesn't tell whether
+  a connected server uses a sign-in; if it is still connected after signing out, the dialog says that it doesn't need one.
 
 **Signing in.** Sign in (`startMcpSignIn`, `mcpsignin.ts`) has Claude Code do the OAuth flow, as its own `/mcp`
 does: Hooivork starts a Claude Code just for it, without a prompt, in the folders and with the account the list was
@@ -268,8 +286,8 @@ to it. How the answer gets back to Claude Code depends on the server:
 Meanwhile the dialog asks every 1.5 seconds how it goes (`getMcpSignIn`). Once Claude Code has the token, it lists the
 servers again. The token is stored for your user (where Claude Code keeps it), so every Claude Code started after
 that has it; a running conversation's Claude Code that couldn't use the server reconnects to it right away
-(`reconnectMcpServer()`). Cancel, closing the dialog, or 10 minutes stop the sign-in and its Claude Code; so does a
-restart of the backend. A server whose sign-in fails (eg. it refuses to register Claude Code as a client) shows
+(`reconnectMcpServer()`). The sign-in goes on while you select another server.
+Cancel, closing the dialog, or 10 minutes stop the sign-in and its Claude Code; so does a restart of the backend. A server whose sign-in fails (eg. it refuses to register Claude Code as a client) shows
 Claude Code's error.
 
 ### Hooivork's skill
