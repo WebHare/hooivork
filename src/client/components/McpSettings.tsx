@@ -1,5 +1,5 @@
-/* The dialog of the /mcp command (see "MCP servers" in doc/conversations.md): the MCP servers of a conversation, or
-   those a new conversation of the workspace gets. A list with per server its status, where it is configured and the
+/* The MCP servers page of the settings, which the /mcp command opens too (see "MCP servers" in doc/conversations.md):
+   the MCP servers of a conversation, or those a new conversation of the workspace gets. A list with per server its status, where it is configured and the
    action that status asks for, and below it the details of the selected one: its address, error, tools and all
    actions. Signing in happens there too (see mcpsignin.ts). /mcp <server> selects that server */
 
@@ -8,19 +8,13 @@ import type { SignInStarted } from "../../server/mcpsignin.ts";
 import type { McpAction } from "../../server/mcptools.ts";
 import { api, type API } from "../api.ts";
 import { askConfirm } from "../confirm.ts";
-import { closeMcpDialog, useMcpRequest, type McpRequest } from "../mcp.ts";
+import type { McpRequest } from "../mcp.ts";
 import { useStableCallback } from "../stablecallback.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 import { Grid, type GridColumn } from "./Grid.tsx";
 
 type McpServers = Awaited<ReturnType<API["getMcpServers"]>>;
 type McpServer = McpServers["servers"][number];
-
-export function McpDialog() {
-  const request = useMcpRequest();
-  //keyed by the request: /mcp again shows afresh
-  return request ? <ServersDialog key={JSON.stringify(request)} request={request} /> : null;
-}
 
 /** The statuses, in the order the list has them: what needs you first */
 const statuses: Array<{ status: string; label: string; filter?: boolean }> = [
@@ -71,8 +65,13 @@ const rowClass = (server: McpServer) => server.status === "disabled" ? "mcpserve
 
 type ServerAction = McpAction | "signIn";
 
-function ServersDialog({ request }: { request: McpRequest }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+/** Whose servers, for the API */
+function getTarget({ workspaceId, convId }: McpRequest) {
+  return { ...workspaceId && { workspaceId }, ...convId && { convId } };
+}
+
+/** Asks for the servers once it is rendered: starting them takes some seconds, so only render it when it is looked at */
+export function McpSettings({ request }: { request: McpRequest }) {
   const [result, setResult] = useState<McpServers | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -88,13 +87,7 @@ function ServersDialog({ request }: { request: McpRequest }) {
   const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
 
-  useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-
-  const target = { workspaceId: request.workspaceId, ...request.convId && { convId: request.convId } };
+  const target = getTarget(request);
 
   function show(servers: McpServers) {
     setResult(servers);
@@ -209,18 +202,11 @@ function ServersDialog({ request }: { request: McpRequest }) {
     .filter(f => !f.status || f.count || f.status === filter);
 
   return (
-    <dialog ref={dialog} className="dialog mcpservers" aria-label="MCP servers" onCancel={closeMcpDialog}>
-      <div className="mcpservers__header">
-        <h2>MCP servers</h2>
-        <span className="hint" title={result && !result.live ? result.folder : undefined}>
-          {!result ? "" : result.live ? "As this conversation's Claude Code has them now" : `As the next turn gets them in ${result.folder}`}
-        </span>
-        <button type="button" disabled={blocked} onClick={() => load(true)}>{loading ? "Loading…" : "Refresh"}</button>
-        <button type="button" className="settings__close" aria-label="Close" title="Close" onClick={closeMcpDialog}>✕</button>
-      </div>
+    <>
       <div className="mcpservers__filters">
-        {filters.map(f => <button key={f.status} type="button" aria-pressed={filter === f.status} onClick={() => setFilter(f.status)}>{f.label} {f.count}</button>)}
+        {filters.map(f => <button key={f.status} type="button" className="mcpservers__filter" aria-pressed={filter === f.status} onClick={() => setFilter(f.status)}>{f.label} {f.count}</button>)}
         <input type="text" placeholder="Filter servers and tools" aria-label="Filter servers and tools" value={text} onChange={e => setText(e.target.value)} />
+        <button type="button" disabled={blocked} onClick={() => load(true)}>{loading ? "Loading…" : "Refresh"}</button>
       </div>
       {error && <div className="error error--bar" onClick={() => setError("")}>Cannot list the MCP servers: {error}</div>}
       {unknown && <div className="mcpservers__notice hint">There is no MCP server named '{request.server}'.</div>}
@@ -250,9 +236,12 @@ function ServersDialog({ request }: { request: McpRequest }) {
       {signingIn && <div className="mcpservers__signin" hidden={current?.name !== signingIn}>
         <SignIn key={signingIn} request={request} server={signingIn} onSignedIn={() => load(true)} onCancel={() => setSigningIn("")} />
       </div>}
-      <div className="mcpservers__footer hint">Hooivork's own tools (the server 'hooivork') aren't listed: every conversation has them.</div>
+      {result && <div className="mcpservers__footer hint">
+        {result.live ? "As the conversation's Claude Code has them now"
+          : request.workspaceId ? `As the next turn gets them in ${result.folder}` : `As Claude Code gets them in ${result.folder}`}
+      </div>}
       {menu && <ContextMenu items={menu.items} position={menu.position} onClose={closeMenu} />}
-    </dialog>
+    </>
   );
 }
 
@@ -299,7 +288,7 @@ function SignIn({ request, server, onSignedIn, onCancel }: { request: McpRequest
     setBusy(true);
     setError("");
     try {
-      const started = await api.startMcpSignIn({ workspaceId: request.workspaceId, ...request.convId && { convId: request.convId }, server, origin: location.origin });
+      const started = await api.startMcpSignIn({ ...getTarget(request), server, origin: location.origin });
       if (gone.current) { //cancelled, or the dialog closed, while it started
         if (!started.done && started.callback !== "none")
           void api.cancelMcpSignIn({ id: started.id }).catch(() => { });

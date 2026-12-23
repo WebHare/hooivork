@@ -960,8 +960,8 @@ textarea {
 /* The settings dialog: a sidebar with its pages, and the current page */
 
 .settings {
-  width: min(820px, 94vw);
-  height: min(560px, 90vh);
+  width: min(980px, 94vw);
+  height: min(680px, 90vh);
 
   &[open] {
     display: flex;
@@ -1440,17 +1440,12 @@ textarea {
   color: var(--error);
 }
 
-/* The /mcp dialog: the MCP servers of a conversation (components/McpDialog.tsx) */
+/* The MCP servers page of the settings (components/McpSettings.tsx): it fills the page, and its parts scroll */
 .mcpservers {
-  width: min(900px, 94vw);
-  height: min(680px, 92vh);
-  overflow: hidden;
-  color: var(--text);
-
-  &[open] {
-    display: flex;
-    flex-direction: column;
-  }
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
 
   .grid {
     min-height: 110px;
@@ -1462,33 +1457,15 @@ textarea {
   }
 }
 
-.mcpservers__header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-
-  h2 {
-    flex: none;
-  }
-
-  .hint {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
 .mcpservers__filters {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  padding: 0 16px 10px;
+  padding: 10px 16px;
   border-bottom: 1px solid var(--border);
 
-  button {
+  .mcpservers__filter {
     border-radius: 999px;
   }
 

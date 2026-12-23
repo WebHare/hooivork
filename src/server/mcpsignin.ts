@@ -1,4 +1,4 @@
-/* Signing in to an MCP server from the /mcp dialog (see "MCP servers" in doc/conversations.md). Claude Code runs the
+/* Signing in to an MCP server from the MCP servers settings (see "MCP servers" in doc/conversations.md). Claude Code runs the
    OAuth flow itself: Hooivork starts one just for the sign-in, without a prompt, in the conversation's folders, and
    asks it with mcpAuthenticate() (a method of the SDK's Query that its types don't list). It answers with the
    address of the sign-in page, which the dialog links to, and how it gets the answer back:

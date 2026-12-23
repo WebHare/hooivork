@@ -118,8 +118,8 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   - `/blocked <what it waits for>`: mark the conversation blocked; you register the blocker with `register_blocker`.
   - `/resume-after-summary`: continue in a new Claude session that starts from a summary, to make a long
     conversation cheaper again. The chat keeps the full history.
-  - `/mcp`: a list of the conversation's MCP servers with their status and tools, to sign in to or out of one,
-    reconnect, enable or disable it, or clear its stored sign-in data.
+  - `/mcp`: open the settings on MCP servers: a list of the conversation's servers with their status and tools, to sign
+    in to or out of one, reconnect, enable or disable it, or clear its stored sign-in data.
   - `/restart`: restart Hooivork's backend.
 - **Subagents.** Each `Agent` call is a line in the chat that the user can open to see what the subagent did: its
   prompt, text, tool calls and diffs.

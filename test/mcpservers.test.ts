@@ -91,6 +91,11 @@ test("/mcp lists the servers of the running Claude Code, otherwise those of one 
   assert.equal(newOne.live, false);
   assert.equal(newOne.folder, work);
 
+  //No workspace selected
+  const none = await api.getMcpServers({});
+  assert.equal(none.folder, os.homedir());
+  assert.equal(status.started.at(-1)!.cwd, os.homedir());
+
   //Let the waiting conversation end, before its data folder is removed
   release();
   await until(runner, waiting, l => !l.running && !l.background.length, "the end of the background task");

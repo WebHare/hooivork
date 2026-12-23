@@ -64,7 +64,7 @@ export interface McpControls {
   mcpClearAuth?: (serverName: string) => Promise<unknown>;
 }
 
-/** What the /mcp dialog can do with a server. "clear" forgets all Claude Code stored for signing in to it, which is
+/** What the MCP servers settings can do with a server. "clear" forgets all Claude Code stored for signing in to it, which is
     more than "signOut" */
 export const mcpActions = ["reconnect", "enable", "disable", "signOut", "clear"] as const;
 export type McpAction = typeof mcpActions[number];

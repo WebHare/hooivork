@@ -115,7 +115,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `blockers.ts` | Blockers and the `/blocked` command: what a conversation waits for, checked on a schedule by a query() without the conversation's context (see "Blockers" in conversations.md) |
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp`, which can also change them (reconnect, enable, disable, sign out, clear) |
-| `mcpsignin.ts` | Signs in to an MCP server from the `/mcp` dialog: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
+| `mcpsignin.ts` | Signs in to an MCP server from the MCP servers page of the settings: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
 | `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `about_hooivork`, `restart_hooivork` |
 | `about.ts` | What runs (version, Node.js, data folder, start time), for the About page and the `about_hooivork` tool |
 | `inbox.ts` | Messages between conversations (`send_to_conversation`): `inbox.yml`, what the user does with them, the blocks Claude gets them in, and what the sender is told (see "Messages between conversations" in conversations.md) |
@@ -196,7 +196,7 @@ entrypoints (see [commands.md](commands.md)).
 | `chat/PageFrame.tsx` | A web page Claude embedded with `show_page`: the frame, its title bar, resizing and the page's messages (see "Web pages in the chat" in conversations.md) |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |
 | `components/RestartRequestDialog.tsx`, `restart.ts` | The dialog for Claude's request to restart the backend, the `/restart` command, and what a restart would interrupt (see "Restarting the backend") |
-| `components/McpDialog.tsx`, `mcp.ts` | The `/mcp` command and its dialog with the MCP servers of a conversation (see "MCP servers" in [conversations.md](conversations.md)) |
+| `components/McpSettings.tsx`, `mcp.ts` | The settings page with the MCP servers of a conversation, and the `/mcp` command that opens it (see "MCP servers" in [conversations.md](conversations.md)) |
 | `components/UsageMeter.tsx`, `usage.ts` | The usage meter left of Send, and the usage report it shows (see usage.md) |
 | `components/UpdateIndicator.tsx`, `updates.ts` | The update indicator in the toolbar and its popup, and the status it shows (see "The update indicator" in ui.md) |
 | `components/ContextMeter.tsx` | The context meter left of the usage meter: the conversation's context and prompt cache (see conversations.md) |
@@ -286,7 +286,7 @@ both use are in `src/shared/`: the WebSocket protocol, the limits for images (`i
 file name of a conversation's log to download (`chatlog.ts`).
 
 **The end of an MCP sign-in.** `GET /mcp-oauth/callback` is where an MCP server's provider sends the browser back to
-after you signed in from the `/mcp` dialog: `http.ts` hands the address to the sign-in waiting for it
+after you signed in from the settings: `http.ts` hands the address to the sign-in waiting for it
 (`mcpsignin.ts`) and answers with a short page saying how it went.
 
 **Downloads.** The one request besides the API that returns data is `GET /conversation-log/<workspace id>/<conversation

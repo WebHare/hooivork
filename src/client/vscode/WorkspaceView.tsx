@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { ConversationDialog } from "../components/ConversationDialog.tsx";
-import { McpDialog } from "../components/McpDialog.tsx";
+import { SettingsDialog } from "../components/SettingsDialog.tsx";
+import { clearMcpRequest, useMcpRequest } from "../mcp.ts";
 import { ConversationList } from "../components/ConversationList.tsx";
 import { ConversationPane } from "../components/ConversationPane.tsx";
 import { Layout } from "../components/Layout.tsx";
@@ -74,6 +75,7 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   const { connected, refresh } = useBackendChanges();
   const { error, clearError, run } = useErrorBar();
   const [dialog, setDialog] = useState<"" | "conversationSettings">("");
+  const mcpRequest = useMcpRequest();
   /** The drafts for new conversations: added by New conversation or by typing with no conversation selected */
   const newDraftRows = useNewDraftRows().filter(row => row.workspaceId === workspaceId);
   const [focusRequest, setFocusRequest] = useState(0);
@@ -201,7 +203,8 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
           pane
         ]}</Layout>}
 
-      <McpDialog />
+      {/* The settings are Hooivork's own UI's: here only the page /mcp opens */}
+      {mcpRequest && <SettingsDialog initialPage="mcp" only mcp={mcpRequest} onClose={clearMcpRequest} />}
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} workspaceId={workspaceId} conversation={conversation} onClose={() => setDialog("")} />}
     </div>
   );
