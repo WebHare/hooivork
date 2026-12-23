@@ -15,7 +15,9 @@ import { saveSettings, useSettings } from "../settings.ts";
 import { askToRestart, describeRestartImpact, useRestartImpact, waitForNewBackend } from "../restart.ts";
 import { askConfirm } from "../confirm.ts";
 import { getMacroError, macroUsesText, maxMacroNameLength, type Macro } from "../../shared/macros.ts";
+import type { McpRequest } from "../mcp.ts";
 import { useAccountInfo } from "./AccountSelect.tsx";
+import { McpSettings } from "./McpSettings.tsx";
 import { AccountUsageSummary } from "./UsageMeter.tsx";
 import { useAllUsage } from "../usage.ts";
 import { defaultAccountTitle } from "../../shared/settings.ts";
@@ -46,15 +48,17 @@ const notificationHints: Record<NotificationSupport, string> = electron
 interface Page {
   key: string;
   title: string;
-  render: () => ReactNode;
+  /** Not for the MCP servers page, see SettingsDialog */
+  render?: () => ReactNode;
 }
 
-/** The pages of the dialog, in the order of its sidebar: General, Accounts, Blockers, Plugins, Listeners, Macros, a page
+/** The pages of the dialog, in the order of its sidebar: General, Accounts, MCP servers, Blockers, Plugins, Listeners, Macros, a page
     for each enabled plugin that has settings, and About */
 function getPages(plugins: PluginInfo[]): Page[] {
   return [
     { key: "general", title: "General", render: () => <GeneralSettings /> },
     { key: "accounts", title: "Accounts", render: () => <AccountsSettings /> },
+    { key: "mcp", title: "MCP servers" },
     { key: "blockers", title: "Blockers", render: () => <BlockerSettings /> },
     { key: "plugins", title: "Plugins", render: () => <PluginsSettings /> },
     { key: "listeners", title: "Listeners", render: () => <ListenersSettings /> },
@@ -67,11 +71,23 @@ function getPages(plugins: PluginInfo[]): Page[] {
 }
 
 /** The settings dialog, like macOS Settings: a sidebar with pages on the left, and every change applies right away
-    (there is no OK or Cancel) */
-export function SettingsDialog({ initialPage = "general", onClose }: { initialPage?: string; onClose: () => void }) {
+    (there is no OK or Cancel). `mcp`: whose MCP servers that page shows. `only`: just the initial page, without the
+    sidebar */
+export function SettingsDialog({ initialPage = "general", mcp, only = false, onClose }: { initialPage?: string; mcp: McpRequest; only?: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState(initialPage);
   const pages = getPages(usePlugins());
+  /** The MCP servers are only asked for once you look at that page. After that it stays there, hidden: a sign-in goes on
+      while you look at another page */
+  const [mcpOpened, setMcpOpened] = useState(initialPage === "mcp");
+  /** Whose, when the dialog opened: the selection may change behind it */
+  const [mcpRequest] = useState(mcp);
+
+  function openPage(key: string) {
+    setPage(key);
+    if (key === "mcp")
+      setMcpOpened(true);
+  }
 
   useEffect(() => {
     const node = dialog.current!;
@@ -83,20 +99,21 @@ export function SettingsDialog({ initialPage = "general", onClose }: { initialPa
 
   return (
     <dialog ref={dialog} className="dialog settings" onCancel={onClose} aria-label="Settings">
-      <nav className="settings__sidebar" aria-label="Settings pages">
+      {!only && <nav className="settings__sidebar" aria-label="Settings pages">
         {pages.map(p => (
           <button key={p.key} type="button" className={`settings__page${p.key === page ? " settings__page--current" : ""}`}
-            aria-current={p.key === page ? "page" : undefined} onClick={() => setPage(p.key)}>
+            aria-current={p.key === page ? "page" : undefined} onClick={() => openPage(p.key)}>
             {p.title}
           </button>
         ))}
-      </nav>
+      </nav>}
       <div className="settings__main">
         <div className="settings__header">
           <h2>{current.title}</h2>
           <button type="button" className="settings__close" aria-label="Close" title="Close" onClick={onClose}>✕</button>
         </div>
-        <div className="settings__content">{current.render()}</div>
+        {mcpOpened && <div className="mcpservers" hidden={current.key !== "mcp"}><McpSettings request={mcpRequest} /></div>}
+        {current.render && <div className="settings__content">{current.render()}</div>}
       </div>
     </dialog>
   );

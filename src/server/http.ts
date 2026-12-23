@@ -4,6 +4,7 @@
    in main.ts */
 
 import type * as http from "node:http";
+import sirv from "sirv";
 import type { Auth } from "./auth.ts";
 import { getChatLogDownload } from "./chatlog.ts";
 import { isValidConversationId, isValidWorkspaceId } from "./config.ts";
@@ -99,6 +100,21 @@ async function finishSignIn(res: http.ServerResponse, url: URL, submit: ((callba
   } catch (e) {
     sendPage(res, 400, "Sign-in failed", `${(e as Error).message} Close this tab.`);
   }
+}
+
+/** Serves the built UI in `clientDir`. The browser has to ask every time whether the page changed: without a
+    cache-control it guesses how long it may keep it (from its age), and shows the old UI for hours after an update. The
+    files in assets/ have a hash of their contents in their name, so those never change */
+export function createUIHandler(clientDir: string): (req: http.IncomingMessage, res: http.ServerResponse) => void {
+  const serveStatic = sirv(clientDir, { single: true, etag: true });
+  return (req, res) => {
+    //Not with sirv's setHeaders: it isn't called for a 304
+    res.setHeader("cache-control", req.url?.startsWith("/assets/") ? "private, max-age=31536000, immutable" : "no-cache");
+    serveStatic(req, res, () => {
+      res.setHeader("cache-control", "no-store");
+      sendText(res, 404, "Not found");
+    });
+  };
 }
 
 export interface RequestHandlerOptions {

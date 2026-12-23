@@ -16,6 +16,8 @@ export interface MenuPosition {
 export function ContextMenu({ items, position, onClose }: { items: MenuItem[]; position: MenuPosition; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState(position);
+  /** Where it goes in the page: in the open modal dialog, if any. The rest of the page is behind that, and can't be clicked */
+  const [host] = useState<Element>(() => [...document.querySelectorAll("dialog:modal")].at(-1) ?? document.body);
   /** The items you can choose, as indexes in `items` */
   const enabled = items.flatMap((item, idx) => item !== "separator" && !item.disabled ? [idx] : []);
   const [current, setCurrent] = useState(enabled[0] ?? -1);
@@ -92,5 +94,5 @@ export function ContextMenu({ items, position, onClose }: { items: MenuItem[]; p
           {item.label}{item.shortcut && <span className="contextmenu__shortcut">{item.shortcut}</span>}
         </div>)}
     </div>,
-    document.body);
+    host);
 }

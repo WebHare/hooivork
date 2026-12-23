@@ -15,7 +15,7 @@ import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx"
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
-import { McpDialog } from "./components/McpDialog.tsx";
+import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
 import { WorkspaceDialog, type NewWorkspacePrefill } from "./components/WorkspaceDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
@@ -101,6 +101,8 @@ export function App() {
       links) */
   const [newWorkspacePrefill, setNewWorkspacePrefill] = useState<NewWorkspacePrefill>();
   const [settingsPage, setSettingsPage] = useState<string>();
+  /** /mcp opens the settings too */
+  const mcpRequest = useMcpRequest();
   /** The items the enabled plugins add to a workspace's context menu */
   const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
   /** The drafts for new conversations (of the workspaces whose drafts were fetched), see drafts.ts */
@@ -563,9 +565,13 @@ export function App() {
 
       {dialog === "workspace" && workspaceId && <WorkspaceDialog workspaceId={workspaceId} onClose={() => setDialog("")} />}
       {dialog === "newWorkspace" && <WorkspaceDialog workspaceId="" prefill={newWorkspacePrefill} onClose={() => setDialog("")} onAdded={selectWorkspace} />}
-      {dialog === "settings" && <SettingsDialog initialPage={settingsPage} onClose={() => setDialog("")} />}
+      {(dialog === "settings" || mcpRequest) && <SettingsDialog initialPage={mcpRequest ? "mcp" : settingsPage}
+        mcp={mcpRequest ?? { workspaceId: workspace?.id, convId: conversation?.id, server: "" }}
+        onClose={() => {
+          clearMcpRequest();
+          setDialog("");
+        }} />}
       <RestartRequestDialog />
-      <McpDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} workspaceId={workspaceId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} workspaces={workspaces} onClose={() => setDialog("")}
         onMoved={targetWorkspaceId => {

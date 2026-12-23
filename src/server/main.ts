@@ -18,7 +18,6 @@ import * as http from "node:http";
 import { fileURLToPath } from "node:url";
 import type { Duplex } from "node:stream";
 import { parseArgs } from "node:util";
-import sirv from "sirv";
 import { WebSocketServer } from "ws";
 import { createAPI, type Services } from "./api.ts";
 import { Auth, loadToken } from "./auth.ts";
@@ -40,7 +39,7 @@ import { UpdateMonitor } from "./updates.ts";
 import { findConversation, readState, removeTerminalLogs, setLastMessage } from "./state.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
-import { createRequestHandler, sendText } from "./http.ts";
+import { createRequestHandler, createUIHandler } from "./http.ts";
 import { browsers } from "./browser.ts";
 import { getPromptCacheExpiry } from "./browserexpiry.ts";
 
@@ -97,14 +96,14 @@ async function main() {
   });
 
   let vite: ViteDevServer | null = null;
-  let serveStatic: ReturnType<typeof sirv> | null = null;
+  let serveUI: ReturnType<typeof createUIHandler> | null = null;
   if (args.dev) {
     vite = new ViteDevServer(args["bypass-lock"]);
     await vite.start();
   } else {
     if (!existsSync(clientDir))
       throw new Error(`The UI hasn't been built (${clientDir} doesn't exist). Run 'npm run build' first, or use 'npm run dev'`);
-    serveStatic = sirv(clientDir, { single: true, etag: true });
+    serveUI = createUIHandler(clientDir);
   }
 
   //The access control, the API, the download of a conversation's log, the end of an MCP sign-in, then the UI (see
@@ -116,7 +115,7 @@ async function main() {
     fallback: (req, res) => {
       if (vite)
         return vite.handleRequest(req, res);
-      serveStatic!(req, res, () => sendText(res, 404, "Not found"));
+      serveUI!(req, res);
     }
   });
 

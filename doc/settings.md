@@ -7,10 +7,13 @@ to every browser: they're stored by the backend, not in the browser.
 
 The dialog works like macOS Settings:
 
-- A sidebar on the left lists its pages; clicking one shows it on the right. It always opens on **General**.
+- A sidebar on the left lists its pages; clicking one shows it on the right. It opens on **General**, or with
+  `/mcp` on MCP servers.
   - **General**: the send key, collapsing tool calls, showing Claude's thinking, the editor, the model and
     permission mode for new conversations, and whether this browser shows notifications.
   - **Accounts**: the Claude accounts, see "Accounts" below.
+  - **MCP servers**: those of the selected conversation, to sign in to, disable, etc. Unlike the other pages, not a
+    setting of Hooivork. See "MCP servers" in [conversations.md](conversations.md).
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
   - **Listeners**: the extra addresses the backend listens on, see below.
@@ -223,9 +226,9 @@ What runs with an account:
   switches to another account, when the conversation moves to another workspace, or when the account is removed or
   gets another folder. A fork stays with it too. Everything done for a conversation uses its folder: its turns,
   Claude Code's title for it, the check whether its final message is a question, `/resume-after-summary`, the
-  checks of its blockers, the commands and skills of its message box, its MCP servers in the `/mcp` dialog and
+  checks of its blockers, the commands and skills of its message box, its MCP servers in the settings and
   signing in to one there (Claude Code keeps the credentials in the account's folder), and reading its transcript (and the diffs of its edits) for the chat. Without
-  a conversation, the `/mcp` dialog uses the workspace's account.
+  a conversation, the MCP servers page uses the workspace's account.
 - The SDK's functions that read transcripts take no folder: they read `process.env.CLAUDE_CONFIG_DIR`. So
   `accounts.ts` sets it while they run (`inConfigDir`): reads for the same folder run together, a read for another
   folder waits until they're done. Claude Code itself always gets the folder in its own environment

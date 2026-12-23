@@ -1,4 +1,4 @@
-/* Tests for signing in to an MCP server from the /mcp dialog: McpSignIns (mcpsignin.ts) with a fake Claude Code, and
+/* Tests for signing in to an MCP server from the MCP servers settings: McpSignIns (mcpsignin.ts) with a fake Claude Code, and
    the page the provider sends the browser back to, GET /mcp-oauth/callback (http.ts), behind the access control */
 
 import assert from "node:assert/strict";

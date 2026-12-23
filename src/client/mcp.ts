@@ -1,12 +1,13 @@
-/* The /mcp command (see "MCP servers" in doc/conversations.md): opens the dialog with the MCP servers of the
-   conversation it was typed in (McpDialog.tsx), or those a new conversation of the workspace gets */
+/* The /mcp command (see "MCP servers" in doc/conversations.md): opens the settings on the MCP servers page
+   (McpSettings.tsx), for the conversation it was typed in, or a new conversation of the workspace */
 
 import { useSyncExternalStore } from "react";
 import type { ClientCommand } from "../shared/commands.ts";
 
-/** What the dialog shows */
+/** What the page shows */
 export interface McpRequest {
-  workspaceId: string;
+  /** Undefined when no workspace is selected: the servers Claude Code gets in your home folder */
+  workspaceId?: string;
   /** Undefined for a new conversation */
   convId?: string;
   /** The server typed after /mcp, to go to. "" for none */
@@ -27,16 +28,16 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** The /mcp dialog to show, null if none */
+/** What /mcp asked to show, null if nothing */
 export function useMcpRequest(): McpRequest | null {
   return useSyncExternalStore(subscribe, () => current);
 }
 
-export function closeMcpDialog() {
+export function clearMcpRequest() {
   set(null);
 }
 
-/** The /mcp command (see hooivork.yaml): shows the MCP servers, and clears the message box */
+/** The /mcp command (see hooivork.yaml): shows the MCP servers in the settings, and clears the message box */
 export const mcpCommand: ClientCommand = async ({ args, workspaceId, convId, clearDraft }) => {
   set({ workspaceId, ...convId && { convId }, server: args });
   await clearDraft();

@@ -16,6 +16,7 @@ listed in `doc/README.md`. Keep them up to date in the same change as the code t
 | `npm run build:vsix` | Also package it into `dist/vscode/hooivork-vscode.vsix` (part of `npm run build`) |
 | `npm start` | Start the backend serving the built UI |
 | `npm run electron` | Build and start the Electron app (`cd electron && npm install` once first, see `doc/electron.md`) |
+| `npm run install:app` | Build the packaged app and replace `/Applications/Hooivork.app` with it. **Quits the running Hooivork** (see `doc/electron.md`) |
 | `npm run check` | Type-check everything (`tsc --noEmit`, also for `vscode-extension/`) |
 | `npm test` | Run the tests in `test/` (`node --test`) |
 | `npm run test:live` | Run the live tests in `test/live/` with the real Claude (costs a little, see `doc/development.md`) |
