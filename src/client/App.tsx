@@ -575,7 +575,8 @@ export function App() {
         <button disabled={!workspace} onClick={() => setDialog("workspace")}>Properties</button>
         <button disabled={!workspace} onClick={() => void deleteWorkspace(workspace)}>Delete</button>
         <span className="toolbar__spacer" />
-        <UpdateIndicator />
+        {/* About the checkout on the computer Hooivork runs on: not on another device */}
+        {onThisComputer && <UpdateIndicator />}
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
         <button onClick={() => {
           setSettingsPage(undefined);

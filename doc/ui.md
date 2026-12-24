@@ -337,7 +337,9 @@ address bar, it is the way to get a link: it points to the backend the view talk
 Left of the **Settings** button the toolbar shows how Hooivork's own git checkout (the folder it runs from) compares
 to its main branch. It is only shown when Hooivork runs from a git checkout of its own: not when it is installed
 from npm, nor when its folder is just a folder inside some other repository. (What to show then is still to be
-decided.) It shows one of these, checked in this order:
+decided.) It is also left out in a browser on another device (one that didn't reach Hooivork on a loopback address,
+eg. a paired phone, see `src/client/local.ts`): it is about a checkout on the computer Hooivork runs on, which
+you'd act on there. It shows one of these, checked in this order:
 
 | Label | When |
 |---|---|
