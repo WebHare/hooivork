@@ -96,10 +96,11 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `launcher.ts` | What the commands start: runs `main.ts` as a child process, and starts it again when it asks for that (see "Restarting the backend"), or runs a command with `cli.ts` |
 | `cli.ts` | The commands of `hooivork`, eg. `hooivork run <macro>`: parses them and calls the API of the backend that runs (see "The command line") |
 | `main.ts` | Startup, the HTTP server, the WebSocket's upgrade requests, shutdown |
-| `http.ts` | The HTTP requests: the access control for every one of them, then the API, the download of a conversation's log, and the UI |
+| `http.ts` | The HTTP requests: the access control for every one of them, the pairing of a device, then the API, the download of a conversation's log, and the UI |
 | `restart.ts` | Asking the launcher for a restart, whether the backend runs under it, and Claude's pending request for a restart |
 | `config.ts` | The paths in `~/.hooivork/`, `config.yml`, validation of ids that become paths, the backend's address for links |
 | `auth.ts` | The access token and the Host/Origin checks |
+| `devices.ts` | The paired devices: pairing with a code and a number, and the session each device gets (see "Paired devices" below) |
 | `listeners.ts` | The extra addresses to listen on (the `listeners` setting, see settings.md): starting and stopping them |
 | `state.ts` | `workspaces.yml` and each workspace's `conversations.yml` and `todos.yml`: reading them (kept in memory), and updating them one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
@@ -348,3 +349,48 @@ Whoever can reach Hooivork gets a shell as the user who runs it. So:
   [conversations.md](conversations.md)).
 
 There are no users or roles: it is a tool for one person on their own machine.
+
+### Paired devices
+
+Another device of yours (eg. a phone) gets access by **pairing**, not with the access token: the token never has to
+leave this computer, and each device's access can be taken away on its own. A browser that has the access token is
+called **local** here, the other one a **paired device**.
+
+Pairing goes like this:
+
+1. A local browser asks for a **pairing code** (`startPairing`), to show in a QR code as the fragment of the address
+   of the pairing page: `http://<address>/pair#<code>`. A browser doesn't send a fragment, so the code ends up in no
+   log on the way. The code is random (128 bits), works once, and for 2 minutes. Asking for a new code, or
+   `cancelPairing`, makes the old one stop working.
+2. The device opens the pairing page, which takes the code out of the address bar and hands it in
+   (`POST /pair/redeem`). That uses the code up and makes a **pairing request** with a random **number of three
+   digits**, unlike that of any other pending request. The backend makes the number, so a device can't choose it. The
+   device shows it.
+3. Every local browser shows a dialog with the same number, what the device says it is (from its `User-Agent`, eg.
+   "iPhone (Safari)") and the address it connects from, with **Allow** and **Deny**. Allow it only when the numbers
+   are the same: someone else who got hold of the QR code gets a request of their own, while your device gets
+   "this code isn't valid anymore" and no number. Closing the dialog denies; Deny has the focus, so a key pressed as
+   the dialog appears doesn't allow. A request that isn't answered within 2 minutes is gone.
+4. The device waits for the answer (`POST /pair/wait`, with the secret it got in step 2; the backend keeps each
+   question waiting for up to 25 seconds). After Allow, the answer sets its **session cookie** and the page loads
+   Hooivork. The device is only stored at that moment, and only once.
+
+What must hold:
+
+- `GET /pair`, `POST /pair/redeem` and `POST /pair/wait` are the only things served without a session, next to the
+  MCP sign-in's callback page above. The `Host` and `Origin` checks come first, as for every request. The page has
+  nothing of Hooivork in it; the two calls accept a body of at most 1 KB.
+- More than 10 wrong pairing codes within a minute: every code is refused for the rest of that minute.
+- A device's session is a random secret of its own in the cookie `hooivork_device_<port>` (`HttpOnly`,
+  `SameSite=Strict`). `~/.hooivork/devices.yml` (mode 600) keeps only a SHA-256 hash of it, with the device's name,
+  when it was paired, and when and from which address it was last seen.
+- A session ends when the device is **revoked** (`revokeDevice`, one device or all of them), or when it wasn't used
+  for 90 days. Revoking also cuts the device's WebSocket off; every later request is a 401.
+- A paired device has full access (a shell as you), **except letting other devices in**: asking for a pairing code,
+  seeing the pairing requests and answering them is for local browsers only (`localOnlyCalls` in `api.ts`; a 403 for
+  a paired device), and the pairing requests are pushed to local browsers only. So a pairing can't be approved from
+  afar.
+- The access token works as before on every address. It is never part of pairing.
+
+The code is in `src/server/devices.ts`, the routes in `http.ts`, the dialog in
+`src/client/components/PairingRequestDialog.tsx`. There is no way in the UI yet to show the QR code.

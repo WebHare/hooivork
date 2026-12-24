@@ -19,8 +19,9 @@ import { fileURLToPath } from "node:url";
 import type { Duplex } from "node:stream";
 import { parseArgs } from "node:util";
 import { WebSocketServer } from "ws";
-import { createAPI, type Services } from "./api.ts";
-import { Auth, loadToken } from "./auth.ts";
+import { createAPI, localOnlyCalls, type Services } from "./api.ts";
+import { Auth, getSession, loadToken } from "./auth.ts";
+import { Devices } from "./devices.ts";
 import { writeChatLog } from "./chatlog.ts";
 import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl, setOwnHostsSource } from "./config.ts";
 import { Listeners } from "./listeners.ts";
@@ -68,7 +69,7 @@ async function main() {
 
   const auth = new Auth(await loadToken(), config.host, port);
   setOwnHostsSource(() => auth.getHosts());
-  const services: Services = { conversations: new ConversationRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns };
+  const services: Services = { conversations: new ConversationRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns, devices: new Devices };
   await removeTerminalLogs();
   //Keep the readable log in the workspace's folder up to date
   services.conversations.on("turnEnded", (workspaceId: string, convId: string) => {
@@ -112,6 +113,8 @@ async function main() {
     auth,
     api,
     mcpSignInCallback: callbackUrl => services.mcpSignIns!.submitCallback(callbackUrl),
+    devices: services.devices,
+    localOnlyCalls,
     fallback: (req, res) => {
       if (vite)
         return vite.handleRequest(req, res);
@@ -121,16 +124,18 @@ async function main() {
 
   const wss = new WebSocketServer({ noServer: true });
   const handleUpgrade = (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
-    if (!auth.isOurs(req) || !auth.hasValidCookie(req)) {
-      socket.destroy();
-      return;
-    }
-    if (new URL(req.url ?? "/", "http://localhost").pathname === "/ws")
-      wss.handleUpgrade(req, socket, head, ws => push.add(ws));
-    else if (vite)
-      vite.handleUpgrade(req, socket, head); //Vite's HMR connection
-    else
-      socket.destroy();
+    void (async () => {
+      const session = auth.isOurs(req) ? await getSession(auth, services.devices, req) : null;
+      if (!session)
+        socket.destroy();
+      else if (new URL(req.url ?? "/", "http://localhost").pathname === "/ws")
+        //A paired device's connection is cut off when its access is taken away
+        wss.handleUpgrade(req, socket, head, ws => push.add(ws, session.kind === "device" ? session.device.id : null));
+      else if (vite)
+        vite.handleUpgrade(req, socket, head); //Vite's HMR connection
+      else
+        socket.destroy();
+    })().catch(() => socket.destroy());
   };
 
   const server = http.createServer(handleRequest);
@@ -149,6 +154,7 @@ async function main() {
     services.conversations.close();
     services.blockers?.close();
     services.mcpSignIns?.close();
+    services.devices?.close();
     services.usage?.stop();
     services.updates?.stop();
     vite?.stop();

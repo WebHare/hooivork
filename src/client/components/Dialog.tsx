@@ -3,9 +3,10 @@
 
 import { useEffect, useRef, useState, type ReactNode, type SubmitEvent } from "react";
 
-export function Dialog({ title, okLabel = "OK", onSubmit, onClose, children }: {
+export function Dialog({ title, okLabel = "OK", cancelLabel = "Cancel", onSubmit, onClose, children }: {
   title: string;
   okLabel?: string;
+  cancelLabel?: string;
   /** Called on OK. The dialog closes when it resolves, and shows the error when it throws. Without it, there is no OK */
   onSubmit?: () => Promise<void>;
   onClose: () => void;
@@ -45,7 +46,7 @@ export function Dialog({ title, okLabel = "OK", onSubmit, onClose, children }: {
         <div className="dialog__buttons">
           {onSubmit
             ? <>
-              <button type="button" onClick={onClose}>Cancel</button>
+              <button type="button" onClick={onClose}>{cancelLabel}</button>
               <button type="submit" className="primary" disabled={busy}>{okLabel}</button>
             </>
             : <button type="submit" className="primary">Close</button>}

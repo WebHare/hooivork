@@ -22,6 +22,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   models.json                        the context window Claude Code last reported per model (the backend writes this)
   workspaces.yml                     the workspaces and their folders
   token                              the access token
+  devices.yml                        the paired devices, see "Paired devices" in architecture.md (the backend writes this)
   inbox.yml                          the messages between conversations, see below
   inbox/
     <message id>/                    the files attached to such a message, see below

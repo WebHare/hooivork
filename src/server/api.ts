@@ -37,6 +37,8 @@ import { readSettings, updateSettings, type Settings } from "./settings.ts";
 import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener } from "../shared/settings.ts";
 import { expandMacro, findMacro } from "../shared/macros.ts";
 import type { ListenerStatus, Listeners } from "./listeners.ts";
+import type { Devices } from "./devices.ts";
+import type { PairedDevice, PairingRequest, PairingStart } from "../shared/devices.ts";
 import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
@@ -81,6 +83,8 @@ export interface Services {
   mcpSignIns?: McpSignIns;
   /** The address of config.yml, and the extra listeners (see listeners.ts). Set by main.ts; not in the tests */
   listeners?: { main: Listener; listeners: Listeners };
+  /** The paired devices (see devices.ts). Not in most tests */
+  devices?: Devices;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -1628,9 +1632,50 @@ export function createAPI(services: Services) {
         return [];
       await services.listeners.listeners.apply((await readSettings()).listeners);
       return await services.listeners.listeners.getStatus();
+    },
+
+    /** Make a code for pairing a device, for the QR code: it works once, until `expires`. An earlier code that
+        wasn't used stops working. See devices.ts */
+    async startPairing(): Promise<PairingStart> {
+      if (!services.devices)
+        throw new Error("Pairing devices isn't available");
+      return services.devices.startPairing();
+    },
+
+    /** The QR code isn't shown anymore: its pairing code stops working */
+    async cancelPairing() {
+      services.devices?.cancelPairing();
+    },
+
+    /** The devices that used the pairing code and wait for Allow or Deny. Changes are pushed as pairing.requests */
+    async getPairingRequests(): Promise<PairingRequest[]> {
+      return services.devices?.getRequests() ?? [];
+    },
+
+    /** Allow or deny a device that wants to pair. Returns false when its request is gone (expired, or answered in
+        another browser) */
+    async answerPairingRequest({ id, allow }: { id: string; allow: boolean }): Promise<boolean> {
+      return services.devices?.answer(String(id), allow === true) ?? false;
+    },
+
+    /** The paired devices, the one seen last first */
+    async listDevices(): Promise<PairedDevice[]> {
+      return await services.devices?.list() ?? [];
+    },
+
+    /** Take a paired device's access away, or that of all of them (without id). Their connections are cut off */
+    async revokeDevice({ id }: { id?: string }) {
+      if (typeof id === "string")
+        await services.devices?.revoke(id);
+      else
+        await services.devices?.revokeAll();
     }
   };
   return api;
 }
 
 export type API = ReturnType<typeof createAPI>;
+
+/** The API calls that a paired device may not do, only a browser with the access token: letting other devices in.
+    A paired device has a shell as you all the same; this keeps a pairing from being approved from afar unnoticed */
+export const localOnlyCalls: ReadonlySet<string> = new Set<keyof API>(["startPairing", "cancelPairing", "getPairingRequests", "answerPairingRequest"]);

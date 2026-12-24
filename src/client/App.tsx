@@ -15,6 +15,7 @@ import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx"
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
+import { PairingRequestDialog } from "./components/PairingRequestDialog.tsx";
 import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
 import { WorkspaceDialog, type NewWorkspacePrefill } from "./components/WorkspaceDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
@@ -572,6 +573,7 @@ export function App() {
           setDialog("");
         }} />}
       <RestartRequestDialog />
+      <PairingRequestDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} workspaceId={workspaceId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} workspaces={workspaces} onClose={() => setDialog("")}
         onMoved={targetWorkspaceId => {

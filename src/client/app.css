@@ -1301,6 +1301,22 @@ textarea {
   font-weight: normal;
 }
 
+/* A device that wants to pair: its number, large enough to compare with the one on the device */
+.pairing-request {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 440px;
+}
+
+.pairing-request__number {
+  font-size: 56px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The folders in the workspace dialog */
 
 .workspace__folders {
