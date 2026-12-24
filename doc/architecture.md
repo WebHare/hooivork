@@ -325,8 +325,8 @@ whoever watches something sends that again when it does. The UI never polls.
 
 Whoever can reach Hooivork gets a shell as the user who runs it. So:
 
-- It listens on `127.0.0.1` (`host` in `config.yml`), and on the extra addresses you add on the Listeners page of
-  the settings (see "Listeners" in [settings.md](settings.md)). Those are plain http too: only for trusted
+- It listens on `127.0.0.1` (`host` in `config.yml`), and on the extra addresses you add on the Remote access page
+  of the settings (see "Remote access" in [settings.md](settings.md)). Those are plain http too: only for trusted
   networks.
 - Every request, API call and WebSocket needs the access token. It is created on first start and kept in
   `~/.hooivork/token` (mode 600). The URL printed at startup carries it (`/?token=...`); opening that stores it in
@@ -393,4 +393,5 @@ What must hold:
 - The access token works as before on every address. It is never part of pairing.
 
 The code is in `src/server/devices.ts`, the routes in `http.ts`, the dialog in
-`src/client/components/PairingRequestDialog.tsx`. There is no way in the UI yet to show the QR code.
+`src/client/components/PairingRequestDialog.tsx`. The QR code and the list of paired devices are on the Remote
+access page of the settings, see "Remote access" in [settings.md](settings.md).

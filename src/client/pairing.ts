@@ -7,6 +7,8 @@ import { api } from "./api.ts";
 import { socket } from "./socket.ts";
 
 let current: PairingRequest[] = [];
+/** Whether this browser may pair devices: false once the backend refused, which it does for a paired device */
+let canPair = true;
 const listeners = new Set<() => void>();
 
 function set(requests: PairingRequest[]) {
@@ -16,8 +18,16 @@ function set(requests: PairingRequest[]) {
 }
 
 function fetch() {
-  //Refused on a paired device
-  api.getPairingRequests().then(set, () => { });
+  api.getPairingRequests().then(requests => {
+    canPair = true;
+    set(requests);
+  }, (e: Error) => {
+    //Refused on a paired device
+    if (/only be done on the computer/.test(e.message)) {
+      canPair = false;
+      set([]);
+    }
+  });
 }
 
 socket.subscribe(msg => {
@@ -39,6 +49,11 @@ function subscribe(listener: () => void) {
 /** The devices that wait for Allow or Deny, the first one first */
 export function usePairingRequests(): PairingRequest[] {
   return useSyncExternalStore(subscribe, () => current);
+}
+
+/** Whether this browser may pair devices. Not a paired device: that can't let other devices in */
+export function useCanPair(): boolean {
+  return useSyncExternalStore(subscribe, () => canPair);
 }
 
 /** Allow or deny a device. It is gone from the list right away, in every browser once the backend says so */

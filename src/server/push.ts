@@ -232,6 +232,10 @@ export class PushServer extends EventEmitter implements Viewers {
         if (!client.deviceId)
           client.send({ type: "pairing.requests", requests });
     });
+    services.devices?.on("changed", () => {
+      for (const client of this.clients)
+        client.send({ type: "devices" });
+    });
     services.devices?.on("revoked", (deviceId: string) => {
       for (const client of [...this.clients])
         if (client.deviceId === deviceId)

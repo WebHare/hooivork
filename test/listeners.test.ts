@@ -5,7 +5,7 @@ import * as http from "node:http";
 import * as net from "node:net";
 import { test } from "node:test";
 import { Auth } from "../src/server/auth.ts";
-import { Listeners } from "../src/server/listeners.ts";
+import { getNetworkAddresses, Listeners } from "../src/server/listeners.ts";
 import { getListenerError, getListenerHostHeader, normalizeListenerHost } from "../src/shared/settings.ts";
 
 function freePort(): Promise<number> {
@@ -88,4 +88,18 @@ test("a listener that can't listen reports why, and is tried again", async () =>
   assert.equal((await listeners.getStatus())[0].state, "listening");
   assert.equal(await get(port), 200);
   await listeners.close();
+});
+
+test("the addresses of this machine that another device could reach, VPNs first", () => {
+  const v4 = (address: string, internal = false) => ({ address, family: "IPv4" as const, internal, netmask: "255.255.255.0", mac: "", cidr: null });
+  const v6 = (address: string) => ({ address, family: "IPv6" as const, internal: false, netmask: "", mac: "", cidr: null, scopeid: 0 });
+  assert.deepEqual(getNetworkAddresses({
+    lo0: [v4("127.0.0.1", true)],
+    en0: [v6("fe80::1"), v4("192.168.1.20"), v4("169.254.3.4")],
+    utun4: [v4("100.64.1.2"), v6("fd7a:115c:a1e0::1")],
+    bridge0: undefined
+  }), [
+    { address: "100.64.1.2", interface: "utun4", vpn: true },
+    { address: "192.168.1.20", interface: "en0", vpn: false }
+  ]);
 });

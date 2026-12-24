@@ -155,7 +155,8 @@ test("a device pairs with the code and the number, and gets a session of its own
   assert.match(setCookie, new RegExp(`^hooivork_device_${port}=[0-9a-f]{16}\\.[\\w-]{43}; Path=/; HttpOnly; SameSite=Strict; Max-Age=\\d+$`));
   const cookie = setCookie.split(";")[0];
   assert.deepEqual(devices.getRequests(), []);
-  assert.deepEqual(sent.sent.at(-1), { type: "pairing.requests", requests: [] });
+  //The request is gone, and the list of devices changed
+  assert.deepEqual(sent.sent.slice(-2), [{ type: "pairing.requests", requests: [] }, { type: "devices" }]);
   //Only once
   assert.deepEqual(await devices.collect(id, secret), { state: "expired" });
   assert.equal(await call("answerPairingRequest", localCookie, { id, allow: true }).then(r => r.result), false);
@@ -193,6 +194,9 @@ test("a paired device can't let other devices in", async () => {
   await redeem();
   assert.equal(local.sent.filter(m => m.type === "pairing.requests").length, 1);
   assert.deepEqual(remote.sent, []);
+  //But it does hear that the paired devices changed
+  await pair();
+  assert.deepEqual(remote.sent, [{ type: "devices" }]);
   devices.close();
   await devices.revokeAll();
 });

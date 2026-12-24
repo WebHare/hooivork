@@ -144,7 +144,11 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
 - **VS Code extension.** Shows one workspace inside VS Code, on the same backend. When it is out of date (an
   older or different build than the backend's) its view shows a bar with **Update**, which installs the matching
   build; then reload the VS Code window.
-- **Listeners.** Extra addresses, eg. a VPN name, to reach Hooivork from another device.
+- **Remote access** (Settings › Remote access). Use Hooivork from another device, eg. a phone: let Hooivork listen on
+  an address the device can reach (eg. this computer's address on a VPN such as Tailscale; Hooivork doesn't bring the
+  network itself, and the connection is plain http), then **Add device…** and scan the QR code with the device. The
+  device shows a three-digit number; allow it in the dialog on the computer when it shows the same number. Paired
+  devices are listed there and can be revoked. A paired device can't add other devices.
 - **Settings** include the defaults for new conversations, how tool calls and thinking are shown, and the model and
   MCP tools that blocker checks may use.
 

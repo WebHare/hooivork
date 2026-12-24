@@ -38,6 +38,8 @@ export type ServerMessage =
   | { type: "restart.request"; request: RestartRequest | null }
   /** The devices that wait for Allow or Deny to pair (see server/devices.ts). Not sent to paired devices */
   | { type: "pairing.requests"; requests: PairingRequest[] }
+  /** A device was paired, revoked or seen again: fetch the paired devices again */
+  | { type: "devices" }
   /** A conversation's browser opened, navigated or changed (state), or closed (null). Sent to every browser */
   | { type: "browser.state"; convId: string; state: BrowserState | null }
   /** A frame of the screencast of the browser this connection watches (browser.watch) */

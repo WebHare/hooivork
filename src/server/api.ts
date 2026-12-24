@@ -34,9 +34,9 @@ import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, reve
 import type { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
-import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener } from "../shared/settings.ts";
+import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener, type NetworkAddress } from "../shared/settings.ts";
 import { expandMacro, findMacro } from "../shared/macros.ts";
-import type { ListenerStatus, Listeners } from "./listeners.ts";
+import { getNetworkAddresses, type ListenerStatus, type Listeners } from "./listeners.ts";
 import type { Devices } from "./devices.ts";
 import type { PairedDevice, PairingRequest, PairingStart } from "../shared/devices.ts";
 import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
@@ -1632,6 +1632,11 @@ export function createAPI(services: Services) {
         return [];
       await services.listeners.listeners.apply((await readSettings()).listeners);
       return await services.listeners.listeners.getStatus();
+    },
+
+    /** The addresses of this machine that another device could reach, for the Remote access settings to offer */
+    async getNetworkAddresses(): Promise<NetworkAddress[]> {
+      return getNetworkAddresses();
     },
 
     /** Make a code for pairing a device, for the QR code: it works once, until `expires`. An earlier code that

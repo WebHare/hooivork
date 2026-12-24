@@ -1045,7 +1045,35 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-/* The Listeners page of the settings dialog */
+/* The Remote access page of the settings dialog (RemoteAccessSettings.tsx). Its tables are used by the Macros page
+   too */
+
+.remote-access__add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.remote-access__qr {
+  width: 220px;
+  height: 220px;
+  border-radius: 4px;
+}
+
+.remote-access__address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.remote-access__buttons {
+  display: flex;
+  gap: 8px;
+}
 
 .listeners-warning {
   padding: 5px 10px;
