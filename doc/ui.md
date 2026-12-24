@@ -498,7 +498,8 @@ The workspace's menu: New conversation, the items the enabled plugins add (eg. O
 VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
 
 The toolbar has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
-is selected.
+is selected. Actions that only do something on the computer Hooivork runs on, as that one, are left out (also from
+the workspace's context menu) on another device, see "Workspace actions" in [plugins.md](plugins.md).
 
 The conversation's menu: Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations" below),

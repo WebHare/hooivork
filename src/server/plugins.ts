@@ -59,6 +59,9 @@ export interface WorkspaceAction {
   title: string;
   /** Also a button in the toolbar, while a workspace is selected */
   toolbar?: boolean;
+  /** It does something on the screen of the computer Hooivork runs on, eg. opens a program there: only offered in a
+      browser on that computer, not on another device (see "Remote access" in doc/settings.md) */
+  local?: boolean;
   /** Do it. A thrown error is shown to the user */
   run(context: WorkspaceContext): Promise<void>;
 }
@@ -263,7 +266,7 @@ export async function listPlugins() {
       error: loadErrors.get(name) ?? "",
       settings: stored[name]?.settings ?? {},
       settingFields: module.settingFields ?? [],
-      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, toolbar: Boolean(action.toolbar) })),
+      workspaceActions: [...workspaceActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, toolbar: Boolean(action.toolbar), local: Boolean(action.local) })),
       settingsActions: [...settingsActions].filter(([, a]) => a.plugin === name).map(([id, { action }]) => ({ id, title: action.title, hint: action.hint ?? "" })),
       editors: [...editors].filter(([, e]) => e.plugin === name).map(([id, { editor }]): EditorInfo => ({ id, title: editor.title, url: editor.url, lineUrl: editor.lineUrl }))
     };

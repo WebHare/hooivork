@@ -18,6 +18,7 @@ import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
 import { ResumeTurnsDialog } from "./components/ResumeTurnsDialog.tsx";
 import { PairingRequestDialog } from "./components/PairingRequestDialog.tsx";
 import { useNarrowScreen } from "./narrow.ts";
+import { onThisComputer } from "./local.ts";
 import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
 import { WorkspaceDialog, type NewWorkspacePrefill } from "./components/WorkspaceDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
@@ -107,7 +108,8 @@ export function App() {
   /** /mcp opens the settings too */
   const mcpRequest = useMcpRequest();
   /** The items the enabled plugins add to a workspace's context menu */
-  const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
+  //Not the ones that only do something on the computer Hooivork runs on (eg. Open in VS Code), on another device
+  const workspaceActions = usePlugins().flatMap(p => p.workspaceActions).filter(a => onThisComputer || !a.local);
   /** The drafts for new conversations (of the workspaces whose drafts were fetched), see drafts.ts */
   const newDraftRows = useNewDraftRows();
   /** Increased to put the focus in the message box */

@@ -59,10 +59,16 @@ the plugin is enabled again or another folder is made primary; a secondary one i
 ### Workspace actions
 
 An action (`WorkspaceAction`) has an `id` (unique within the plugin, the UI knows it as `<plugin>:<id>`), a `title`
-(the menu item), `run(context)` and optionally `toolbar`. The items of all enabled plugins are in the workspace's
+(the menu item), `run(context)` and optionally `toolbar` and `local`. The items of all enabled plugins are in the workspace's
 context menu, before Properties…, in the order of the plugins. With `toolbar: true` the action
 is also a button in the toolbar, while a workspace is selected. Choosing one runs it in the backend; an error it
 throws is shown in the UI's error bar.
+
+With `local: true` the action does something on the screen of the computer Hooivork runs on, eg. it opens a program
+there (Open in VS Code). Such an action is only offered, in the menu and the toolbar, in a browser on that computer:
+one that reached Hooivork on a loopback address (`localhost`, `127.…`, `::1`; `src/client/local.ts`). On another
+device, eg. a paired phone, it is left out: nobody would see what it does. That is only about what is offered: the
+API doesn't refuse it.
 
 `context` has the workspace's id and title, its folders as absolute paths (the primary folder first; folders that
 can't be resolved are left out, as are duplicates), and `dataDir`: a folder of the plugin's own in the workspace's
@@ -176,7 +182,8 @@ doesn't need to be running. Answers are cached for a minute. It serves one WebHa
 `vscode://file/<path>:<line>`). This doesn't use the command from its settings.
 
 It also adds **Open in VS Code** to the context menu of every workspace, and as a toolbar button while a
-workspace is selected. It opens the workspace's folders as one VS Code workspace:
+workspace is selected, but only in a browser on the computer Hooivork runs on (the action is `local`, see "Workspace
+actions"): VS Code opens there. It opens the workspace's folders as one VS Code workspace:
 
 - It writes `<slug>.code-workspace` in `~/.hooivork/workspaces/<workspace id>/vscode/`, where the slug is the workspace's
   title in lowercase letters, digits and dashes (eg. "Fix the frobnicator!" becomes `fix-the-frobnicator`; a title
