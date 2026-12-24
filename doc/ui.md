@@ -26,8 +26,13 @@ a window is made narrower or a phone is turned.
   conversation in a window of its own). Starting a new conversation and clicking a notification open the chat too.
   A link to a conversation starts in its chat, any other start in the lists.
 - Above the chat is a bar with **‹ Back** (to the lists) and the conversation's name, instead of the toolbar.
-- The workspaces column is always collapsed: the workspace is chosen with the pulldown in the toolbar, which wraps
-  onto more rows when it doesn't fit.
+- The workspaces column is always collapsed: the workspace is chosen with the pulldown above the conversations.
+- The lists have no toolbar. Left of the workspace pulldown is a **☰** button with a menu of what the toolbar's
+  buttons do: New workspace, New conversation, the plugins' toolbar actions, Properties…, Delete workspace and,
+  below a line, Settings. The items that need a workspace are disabled without one. The update indicator (only on
+  the computer Hooivork runs on) and "Disconnected…" show right of the pulldown.
+- Without any workspace the welcome page shows, with the toolbar above it (wrapped onto more rows when it doesn't
+  fit), as there is no pulldown then.
 - The conversation list shows narrower columns. Their widths are remembered apart from the wide layout's (as
   `conversations-compact`).
 - The Changes tab puts the changed files above the diff instead of next to it.

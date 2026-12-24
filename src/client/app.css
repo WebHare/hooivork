@@ -2492,6 +2492,32 @@ html.phone {
     flex-wrap: nowrap;
   }
 
+  /* The bar with the ☰ button (the toolbar's buttons as a menu) and the workspace pulldown */
+  .pane__header:has(.pane__menu) {
+    gap: 8px;
+    padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  }
+
+  .pane__header:has(.pane__menu) .pane__select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .pane__menu {
+    flex: none;
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  /* Large enough to tap */
+  .contextmenu {
+    font-size: 16px;
+  }
+
+  .contextmenu__item {
+    padding: 10px 14px;
+  }
+
   /* The warning over the message box (CacheExpiredOverlay.tsx) needs more room than the box has here */
   .message__input:has(.cache-expired) {
     min-height: 13em;

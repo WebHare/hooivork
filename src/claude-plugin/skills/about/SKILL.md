@@ -154,8 +154,9 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   Hooivork keeps the computer from going to sleep by itself (a checkbox on that page, on by default; macOS and Linux;
   closing a laptop's lid still puts it to sleep).
 - **On a phone** (a narrow screen) the UI shows one thing at a time: the conversations and todo list of a workspace,
-  or, after tapping a conversation, its chat with **‹ Back** above it. The workspace is chosen with the pulldown in
-  the toolbar.
+  or, after tapping a conversation, its chat with **‹ Back** above it. The workspace is chosen with the pulldown above
+  the conversations; the **☰** button next to it has the toolbar's buttons as a menu (New workspace, New
+  conversation, Properties…, Delete workspace, Settings).
 - **Settings** include the defaults for new conversations, how tool calls and thinking are shown, and the model and
   MCP tools that blocker checks may use.
 
