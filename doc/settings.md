@@ -237,7 +237,7 @@ What runs with an account:
   default account, and the welcome page checks the default account's login.
 
 
-## Remote access (`listeners`, and the paired devices)
+## Remote access (`listeners`, `keepAwake`, and the paired devices)
 
 The **Remote access** page of the dialog is for using Hooivork from another device, eg. your phone: Hooivork listens
 on an address the device can reach, and the device is **paired** by scanning a QR code. How pairing works and what it
@@ -268,6 +268,29 @@ access token) gets a shell as you, over plain http: only add addresses on networ
   Hooivork runs on.
 - The QR code is made in the browser (`qrcode-generator`), always black on white. Nothing about it leaves this
   computer.
+
+### Keeping the computer awake (`keepAwake`)
+
+A device elsewhere can't wake this computer up, so a computer that fell asleep is out of reach until someone opens
+it. With **Keep this computer awake while devices are paired** (on by default) Hooivork keeps it from going to sleep
+by itself.
+
+```yaml
+keepAwake: false
+```
+
+- Only while at least one device is paired: without paired devices nothing changes about when the computer sleeps.
+  It starts when the first device is paired and stops when the last one is revoked, when the setting is turned off,
+  and when the backend stops (also when that was killed).
+- Only sleeping by itself (idle) is prevented. The display may still turn off, and closing a laptop's lid or choosing
+  Sleep still puts it to sleep.
+- On macOS this is `caffeinate -i`, on Linux `systemd-inhibit --what=idle`: a command that runs for as long as the
+  computer must stay awake and ends with the backend. On other systems the checkbox is disabled, with "Not available
+  on this system."
+- Below the checkbox the page says whether the computer is being kept awake now, that it isn't because no device is
+  paired, or why it failed (eg. the command is missing).
+- The code is in `src/server/keepawake.ts`; `main.ts` applies it at startup and whenever the setting or the paired
+  devices change.
 
 ### Addresses (`listeners`)
 

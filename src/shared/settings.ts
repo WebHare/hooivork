@@ -34,6 +34,9 @@ export interface Settings {
   newConversationModel: string;
   /** Extra addresses the backend listens on, next to the one in config.yml. See "Remote access" in doc/settings.md */
   listeners: Listener[];
+  /** Keep this computer from going to sleep by itself while devices are paired (server/keepawake.ts). See "Remote
+      access" in doc/settings.md */
+  keepAwake: boolean;
   /** Named prompts that `hooivork run <name>` starts a conversation with. See "Macros" in doc/settings.md */
   macros: Macro[];
   /** Claude accounts next to the default one (the Claude Code configuration folder Hooivork itself was started with).
@@ -70,6 +73,7 @@ export const defaultSettings: Settings = {
   newConversationPermissionMode: "last",
   newConversationModel: "last",
   listeners: [],
+  keepAwake: true,
   macros: [],
   accounts: []
 };

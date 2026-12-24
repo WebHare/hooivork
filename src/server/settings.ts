@@ -38,6 +38,7 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     newConversationPermissionMode: isNewConversationPermissionMode(input.newConversationPermissionMode) ? input.newConversationPermissionMode : defaultSettings.newConversationPermissionMode,
     newConversationModel: isNewConversationModel(input.newConversationModel) ? input.newConversationModel : defaultSettings.newConversationModel,
     listeners: validListeners(input.listeners),
+    keepAwake: typeof input.keepAwake === "boolean" ? input.keepAwake : defaultSettings.keepAwake,
     macros: validMacros(input.macros),
     accounts: validAccounts(input.accounts)
   };

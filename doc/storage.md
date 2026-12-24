@@ -136,6 +136,7 @@ The global settings, changed with the Settings button in the UI. The backend wri
 sendKey: mod-enter    # or enter
 listeners:            # extra addresses to listen on, see "Remote access" in settings.md
   - { host: 127.0.0.2, port: 7800 }
+keepAwake: true       # keep this computer awake while devices are paired, see "Remote access" in settings.md
 accounts:             # Claude accounts next to the default one, see "Accounts" in settings.md
   - { id: 4f1c0a9b2e7d, title: WebHare BV, configDir: ~/.claude-webhare }
 ```

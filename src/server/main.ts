@@ -22,6 +22,7 @@ import { WebSocketServer } from "ws";
 import { createAPI, localOnlyCalls, type Services } from "./api.ts";
 import { Auth, getSession, loadToken } from "./auth.ts";
 import { Devices } from "./devices.ts";
+import { KeepAwake, wantsKeepAwake } from "./keepawake.ts";
 import { writeChatLog } from "./chatlog.ts";
 import { ensureHomeDir, getBaseUrl, homeDir, loadConfig, setBaseUrl, setOwnHostsSource } from "./config.ts";
 import { Listeners } from "./listeners.ts";
@@ -144,6 +145,18 @@ async function main() {
   const listeners = new Listeners({ auth, handleRequest, handleUpgrade });
   services.listeners = { main: { host: config.host, port }, listeners };
   settingsEvents.on("changed", (settings: Settings) => void listeners.apply(settings.listeners));
+  //Keep the computer awake while devices are paired (the keepAwake setting, see keepawake.ts)
+  const keepAwake = services.keepAwake = new KeepAwake;
+  const applyKeepAwake = async (settings?: Settings) => {
+    try {
+      keepAwake.set(wantsKeepAwake(settings ?? await readSettings(), (await services.devices!.list()).length));
+    } catch (e) {
+      console.error(`Cannot tell whether to keep this computer awake: ${(e as Error).message}`);
+    }
+  };
+  settingsEvents.on("changed", (settings: Settings) => void applyKeepAwake(settings));
+  services.devices!.on("changed", () => void applyKeepAwake());
+  void applyKeepAwake();
 
   let stopping = false;
   function stop() {
@@ -155,6 +168,7 @@ async function main() {
     services.blockers?.close();
     services.mcpSignIns?.close();
     services.devices?.close();
+    keepAwake.close();
     services.usage?.stop();
     services.updates?.stop();
     vite?.stop();

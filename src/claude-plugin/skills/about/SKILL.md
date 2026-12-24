@@ -148,7 +148,9 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   an address the device can reach (eg. this computer's address on a VPN such as Tailscale; Hooivork doesn't bring the
   network itself, and the connection is plain http), then **Add device…** and scan the QR code with the device. The
   device shows a three-digit number; allow it in the dialog on the computer when it shows the same number. Paired
-  devices are listed there and can be revoked. A paired device can't add other devices.
+  devices are listed there and can be revoked. A paired device can't add other devices. While devices are paired,
+  Hooivork keeps the computer from going to sleep by itself (a checkbox on that page, on by default; macOS and Linux;
+  closing a laptop's lid still puts it to sleep).
 - **Settings** include the defaults for new conversations, how tool calls and thinking are shown, and the model and
   MCP tools that blocker checks may use.
 

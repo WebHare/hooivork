@@ -102,6 +102,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `auth.ts` | The access token and the Host/Origin checks |
 | `devices.ts` | The paired devices: pairing with a code and a number, and the session each device gets (see "Paired devices" below) |
 | `listeners.ts` | The extra addresses to listen on (the `listeners` setting, see settings.md): starting and stopping them |
+| `keepawake.ts` | Keeps this computer from going to sleep by itself while devices are paired (the `keepAwake` setting, see settings.md) |
 | `state.ts` | `workspaces.yml` and each workspace's `conversations.yml` and `todos.yml`: reading them (kept in memory), and updating them one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |

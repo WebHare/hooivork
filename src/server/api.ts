@@ -38,6 +38,7 @@ import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type 
 import { expandMacro, findMacro } from "../shared/macros.ts";
 import { getNetworkAddresses, type ListenerStatus, type Listeners } from "./listeners.ts";
 import type { Devices } from "./devices.ts";
+import type { KeepAwake } from "./keepawake.ts";
 import type { PairedDevice, PairingRequest, PairingStart } from "../shared/devices.ts";
 import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
@@ -85,6 +86,8 @@ export interface Services {
   listeners?: { main: Listener; listeners: Listeners };
   /** The paired devices (see devices.ts). Not in most tests */
   devices?: Devices;
+  /** Keeps the computer awake while devices are paired (see keepawake.ts). Set by main.ts; not in the tests */
+  keepAwake?: KeepAwake;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -1637,6 +1640,12 @@ export function createAPI(services: Services) {
     /** The addresses of this machine that another device could reach, for the Remote access settings to offer */
     async getNetworkAddresses(): Promise<NetworkAddress[]> {
       return getNetworkAddresses();
+    },
+
+    /** Whether this computer is kept awake for the paired devices now (the `keepAwake` setting), and whether this
+        system can do that at all */
+    async getKeepAwake(): Promise<{ supported: boolean; active: boolean; error: string }> {
+      return services.keepAwake?.getStatus() ?? { supported: false, active: false, error: "" };
     },
 
     /** Make a code for pairing a device, for the QR code: it works once, until `expires`. An earlier code that

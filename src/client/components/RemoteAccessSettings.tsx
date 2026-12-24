@@ -133,8 +133,7 @@ function AddDevice({ addresses, onClose }: { addresses: string[]; onClose: () =>
 }
 
 /** The paired devices, with Add device and taking their access away */
-function Devices({ addresses }: { addresses: string[] }) {
-  const devices = useDevices();
+function Devices({ devices, addresses }: { devices: PairedDevice[] | null; addresses: string[] }) {
   const canPair = useCanPair();
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
@@ -192,10 +191,49 @@ function Devices({ addresses }: { addresses: string[] }) {
   );
 }
 
+type KeepAwakeStatus = Awaited<ReturnType<typeof api.getKeepAwake>>;
+
+/** The `keepAwake` setting, with whether the computer is being kept awake now. `deviceCount`: it only is while
+    devices are paired */
+function KeepAwakeSetting({ deviceCount }: { deviceCount: number }) {
+  const settings = useSettings();
+  const [status, setStatus] = useState<KeepAwakeStatus | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    //The backend applies a change just after it tells us about it
+    const timer = setTimeout(() => void api.getKeepAwake().then(result => alive && setStatus(result), () => { }), 300);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [settings.keepAwake, deviceCount]);
+
+  return (
+    <div className="field">
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.keepAwake} disabled={status?.supported === false}
+          onChange={e => void saveSettings({ keepAwake: e.target.checked }).then(() => setError(""), (err: Error) => setError(err.message))} />
+        Keep this computer awake while devices are paired
+      </label>
+      <div className="hint">
+        {status?.supported === false
+          ? "Not available on this system."
+          : status?.error
+            ? `That failed: ${status.error}`
+            : <>A device can't wake this computer up, so it must not fall asleep by itself. The display may still sleep, and closing a laptop's lid still puts it to sleep.{status?.active ? " It is being kept awake now." : settings.keepAwake && !deviceCount ? " Not now: no device is paired." : ""}</>}
+      </div>
+      {error && <div className="error">{error}</div>}
+    </div>
+  );
+}
+
 /** The addresses Hooivork listens on next to the one of config.yml (the `listeners` setting), and the devices paired
     through them. A change applies right away */
 export function RemoteAccessSettings() {
   const settings = useSettings();
+  const devices = useDevices();
   const [info, setInfo] = useState<ListenerInfo | null>(null);
   const [network, setNetwork] = useState<NetworkAddress[]>([]);
   const [host, setHost] = useState("");
@@ -268,7 +306,8 @@ export function RemoteAccessSettings() {
   return <>
     <div className="hint">Use Hooivork from another device, eg. your phone: let Hooivork listen on an address that the device can reach, such as this computer's address on a VPN, and pair the device by scanning a QR code. A change applies right away; removing an address cuts off the browsers connected through it.</div>
     <div className="listeners-warning">Whoever can reach an address and gets paired (or has the access token) gets a shell as you. The connection isn't encrypted (plain http), unless the network itself is, as a VPN is. Only add addresses on networks you trust.</div>
-    <Devices addresses={reachable} />
+    <Devices devices={devices} addresses={reachable} />
+    <KeepAwakeSetting deviceCount={devices?.length ?? 0} />
     <div className="field">
       <div className="field__label">Addresses</div>
       <table className="listeners">
