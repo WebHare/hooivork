@@ -34,9 +34,12 @@ import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, reve
 import type { ConversationRunner } from "./conversations.ts";
 import { getLoadedPlugins, getSettingsAction, getWorkFolderType, getWorkFolderTypes, getWorkspaceAction, listPlugins, updatePlugin, type WorkspaceContext } from "./plugins.ts";
 import { readSettings, updateSettings, type Settings } from "./settings.ts";
-import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener } from "../shared/settings.ts";
+import { defaultAccountId, defaultAccountTitle, getAccountError, lastUsed, type ClaudeAccount, type Listener, type NetworkAddress } from "../shared/settings.ts";
 import { expandMacro, findMacro } from "../shared/macros.ts";
-import type { ListenerStatus, Listeners } from "./listeners.ts";
+import { getNetworkAddresses, type ListenerStatus, type Listeners } from "./listeners.ts";
+import type { Devices } from "./devices.ts";
+import type { KeepAwake } from "./keepawake.ts";
+import type { PairedDevice, PairingRequest, PairingStart } from "../shared/devices.ts";
 import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
 import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
@@ -50,7 +53,7 @@ import { existsSync } from "node:fs";
 import { applyListOrder, conversationDefaultOrder, getListOrder, resetListOrder, workspaceDefaultOrder } from "./order.ts";
 import { getAbout } from "./about.ts";
 import { dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
-import type { RestartImpact } from "../shared/restart.ts";
+import { resumeCutOffPrompt, type CutOffTurn, type RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
@@ -81,6 +84,10 @@ export interface Services {
   mcpSignIns?: McpSignIns;
   /** The address of config.yml, and the extra listeners (see listeners.ts). Set by main.ts; not in the tests */
   listeners?: { main: Listener; listeners: Listeners };
+  /** The paired devices (see devices.ts). Not in most tests */
+  devices?: Devices;
+  /** Keeps the computer awake while devices are paired (see keepawake.ts). Set by main.ts; not in the tests */
+  keepAwake?: KeepAwake;
 }
 
 /** Check a permission mode chosen for a conversation. "" is Claude Code's default */
@@ -500,6 +507,41 @@ export function createAPI(services: Services) {
           if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations, inbox).status === "background")
             impact.conversations.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
       return impact;
+    },
+
+    /** The conversations whose turn was cut off when the backend stopped (Resume - Working, Resume - Needed input),
+        for the question whether to resume them. Not the ones that question was answered for with Ignore, and not
+        the turns that had failed already (Resume - Error) */
+    async getCutOffTurns(): Promise<CutOffTurn[]> {
+      const turns: CutOffTurn[] = [];
+      const inbox = await getInboxSummary();
+      for (const workspace of (await readState()).workspaces)
+        if (!workspace.archived)
+          for (const conv of workspace.conversations)
+            if (!conv.archived && !conv.resumeIgnored && conv.turnState !== "error" && getClaudeStatus(conv, conversations, inbox).status === "resume")
+              turns.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
+      return turns;
+    },
+
+    /** Answer the question whether to resume the turns that were cut off, for the conversations it is still open
+        for. `resume`: tell Claude in each of them to go on. Otherwise they stay as they are (status Resume), and
+        the question isn't asked for them again */
+    async answerCutOffTurns({ resume }: { resume: boolean }) {
+      const turns = await api.getCutOffTurns();
+      if (!resume) {
+        await updateState(state => {
+          for (const turn of turns) {
+            const conv = findConversation(state, turn.convId);
+            if (conv?.turnState)
+              conv.resumeIgnored = true;
+          }
+        });
+        return;
+      }
+      const results = await Promise.allSettled(turns.map(turn => api.sendMessage({ workspaceId: turn.workspaceId, convId: turn.convId, text: resumeCutOffPrompt })));
+      const failed = results.flatMap((result, idx) => result.status === "rejected" ? [`'${turns[idx].name || "Untitled"}': ${(result.reason as Error).message}`] : []);
+      if (failed.length)
+        throw new Error(`Couldn't resume ${failed.join("; ")}`);
     },
 
     /** Claude's pending request to restart the backend (the restart_hooivork tool), null if there is none */
@@ -1628,9 +1670,61 @@ export function createAPI(services: Services) {
         return [];
       await services.listeners.listeners.apply((await readSettings()).listeners);
       return await services.listeners.listeners.getStatus();
+    },
+
+    /** The addresses of this machine that another device could reach, for the Remote access settings to offer */
+    async getNetworkAddresses(): Promise<NetworkAddress[]> {
+      return getNetworkAddresses();
+    },
+
+    /** Whether this computer is kept awake for the paired devices now (the `keepAwake` setting), and whether this
+        system can do that at all */
+    async getKeepAwake(): Promise<{ supported: boolean; active: boolean; error: string }> {
+      return services.keepAwake?.getStatus() ?? { supported: false, active: false, error: "" };
+    },
+
+    /** Make a code for pairing a device, for the QR code: it works once, until `expires`. An earlier code that
+        wasn't used stops working. See devices.ts */
+    async startPairing(): Promise<PairingStart> {
+      if (!services.devices)
+        throw new Error("Pairing devices isn't available");
+      return services.devices.startPairing();
+    },
+
+    /** The QR code isn't shown anymore: its pairing code stops working */
+    async cancelPairing() {
+      services.devices?.cancelPairing();
+    },
+
+    /** The devices that used the pairing code and wait for Allow or Deny. Changes are pushed as pairing.requests */
+    async getPairingRequests(): Promise<PairingRequest[]> {
+      return services.devices?.getRequests() ?? [];
+    },
+
+    /** Allow or deny a device that wants to pair. Returns false when its request is gone (expired, or answered in
+        another browser) */
+    async answerPairingRequest({ id, allow }: { id: string; allow: boolean }): Promise<boolean> {
+      return services.devices?.answer(String(id), allow === true) ?? false;
+    },
+
+    /** The paired devices, the one seen last first */
+    async listDevices(): Promise<PairedDevice[]> {
+      return await services.devices?.list() ?? [];
+    },
+
+    /** Take a paired device's access away, or that of all of them (without id). Their connections are cut off */
+    async revokeDevice({ id }: { id?: string }) {
+      if (typeof id === "string")
+        await services.devices?.revoke(id);
+      else
+        await services.devices?.revokeAll();
     }
   };
   return api;
 }
 
 export type API = ReturnType<typeof createAPI>;
+
+/** The API calls that a paired device may not do, only a browser with the access token: letting other devices in.
+    A paired device has a shell as you all the same; this keeps a pairing from being approved from afar unnoticed */
+export const localOnlyCalls: ReadonlySet<string> = new Set<keyof API>(["startPairing", "cancelPairing", "getPairingRequests", "answerPairingRequest"]);

@@ -15,6 +15,7 @@ import { CommitList, shownEntryKey, useCommitEntries } from "./CommitList.tsx";
 import { FileDiff } from "./FileDiff.tsx";
 import { FolderList } from "./FolderList.tsx";
 import { Layout } from "./Layout.tsx";
+import { useNarrowScreen } from "../narrow.ts";
 import { QuestionBar } from "./QuestionBar.tsx";
 import { MessageBox } from "./MessageBox.tsx";
 import { BrowserPane } from "./BrowserPane.tsx";
@@ -79,6 +80,7 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   const browser = useBrowserState(conversation?.id);
   const browserOpen = Boolean(browser);
   /** The tab shown per conversation, while the page is loaded. The chat when none was chosen */
+  const narrow = useNarrowScreen();
   const [tabs, setTabs] = useState<ReadonlyMap<string, ConversationTab>>(new Map);
   const showTab = useCallback((id: string, tab: ConversationTab) => setTabs(current => {
     if ((current.get(id) ?? "chat") === tab)
@@ -113,10 +115,11 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
     })} />;
 
   /* The Changes tab: the folders, the commit list and the changed files on the left, the diff of the selected file on
-     the right. The resizers are remembered (Layout). Only there while it is shown: it fetches the changes */
+     the right (on a phone: above it). The resizers are remembered (Layout). Only there while it is shown: it fetches
+     the changes */
   const selectedFolderRow = folders?.find(f => f.id === selectedFolder);
   const changesView = hasChanges && tab === "changes" && conversation && (
-    <Layout id="conversation-changes-top" orientation="horizontal" sizes={[35, 65]}>{[
+    <Layout key={narrow ? "narrow" : "wide"} id={narrow ? "conversation-changes-narrow" : "conversation-changes-top"} orientation={narrow ? "vertical" : "horizontal"} sizes={narrow ? [45, 55] : [35, 65]}>{[
       <Layout key="list" id="conversation-changes-list" orientation="vertical" sizes={[25, 25, 50]}>{[
         <FolderList key="folders" workspaceId={workspaceId} convId={conversation.id} folders={folders!} selected={selectedFolder} onSelect={onFolderSelect} run={run} />,
         diffFolder

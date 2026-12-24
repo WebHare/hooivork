@@ -33,7 +33,7 @@ test("without plugins.yml, the plugins of config.yml are enabled", async () => {
   const vscode = list.find(p => p.name === "vscode")!;
   assert.equal(vscode.enabled, true);
   assert.deepEqual(vscode.settings, { command: ["code"] });
-  assert.deepEqual(vscode.workspaceActions, [{ id: "vscode:open", title: "Open in VS Code", toolbar: true }]);
+  assert.deepEqual(vscode.workspaceActions, [{ id: "vscode:open", title: "Open in VS Code", toolbar: true, local: true }]);
   assert.equal(list.find(p => p.name === "webhare")!.enabled, false);
   assert.ok(!plugins.getWorkFolderTypes().some(t => t.type.startsWith("webhare:")));
 });

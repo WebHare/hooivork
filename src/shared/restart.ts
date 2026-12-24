@@ -15,6 +15,18 @@ export interface RestartRequest {
   requested: string;
 }
 
+/** A conversation whose turn was cut off when the backend stopped, for the question whether to resume them (see
+    "Resume" in doc/conversations.md) */
+export interface CutOffTurn {
+  workspaceId: string;
+  convId: string;
+  name: string;
+  workspaceTitle: string;
+}
+
+/** What Claude is told when you choose to resume the turns that were cut off */
+export const resumeCutOffPrompt = "Hooivork was restarted while you were working, which cut off your turn. Go on where you left off. If you were waiting for an answer from me, ask again.";
+
 /** What a restart would cut off now */
 export interface RestartImpact {
   /** The Claude conversations with a running turn, or a background task (Claude Code's) that still runs */

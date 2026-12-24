@@ -16,7 +16,7 @@ The dialog works like macOS Settings:
     setting of Hooivork. See "MCP servers" in [conversations.md](conversations.md).
   - **Blockers**: how blockers are checked, see below.
   - **Plugins**: enable or disable each plugin, see [plugins.md](plugins.md).
-  - **Listeners**: the extra addresses the backend listens on, see below.
+  - **Remote access**: the extra addresses the backend listens on and the devices paired through them, see below.
   - **Macros**: the prompts `hooivork run` starts a conversation with, see below.
   - Below that a page for each enabled plugin that has settings (eg. **WebHare**), built from what the plugin
     describes. When the plugin is disabled (here or in another browser) while its page is shown, the dialog goes
@@ -237,36 +237,96 @@ What runs with an account:
   default account, and the welcome page checks the default account's login.
 
 
-## Listeners (`listeners`)
+## Remote access (`listeners`, `keepAwake`, and the paired devices)
 
-Extra addresses the backend listens on, next to the one of `config.yml` (`host` and `port`, or `--port`), on the
-**Listeners** page of the dialog. Eg. the machine's name on a VPN, so you can reach Hooivork from another device.
+The **Remote access** page of the dialog is for using Hooivork from another device, eg. your phone: Hooivork listens
+on an address the device can reach, and the device is **paired** by scanning a QR code. How pairing works and what it
+guarantees is in "Paired devices" in [architecture.md](architecture.md). What the UI looks like on a phone is in "On
+a phone" in [ui.md](ui.md).
+
+Hooivork doesn't bring the network: you do, eg. a VPN (Tailscale, WireGuard, ZeroTier) that both this computer and
+the device are on. The page starts with a warning that whoever can reach an address and gets paired (or has the
+access token) gets a shell as you, over plain http: only add addresses on networks you trust.
+
+### Paired devices
+
+- The page lists the paired devices, the one seen last first: what each said it is when it paired (eg. "iPhone
+  (Safari)"), how long ago it was last seen and from which address. The list is kept up to date, also when a device
+  is paired or revoked in another browser.
+- **Revoke** takes one device's access away, **Revoke all** (shown with more than one device) that of all of them,
+  each after a confirmation. The device is disconnected right away and has to be paired again.
+- **Add device…** shows a QR code, in the page. The QR code holds the address of the pairing page with a pairing
+  code that works once, for 2 minutes: `http://<address>/pair#<code>`.
+  - The address is one that Hooivork listens on and that isn't only reachable from this computer (not a loopback
+    address). With several of them, a select above the QR code chooses which one; with none, the button is
+    disabled and a hint says to add an address first.
+  - When the device scanned the code, the page says that the device shows a number, and the dialog with that number,
+    Allow and Deny appears on top (in every local browser).
+  - Once the device is paired, the QR code closes and the device is in the list.
+  - When the code expired, or was used without a device getting paired (denied, or not answered in time), the page
+    says so and **New code** makes another. **Done** closes it. A code that isn't shown anymore stops working.
+- On a paired device itself, Add device is disabled, with a hint that devices can only be added on the computer that
+  Hooivork runs on.
+- The QR code is made in the browser (`qrcode-generator`), always black on white. Nothing about it leaves this
+  computer.
+
+### Keeping the computer awake (`keepAwake`)
+
+A device elsewhere can't wake this computer up, so a computer that fell asleep is out of reach until someone opens
+it. With **Keep this computer awake while devices are paired** (on by default) Hooivork keeps it from going to sleep
+by itself.
+
+```yaml
+keepAwake: false
+```
+
+- Only while at least one device is paired: without paired devices nothing changes about when the computer sleeps.
+  It starts when the first device is paired and stops when the last one is revoked, when the setting is turned off,
+  and when the backend stops (also when that was killed).
+- Only sleeping by itself (idle) is prevented. The display may still turn off, and closing a laptop's lid or choosing
+  Sleep still puts it to sleep.
+- On macOS this is `caffeinate -i`, on Linux `systemd-inhibit --what=idle`: a command that runs for as long as the
+  computer must stay awake and ends with the backend. On other systems the checkbox is disabled, with "Not available
+  on this system."
+- Below the checkbox the page says whether the computer is being kept awake now, that it isn't because no device is
+  paired, or why it failed (eg. the command is missing).
+- The code is in `src/server/keepawake.ts`; `main.ts` applies it at startup and whenever the setting or the paired
+  devices change.
+
+### Addresses (`listeners`)
+
+Extra addresses the backend listens on, next to the one of `config.yml` (`host` and `port`, or `--port`).
 
 ```yaml
 listeners:
+  - { host: 100.64.1.2, port: 7775 }
   - { host: arnold-mac.example.ts.net, port: 7775 }
-  - { host: 127.0.0.2, port: 7800 }
 ```
 
 - Each one is a host name or IP address and a port. A host name must resolve to an address of this machine.
   The host is stored in lower case, an IPv6 address without brackets.
+- **Add an address** offers this computer's own addresses that Hooivork doesn't listen on yet, each with an **Add**
+  button: its IPv4 addresses that another device could reach (not loopback or link-local), on the port of the main
+  address, VPNs first. Each says whether it looks like a VPN's ("This computer on a VPN (utun4)", judged by the name
+  of the network interface) or is on the local network, which adds "not encrypted". Nothing is listened on until
+  you choose Add. Below them, any host name or address and port can be typed.
 - Every listener serves the same as the main address, behind the same access control (see "Access control" in
-  [architecture.md](architecture.md)): requests need the access token, and the `Host` header (and an `Origin`) must
-  be one of the addresses Hooivork listens on. You log in on a new address by opening the URL printed at startup
-  with that address instead.
+  [architecture.md](architecture.md)): requests need a paired device's session or the access token, and the `Host`
+  header (and an `Origin`) must be one of the addresses Hooivork listens on. With the access token you log in on an
+  address without pairing, by opening the URL printed at startup with that address instead.
 - The wildcard addresses (`0.0.0.0`, `::`) are refused: a browser never sends them as the `Host`, so every request
   would be refused anyway. Invalid entries and doubles are refused when saving, and left out when read from the file.
 - A change applies right away, without a restart: a new listener starts listening; a removed one stops, and its
   connections (also the WebSockets of browsers connected through it) are cut off, and its `Host` header is no longer
-  accepted.
+  accepted. Removing an address doesn't revoke the devices paired through it.
 - The page lists the main address (not editable here) and each listener with its state: listening, or failed with
   the reason (eg. the address is in use, or isn't one of this machine's). **Try again** retries the failed ones, eg.
   once the VPN is up; a failed one is also retried whenever the listeners change. It's also tried at every start of
   the backend.
 - Adding an address that Hooivork already listens on (also the main one) is refused with an error.
-- The page warns that whoever can reach an address gets a shell with the token, over plain http: only add addresses
-  on networks you trust. A listener that isn't a loopback address says it's reachable from the network.
-- The listeners are applied in `src/server/listeners.ts`, the validation is in `src/shared/settings.ts`.
+- A listener that isn't a loopback address says it's reachable from the network.
+- The listeners are applied in `src/server/listeners.ts` (which also finds this computer's addresses), the validation
+  is in `src/shared/settings.ts`, the page is `src/client/components/RemoteAccessSettings.tsx`.
 
 ## Macros (`macros`)
 

@@ -68,6 +68,7 @@ export const paths = {
   models: path.join(homeDir, "models.json"),
   workspacesFile: path.join(homeDir, "workspaces.yml"),
   token: path.join(homeDir, "token"),
+  devices: path.join(homeDir, "devices.yml"),
   workspacesDir: path.join(homeDir, "workspaces"),
   inbox: path.join(homeDir, "inbox.yml"),
   inboxDir: path.join(homeDir, "inbox")

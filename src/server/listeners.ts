@@ -6,9 +6,10 @@
    WebSockets) are cut off, so a removed address gives no access anymore. */
 
 import * as http from "node:http";
+import * as os from "node:os";
 import type { Socket } from "node:net";
 import type { Duplex } from "node:stream";
-import { getListenerHostHeader, type Listener } from "../shared/settings.ts";
+import { getListenerHostHeader, type Listener, type NetworkAddress } from "../shared/settings.ts";
 import type { Auth } from "./auth.ts";
 
 export interface ListenerStatus extends Listener {
@@ -16,6 +17,20 @@ export interface ListenerStatus extends Listener {
   state: "listening" | "failed";
   /** Why it failed */
   error?: string;
+}
+
+/** The names of the network interfaces that VPNs make: utun (macOS: WireGuard, Tailscale and others), tun and tap,
+    wg (WireGuard), tailscale, zt and feth (ZeroTier) */
+const vpnInterface = /^(utun|tun|tap|wg|tailscale|zt|feth)/i;
+
+/** The addresses of this machine that another device could reach: IPv4, not loopback or link-local. VPNs first */
+export function getNetworkAddresses(interfaces: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): NetworkAddress[] {
+  const result: NetworkAddress[] = [];
+  for (const [name, addresses] of Object.entries(interfaces))
+    for (const info of addresses ?? [])
+      if (info.family === "IPv4" && !info.internal && !info.address.startsWith("169.254."))
+        result.push({ address: info.address, interface: name, vpn: vpnInterface.test(name) });
+  return result.sort((a, b) => Number(b.vpn) - Number(a.vpn));
 }
 
 interface Running {

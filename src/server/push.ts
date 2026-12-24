@@ -42,8 +42,11 @@ class Client {
   /** The conversation browser this connection watches (browser.watch) and at what size, and how to stop its frames */
   private browserWatch: { convId: string; width: number; height: number } | null = null;
   private stopFrames: (() => void) | null = null;
+  /** The paired device this connection is from, null for a browser with the access token (see devices.ts) */
+  readonly deviceId: string | null;
 
-  constructor(socket: WebSocket, services: Services, onSeen: (convId: string) => void) {
+  constructor(socket: WebSocket, services: Services, onSeen: (convId: string) => void, deviceId: string | null) {
+    this.deviceId = deviceId;
     this.socket = socket;
     this.services = services;
     this.onSeen = onSeen;
@@ -59,6 +62,11 @@ class Client {
   send(msg: ServerMessage) {
     if (this.socket.readyState === this.socket.OPEN)
       this.socket.send(JSON.stringify(msg));
+  }
+
+  /** Cut the connection off */
+  terminate() {
+    this.socket.terminate();
   }
 
   close() {
@@ -217,14 +225,31 @@ export class PushServer extends EventEmitter implements Viewers {
       for (const client of this.clients)
         client.browserChanged(convId, state);
     });
+    //Only the browsers with the access token answer pairing requests: a paired device can't let another one in
+    services.devices?.on("requests", () => {
+      const requests = services.devices!.getRequests();
+      for (const client of this.clients)
+        if (!client.deviceId)
+          client.send({ type: "pairing.requests", requests });
+    });
+    services.devices?.on("changed", () => {
+      for (const client of this.clients)
+        client.send({ type: "devices" });
+    });
+    services.devices?.on("revoked", (deviceId: string) => {
+      for (const client of [...this.clients])
+        if (client.deviceId === deviceId)
+          client.terminate();
+    });
     restartEvents.on("request", (request: RestartRequest | null) => {
       for (const client of this.clients)
         client.send({ type: "restart.request", request });
     });
   }
 
-  add(socket: WebSocket) {
-    const client = new Client(socket, this.services, convId => this.emit("seen", convId));
+  /** `deviceId`: the paired device the connection is from, null for a browser with the access token */
+  add(socket: WebSocket, deviceId: string | null = null) {
+    const client = new Client(socket, this.services, convId => this.emit("seen", convId), deviceId);
     this.clients.add(client);
     socket.on("close", () => {
       client.close();

@@ -5,6 +5,7 @@ import type { Settings } from "./settings.ts";
 import type { UsageReport } from "./usage.ts";
 import type { UpdateStatus } from "./updates.ts";
 import type { RestartRequest } from "./restart.ts";
+import type { PairingRequest } from "./devices.ts";
 import type { BrowserFrame, BrowserInput, BrowserState } from "./browser.ts";
 
 /** Browser to backend */
@@ -35,6 +36,10 @@ export type ServerMessage =
   | { type: "updates"; status: UpdateStatus }
   /** Claude asked to restart the backend (the restart_hooivork tool), or that request was answered (null) */
   | { type: "restart.request"; request: RestartRequest | null }
+  /** The devices that wait for Allow or Deny to pair (see server/devices.ts). Not sent to paired devices */
+  | { type: "pairing.requests"; requests: PairingRequest[] }
+  /** A device was paired, revoked or seen again: fetch the paired devices again */
+  | { type: "devices" }
   /** A conversation's browser opened, navigated or changed (state), or closed (null). Sent to every browser */
   | { type: "browser.state"; convId: string; state: BrowserState | null }
   /** A frame of the screencast of the browser this connection watches (browser.watch) */

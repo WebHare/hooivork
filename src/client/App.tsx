@@ -15,6 +15,10 @@ import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx"
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
+import { ResumeTurnsDialog } from "./components/ResumeTurnsDialog.tsx";
+import { PairingRequestDialog } from "./components/PairingRequestDialog.tsx";
+import { useNarrowScreen } from "./narrow.ts";
+import { onThisComputer } from "./local.ts";
 import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
 import { WorkspaceDialog, type NewWorkspacePrefill } from "./components/WorkspaceDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
@@ -31,6 +35,7 @@ import { conversationHash, conversationIdOfDraft, parseConversationHash, type Co
 import { getSelectedFolder, rememberSelectedFolder, type SelectedFolder } from "./selectedfolders.ts";
 import { getChangesRefreshKey, noChangeKeys, reportChangeKey, type ChangeKeys } from "./changeskey.ts";
 import { useStableCallback } from "./stablecallback.ts";
+import { ContextMenu, type MenuItem, type MenuPosition } from "./components/ContextMenu.tsx";
 
 /** The pulldown's value for "All workspaces" */
 const allWorkspaces = "*all*";
@@ -104,7 +109,8 @@ export function App() {
   /** /mcp opens the settings too */
   const mcpRequest = useMcpRequest();
   /** The items the enabled plugins add to a workspace's context menu */
-  const workspaceActions = usePlugins().flatMap(p => p.workspaceActions);
+  //Not the ones that only do something on the computer Hooivork runs on (eg. Open in VS Code), on another device
+  const workspaceActions = usePlugins().flatMap(p => p.workspaceActions).filter(a => onThisComputer || !a.local);
   /** The drafts for new conversations (of the workspaces whose drafts were fetched), see drafts.ts */
   const newDraftRows = useNewDraftRows();
   /** Increased to put the focus in the message box */
@@ -114,7 +120,24 @@ export function App() {
   /** The workspaces in the list: archived ones only when you asked for them, or when one is selected (opened through a link) */
   const shownWorkspaces = useMemo(() => showArchivedWorkspaces ? workspaces : workspaces.filter(t => !t.archived || t.id === workspaceId), [workspaces, showArchivedWorkspaces, workspaceId]);
   const archivedWorkspaceCount = workspaces.filter(t => t.archived).length;
-  const collapsed = workspacesCollapsed === "1";
+  /** On a phone there is room for one thing at a time: the lists, or the selected conversation. The workspace is
+      chosen in the pulldown above the conversations, as with the workspaces column collapsed */
+  const narrow = useNarrowScreen();
+  const [narrowView, setNarrowView] = useState<"lists" | "chat">(startLink?.convId ? "chat" : "lists");
+  const collapsed = narrow || workspacesCollapsed === "1";
+  /** The menu of the ☰ button (see narrowLists): where it shows, null when it is closed */
+  const [mainMenu, setMainMenu] = useState<MenuPosition | null>(null);
+  const closeMainMenu = useStableCallback(() => setMainMenu(null));
+  /** On a phone, with a conversation shown: only the way back and what is shown */
+  const narrowChat = narrow && narrowView === "chat" && workspaces.length > 0;
+  const openNewWorkspace = () => {
+    setNewWorkspacePrefill(undefined);
+    setDialog("newWorkspace");
+  };
+  const openSettings = () => {
+    setSettingsPage(undefined);
+    setDialog("settings");
+  };
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
   /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
@@ -246,6 +269,8 @@ export function App() {
       leaveNewRow();
     setWorkspaceId(target.workspaceId); //also when it's the one the page was opened with, which isn't stored yet
     setConvId(target.convId);
+    if (target.convId)
+      setNarrowView("chat");
   }
 
   /** The current selection and selectLink, for what runs after an await or in an event listener */
@@ -311,6 +336,7 @@ export function App() {
     const newDraftId = addNewDraft(id);
     setConvId(newDraftId);
     setFocusRequest(n => n + 1);
+    setNarrowView("chat");
     return newDraftId;
   }
 
@@ -329,6 +355,7 @@ export function App() {
   useEffect(() => listenForNotifications((notifiedWorkspaceId, notifiedConvId) => {
     selectWorkspaceRef.current(notifiedWorkspaceId);
     setConvId(notifiedConvId);
+    setNarrowView("chat");
   }), []);
 
   const deleteWorkspace = (workspace: WorkspaceRow | undefined) => run(async () => {
@@ -460,7 +487,24 @@ export function App() {
     return newRowItems.length ? [...newRowItems, ...shownConversations] : shownConversations;
   }, [newDraftRows, workspaces, showAll, workspaceId, startedAt, shownConversations]);
 
+  /** On a phone, with the lists shown: what the toolbar's buttons do is in a menu, under the ☰ button next to the
+      workspace pulldown. Not without workspaces: then the welcome page shows, below the toolbar */
+  const narrowLists = narrow && !narrowChat && !(workspacesLoaded && !workspaces.length);
+  const mainMenuItems: MenuItem[] = [
+    { label: "New workspace", action: openNewWorkspace },
+    { label: "New conversation", disabled: !workspace || Boolean(workspace.archived), action: () => newConversation(workspaceId) },
+    ...workspaceActions.filter(a => a.toolbar).map(a => ({ label: a.title, disabled: !workspace, action: () => void run(() => api.runWorkspaceAction({ workspaceId, actionId: a.id })) })),
+    { label: "Properties…", disabled: !workspace, action: () => setDialog("workspace") },
+    { label: "Delete workspace", disabled: !workspace, action: () => void deleteWorkspace(workspace) },
+    "separator",
+    { label: "Settings", action: openSettings }
+  ];
+
   const workspaceSelect = collapsed && <div className="pane__bar pane__header">
+    {narrowLists && <button className="pane__menu" aria-label="Menu" aria-haspopup="menu" aria-expanded={Boolean(mainMenu)} onClick={e => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setMainMenu({ x: rect.left, y: rect.bottom + 4 });
+    }}>☰</button>}
     <select className="pane__select" aria-label="Workspace" value={showAll ? allWorkspaces : workspaceId} onChange={e => {
       setConversationScope(e.target.value === allWorkspaces ? "all" : "");
       if (e.target.value !== allWorkspaces)
@@ -470,7 +514,9 @@ export function App() {
       <option value={allWorkspaces}>All workspaces</option>
       {shownWorkspaces.map(t => <option key={t.id} value={t.id}>{t.archived ? `${t.title} (archived)` : t.title}</option>)}
     </select>
-    <button className="pane__collapse" title="Show the workspaces column" onClick={() => setWorkspacesCollapsed("")}>»</button>
+    {!narrow && <button className="pane__collapse" title="Show the workspaces column" onClick={() => setWorkspacesCollapsed("")}>»</button>}
+    {narrowLists && onThisComputer && <UpdateIndicator />}
+    {narrowLists && !connected && <span className="toolbar__offline">Disconnected…</span>}
   </div>;
 
   //The conversations, with the workspace's todo list below them
@@ -480,6 +526,11 @@ export function App() {
   const changesRefreshKey = getChangesRefreshKey(changeKeys, conversationId);
 
   const onConversationSelect = useStableCallback(selectConversation);
+  /** On a phone, a tap on a conversation shows it, also when it was selected already */
+  const onConversationPress = useStableCallback((c: ConversationItem) => {
+    selectConversation(c.id);
+    setNarrowView("chat");
+  });
   const onShowArchivedChange = useStableCallback((show: boolean) => setShowArchived(show ? "1" : ""));
   const onOpenNewRow = useStableCallback((c: ConversationItem) => {
     setConvId(c.id);
@@ -501,7 +552,7 @@ export function App() {
 
   const conversationsAndTodos = (
     <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
-      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} showWorkspace={showAll}
+      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} onRowPress={narrow ? onConversationPress : undefined} showWorkspace={showAll}
         header={workspaceSelect} hint={workspaceDetails ? workspaceDetails.workFolderError || workspaceDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
         archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={onShowArchivedChange}
         onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
@@ -539,27 +590,29 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="toolbar">
+      {narrowChat ? <header className="toolbar toolbar--chat">
+        <button onClick={() => setNarrowView("lists")} aria-label="Back to the conversations">‹ Back</button>
+        <strong className="toolbar__name">{conversation?.name ?? (draftId ? "New conversation" : workspace?.title ?? "Hooivork")}</strong>
+        {!connected && <span className="toolbar__offline">Disconnected…</span>}
+      </header> : narrowLists ? null : <header className="toolbar">
         <strong className="toolbar__title">Hooivork</strong>
-        <button onClick={() => {
-          setNewWorkspacePrefill(undefined);
-          setDialog("newWorkspace");
-        }}>New workspace</button>
+        <button onClick={openNewWorkspace}>New workspace</button>
         <button disabled={!workspace || Boolean(workspace.archived)} onClick={() => newConversation(workspaceId)}>New conversation</button>
         {workspaceActions.filter(a => a.toolbar).map(a => <button key={a.id} disabled={!workspace} onClick={() => void run(() => api.runWorkspaceAction({ workspaceId, actionId: a.id }))}>{a.title}</button>)}
         <button disabled={!workspace} onClick={() => setDialog("workspace")}>Properties</button>
         <button disabled={!workspace} onClick={() => void deleteWorkspace(workspace)}>Delete</button>
         <span className="toolbar__spacer" />
-        <UpdateIndicator />
+        {/* About the checkout on the computer Hooivork runs on: not on another device */}
+        {onThisComputer && <UpdateIndicator />}
         {!connected && <span className="toolbar__offline">Disconnected, reconnecting…</span>}
-        <button onClick={() => {
-          setSettingsPage(undefined);
-          setDialog("settings");
-        }}>Settings</button>
-      </header>
+        <button onClick={openSettings}>Settings</button>
+      </header>}
+      {mainMenu && narrowLists && <ContextMenu items={mainMenuItems} position={mainMenu} onClose={closeMainMenu} />}
       {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
 
-      {collapsed
+      {narrow
+        ? <div className="app__single">{narrowChat || (workspacesLoaded && !workspaces.length) ? chatPanel : conversationsAndTodos}</div>
+        : collapsed
         ? <Layout key="collapsed" id="columns-collapsed" orientation="horizontal" sizes={[30, 70]}>{[conversationsAndTodos, chatPanel]}</Layout>
         : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[workspacesPanel, conversationsAndTodos, chatPanel]}</Layout>}
 
@@ -571,7 +624,9 @@ export function App() {
           clearMcpRequest();
           setDialog("");
         }} />}
+      <ResumeTurnsDialog />
       <RestartRequestDialog />
+      <PairingRequestDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} workspaceId={workspaceId} conversation={conversation} onClose={() => setDialog("")} />}
       {dialog === "moveConversation" && conversation && <MoveConversationDialog conversation={conversation} workspaces={workspaces} onClose={() => setDialog("")}
         onMoved={targetWorkspaceId => {

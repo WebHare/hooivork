@@ -22,6 +22,7 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   models.json                        the context window Claude Code last reported per model (the backend writes this)
   workspaces.yml                     the workspaces and their folders
   token                              the access token
+  devices.yml                        the paired devices, see "Paired devices" in architecture.md (the backend writes this)
   inbox.yml                          the messages between conversations, see below
   inbox/
     <message id>/                    the files attached to such a message, see below
@@ -133,8 +134,9 @@ The global settings, changed with the Settings button in the UI. The backend wri
 
 ```yaml
 sendKey: mod-enter    # or enter
-listeners:            # extra addresses to listen on, see "Listeners" in settings.md
+listeners:            # extra addresses to listen on, see "Remote access" in settings.md
   - { host: 127.0.0.2, port: 7800 }
+keepAwake: true       # keep this computer awake while devices are paired, see "Remote access" in settings.md
 accounts:             # Claude accounts next to the default one, see "Accounts" in settings.md
   - { id: 4f1c0a9b2e7d, title: WebHare BV, configDir: ~/.claude-webhare }
 ```
@@ -211,6 +213,7 @@ conversations:
     unread: true                    # optional: a turn ended while nobody was looking at it
     question: Which config file     # optional: what Claude wants after its last turn
     turnState: working              # optional: working, input or error, see "Resume" in conversations.md
+    resumeIgnored: true             # optional: you chose Ignore when asked to resume its cut off turn
     dismissed: true                 # optional: you dismissed what it wanted, until the next turn
     archived: 2026-11-30T21:15:00.000Z  # optional: when it was archived (read-only, hidden), see ui.md
     position: 2                     # optional: its place in the workspace's conversation list once you put that in

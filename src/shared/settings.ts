@@ -32,8 +32,11 @@ export interface Settings {
   /** The model new conversations start with: "last" (lastUsed) the one last chosen for a new conversation in this
       browser, "" Claude Code's default, or one of models */
   newConversationModel: string;
-  /** Extra addresses the backend listens on, next to the one in config.yml. See "Listeners" in doc/settings.md */
+  /** Extra addresses the backend listens on, next to the one in config.yml. See "Remote access" in doc/settings.md */
   listeners: Listener[];
+  /** Keep this computer from going to sleep by itself while devices are paired (server/keepawake.ts). See "Remote
+      access" in doc/settings.md */
+  keepAwake: boolean;
   /** Named prompts that `hooivork run <name>` starts a conversation with. See "Macros" in doc/settings.md */
   macros: Macro[];
   /** Claude accounts next to the default one (the Claude Code configuration folder Hooivork itself was started with).
@@ -70,6 +73,7 @@ export const defaultSettings: Settings = {
   newConversationPermissionMode: "last",
   newConversationModel: "last",
   listeners: [],
+  keepAwake: true,
   macros: [],
   accounts: []
 };
@@ -131,6 +135,15 @@ export function getListenerError(listener: Listener): string {
   if (/^0+(\.0+){3}$/.test(host) || /^[0:]+$/.test(host))
     return "Listening on every address isn't possible: requests must name the address. Enter a specific host name or IP address";
   return "";
+}
+
+/** An address of this machine that Hooivork could listen on, as the Remote access settings offer it */
+export interface NetworkAddress {
+  /** An IPv4 address, and the network interface it is on (eg. "en0", "utun4") */
+  address: string;
+  interface: string;
+  /** The interface looks like a VPN's (eg. Tailscale, WireGuard, ZeroTier): its traffic is encrypted by the VPN */
+  vpn: boolean;
 }
 
 /** The Host header (also an Origin's host) that a browser sends for this listener */

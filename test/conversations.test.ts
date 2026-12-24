@@ -20,6 +20,7 @@ const { createAPI } = await import("../src/server/api.ts");
 const { trackUnread } = await import("../src/server/unread.ts");
 const { getConversationFilesDir } = await import("../src/server/config.ts");
 const { openQuestionTool } = await import("../src/server/tools.ts");
+const { resumeCutOffPrompt } = await import("../src/shared/restart.ts");
 
 /** A runner with a fake Claude running `script`, the API on top of it, and a workspace to start conversations in */
 async function setup(script: Script, viewers = new FakeViewers, continueGraceMs?: number, sessionTitle?: TitleFunction, name?: string) {
@@ -1071,10 +1072,64 @@ test("Turns cut off by a restart show what they were doing, until the next turn"
   assert.equal(workspace.status, "resume");
   assert.equal(workspace.statusLabel, "Resume");
 
+  //The question whether to resume them is about the turns that were cut off, not the one that had failed
+  const names = async (backend: { api: typeof api }) => (await backend.api.getCutOffTurns()).map(t => t.convId).sort();
+  assert.deepEqual(await names(restarted), [working, asking].sort());
+  assert.deepEqual(await names({ api }), [], "the backend that runs the turns has nothing to resume");
+  //Ignore: they stay as they are, and aren't asked about again, also not after another restart
+  await restarted.api.answerCutOffTurns({ resume: false });
+  assert.deepEqual(await names(restarted), []);
+  assert.deepEqual(await names(restart()), []);
+  assert.equal((await statusOf(restarted, asking)).statusLabel, "Resume - Needed input");
+
   //Resuming it (sending a message) runs a turn as usual
   await restarted.api.sendMessage({ workspaceId, convId: working, text: "go on" });
   await until(restarted.runner, working, ended);
   await eventually(async () => assert.equal((await statusOf(restart(), working)).status, "done"));
+});
+
+test("The turns cut off by a restart can be resumed in one go", async () => {
+  const { runner, api, workspaceId, convId: first } = await setup(async function* (turn) {
+    yield init(`fake-session-resume-${turn.prompt}`, home);
+    await new Promise(() => { }); //still busy when the backend restarts
+  });
+  const second = await api.startConversation({ workspaceId, prompt: "Go too" });
+  await until(runner, first, l => l.running);
+  await until(runner, second, l => l.running);
+  await eventually(async () => assert.equal((await restart().api.getCutOffTurns()).filter(t => t.workspaceId === workspaceId).length, 2));
+
+  const prompts: string[] = [];
+  let hang = false;
+  const restarted = restart(async function* (turn) {
+    prompts.push(turn.prompt);
+    yield init(`fake-session-resumed-${prompts.length}`, home);
+    if (hang)
+      await new Promise(() => { });
+    yield resultMessage();
+  });
+  const mine = async (backend = restarted) => (await backend.api.getCutOffTurns()).filter(t => t.workspaceId === workspaceId).map(t => t.convId).sort();
+  assert.deepEqual((await restarted.api.getCutOffTurns()).find(t => t.convId === first), { workspaceId, convId: first, name: "Test #1", workspaceTitle: "Test" });
+  //Ignored, then resumed by hand and cut off again: that is asked about again
+  await restarted.api.answerCutOffTurns({ resume: false });
+  assert.deepEqual(await mine(), []);
+  hang = true;
+  await restarted.api.sendMessage({ workspaceId, convId: first, text: "go on" });
+  await until(restarted.runner, first, l => l.running);
+  await eventually(async () => assert.deepEqual(await mine(restart()), [first]));
+  hang = false;
+
+  const again = restart(async function* (turn) {
+    prompts.push(turn.prompt);
+    yield init(`fake-session-resumed-${prompts.length}`, home);
+    yield resultMessage();
+  });
+  prompts.length = 0;
+  await again.api.answerCutOffTurns({ resume: true });
+  await until(again.runner, first, ended);
+  assert.deepEqual(prompts, [resumeCutOffPrompt], "only the one that is asked about is resumed");
+  assert.deepEqual(await mine(again), []);
+  await eventually(async () => assert.equal((await again.api.listConversations({ workspaceId })).find(c => c.id === first)!.status, "done"));
+  assert.equal((await again.api.listConversations({ workspaceId })).find(c => c.id === second)!.status, "resume", "the ignored one stays as it is");
 });
 
 test("Dismissing a question, a turn to resume or open requests makes the conversation Dismissed", async () => {

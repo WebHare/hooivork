@@ -404,7 +404,7 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Store what the conversation's turn is doing now (`turnState`), so a restart can tell a turn was cut off.
-      A turn that `started` also clears a dismissal (also when it has ended by the time this runs). These run one at
+      A turn that `started` also clears a dismissal and an ignored question to resume (also when it has ended by the time this runs). These run one at
       a time, and store the state at the time they run */
   private storeTurnState(convId: string, started = false) {
     const run = this.turnStateQueue.then(async () => {
@@ -413,7 +413,7 @@ export class ConversationRunner extends EventEmitter {
         return;
       const turnState: TurnState | undefined = live.running ? (live.requests.length ? "input" : "working") : live.error ? "error" : undefined;
       const stored = findConversation(await readState(), convId);
-      if (!stored || (stored.turnState === turnState && !(started && stored.dismissed)))
+      if (!stored || (stored.turnState === turnState && !(started && (stored.dismissed || stored.resumeIgnored))))
         return; //don't write the state file for nothing
       await updateState(state => {
         const conv = findConversation(state, convId);
@@ -423,8 +423,10 @@ export class ConversationRunner extends EventEmitter {
           conv.turnState = turnState;
         else
           delete conv.turnState;
-        if (started)
+        if (started) {
           delete conv.dismissed;
+          delete conv.resumeIgnored;
+        }
       });
     });
     this.turnStateQueue = run.catch(e => console.error(`Cannot store the state of the turn: ${(e as Error).message}`));
@@ -445,6 +447,7 @@ export class ConversationRunner extends EventEmitter {
         throw new Error(`No such conversation '${convId}'`);
       delete conv.question;
       delete conv.turnState;
+      delete conv.resumeIgnored;
       conv.dismissed = true;
     }));
     this.turnStateQueue = run.catch(() => { });

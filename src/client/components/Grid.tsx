@@ -68,6 +68,9 @@ interface GridProps<R> {
   onSelect: (key: string) => void;
   /** Double click, or Enter in a list without cells to edit */
   onOpen?: (row: R) => void;
+  /** A click or tap on a row, also the selected one (onSelect is only called for another row). With it, a double tap
+      doesn't open the row: the first tap has done its work already */
+  onRowPress?: (row: R) => void;
   /** The context menu of a row. Its actions should use the row they get, not the selection. `edit` starts editing
       one of the row's cells */
   menu?: (row: R, actions: { edit: (columnKey: string) => void }) => MenuItem[];
@@ -116,7 +119,7 @@ function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
-function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop, reorder }: GridProps<R>) {
+function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, onRowPress, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop, reorder }: GridProps<R>) {
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => readLayout(id));
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
@@ -275,6 +278,13 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
 
   //In the capture phase: React Aria stops clicks on the rows from bubbling
   function onRowClick(event: MouseEvent) {
+    if (onRowPress) {
+      const pressed = eventRowKey(event);
+      const row = pressed === null ? undefined : findRow(pressed);
+      if (row)
+        onRowPress(row);
+      return;
+    }
     if (lastPointerType.current !== "touch" && lastPointerType.current !== "pen")
       return;
     const key = eventRowKey(event);

@@ -959,6 +959,12 @@ textarea {
 
 /* The settings dialog: a sidebar with its pages, and the current page */
 
+/* A form that is a field of a settings page (eg. Add an address): laid out as the fields around it */
+.dialog form.field {
+  padding: 0;
+  gap: 4px;
+}
+
 .settings {
   width: min(980px, 94vw);
   height: min(680px, 90vh);
@@ -1045,7 +1051,35 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-/* The Listeners page of the settings dialog */
+/* The Remote access page of the settings dialog (RemoteAccessSettings.tsx). Its tables are used by the Macros page
+   too */
+
+.remote-access__add {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.remote-access__qr {
+  width: 220px;
+  height: 220px;
+  border-radius: 4px;
+}
+
+.remote-access__address {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.remote-access__buttons {
+  display: flex;
+  gap: 8px;
+}
 
 .listeners-warning {
   padding: 5px 10px;
@@ -1299,6 +1333,22 @@ textarea {
   margin: 4px 0 0;
   padding-left: 20px;
   font-weight: normal;
+}
+
+/* A device that wants to pair: its number, large enough to compare with the one on the device */
+.pairing-request {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 440px;
+}
+
+.pairing-request__number {
+  font-size: 56px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The folders in the workspace dialog */
@@ -2386,5 +2436,169 @@ textarea {
     flex: 1;
     min-width: 0;
     white-space: pre-wrap;
+  }
+}
+
+/* On a phone (see "On a phone" in doc/ui.md): one thing at a time instead of columns, larger text and controls for a
+   finger, and dialogs that fill the screen. narrow.ts sets the class on <html> while the window is narrow, in the
+   browser UI only: the VS Code view shares this stylesheet and has narrow layouts of its own */
+
+.app__single {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.toolbar__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.phone {
+  font-size: 15px;
+
+  /* The part of the window that is really in view: the browser's own bars come and go */
+  &,
+  body,
+  #root {
+    height: 100dvh;
+  }
+
+  /* Not below 16px, or iOS zooms in on a field when it gets the focus */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button {
+    padding: 6px 12px;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  }
+
+  .toolbar__title {
+    display: none;
+  }
+
+  .toolbar--chat {
+    flex-wrap: nowrap;
+  }
+
+  /* The bar with the ☰ button (the toolbar's buttons as a menu) and the workspace pulldown */
+  .pane__header:has(.pane__menu) {
+    gap: 8px;
+    padding: 6px max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  }
+
+  .pane__header:has(.pane__menu) .pane__select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .pane__menu {
+    flex: none;
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  /* Large enough to tap */
+  .contextmenu {
+    font-size: 16px;
+  }
+
+  .contextmenu__item {
+    padding: 10px 14px;
+  }
+
+  /* The warning over the message box (CacheExpiredOverlay.tsx) needs more room than the box has here */
+  .message__input:has(.cache-expired) {
+    min-height: 13em;
+  }
+
+  .cache-expired {
+    justify-content: flex-start;
+    overflow: auto;
+  }
+
+  .cache-expired__buttons {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .dialog {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 100dvh;
+  }
+
+  /* The settings: the pages in a row above the page, which scrolls sideways */
+  .settings {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+
+    &[open] {
+      flex-direction: column;
+    }
+  }
+
+  .settings__sidebar {
+    flex-direction: row;
+    width: auto;
+    padding: 6px 8px;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings__page {
+    flex: none;
+  }
+
+  .settings__main {
+    min-height: 0;
+  }
+
+  /* The tables of the Remote access and Macros pages: what is said about a row goes below it */
+  .listeners {
+    & tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 8px;
+      padding: 5px 0;
+    }
+
+    & td {
+      padding: 0;
+    }
+
+    & td:first-child {
+      flex: 1;
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & td:nth-child(2) {
+      order: 3;
+      flex: none;
+      width: 100%;
+    }
+  }
+
+  .remote-access__qr {
+    width: min(260px, 100%);
+    height: auto;
   }
 }

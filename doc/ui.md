@@ -14,6 +14,39 @@ conversation that was selected there before, also after reloading the page (it i
 browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
+### On a phone
+
+On a narrow screen (at most 700 pixels wide, eg. a paired phone, see "Remote access" in [settings.md](settings.md))
+the three columns don't fit, so the browser UI shows one thing at a time. It follows the width right away, also when
+a window is made narrower or a phone is turned.
+
+- There are two views. The **lists**: the toolbar, the conversations of the selected workspace and its todo list
+  below them. And the **chat**: the selected conversation, filling the screen.
+- Tapping a conversation opens its chat, also the one that is already selected (there is no double tap to open a
+  conversation in a window of its own). Starting a new conversation and clicking a notification open the chat too.
+  A link to a conversation starts in its chat, any other start in the lists.
+- Above the chat is a bar with **‹ Back** (to the lists) and the conversation's name, instead of the toolbar.
+- The workspaces column is always collapsed: the workspace is chosen with the pulldown above the conversations.
+- The lists have no toolbar. Left of the workspace pulldown is a **☰** button with a menu of what the toolbar's
+  buttons do: New workspace, New conversation, the plugins' toolbar actions, Properties…, Delete workspace and,
+  below a line, Settings. The items that need a workspace are disabled without one. The update indicator (only on
+  the computer Hooivork runs on) and "Disconnected…" show right of the pulldown.
+- Without any workspace the welcome page shows, with the toolbar above it (wrapped onto more rows when it doesn't
+  fit), as there is no pulldown then.
+- The conversation list shows narrower columns. Their widths are remembered apart from the wide layout's (as
+  `conversations-compact`).
+- The Changes tab puts the changed files above the diff instead of next to it.
+- Dialogs fill the screen. The Settings dialog shows its pages as one row that scrolls sideways, with the current
+  page scrolled into view, and tables such as the addresses of Remote access put each row's parts below each other.
+- Text is a little larger, buttons are large enough to tap, and text fields use 16 pixel text, as iOS zooms in on
+  anything smaller. The page is as high as the visible part of the screen (`100dvh`), so the message box stays
+  above the browser's own bars.
+- What isn't adapted yet: the Browser tab of a conversation and dragging borders are as on a wide screen.
+
+It is off in the VS Code extension's view, which shares the styles but is often narrow by itself. `narrow.ts` decides:
+`enablePhoneLayout()` (called by the browser UI's `main.tsx` only) sets the class `phone` on `<html>` while the
+screen is narrow, which the styles in `app.css` hang on (`html.phone …`), and `useNarrowScreen()` tells components.
+
 ### Light and dark
 
 The UI is light or dark as the OS (or the browser) prefers (`prefers-color-scheme`), and switches along right
@@ -309,7 +342,9 @@ address bar, it is the way to get a link: it points to the backend the view talk
 Left of the **Settings** button the toolbar shows how Hooivork's own git checkout (the folder it runs from) compares
 to its main branch. It is only shown when Hooivork runs from a git checkout of its own: not when it is installed
 from npm, nor when its folder is just a folder inside some other repository. (What to show then is still to be
-decided.) It shows one of these, checked in this order:
+decided.) It is also left out in a browser on another device (one that didn't reach Hooivork on a loopback address,
+eg. a paired phone, see `src/client/local.ts`): it is about a checkout on the computer Hooivork runs on, which
+you'd act on there. It shows one of these, checked in this order:
 
 | Label | When |
 |---|---|
@@ -470,7 +505,8 @@ The workspace's menu: New conversation, the items the enabled plugins add (eg. O
 VS Code, see [plugins.md](plugins.md)), Properties…, Delete…
 
 The toolbar has a button for each plugin action that is marked for it, eg. **Open in VS Code**, while a workspace
-is selected.
+is selected. Actions that only do something on the computer Hooivork runs on, as that one, are left out (also from
+the workspace's context menu) on another device, see "Workspace actions" in [plugins.md](plugins.md).
 
 The conversation's menu: Stop, Dismiss (see "Dismissing" in
 [conversations.md](conversations.md)), Archive, Unarchive (see "Archiving conversations" below),
