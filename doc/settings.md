@@ -241,7 +241,8 @@ What runs with an account:
 
 The **Remote access** page of the dialog is for using Hooivork from another device, eg. your phone: Hooivork listens
 on an address the device can reach, and the device is **paired** by scanning a QR code. How pairing works and what it
-guarantees is in "Paired devices" in [architecture.md](architecture.md).
+guarantees is in "Paired devices" in [architecture.md](architecture.md). What the UI looks like on a phone is in "On
+a phone" in [ui.md](ui.md).
 
 Hooivork doesn't bring the network: you do, eg. a VPN (Tailscale, WireGuard, ZeroTier) that both this computer and
 the device are on. The page starts with a warning that whoever can reach an address and gets paired (or has the

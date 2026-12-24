@@ -16,6 +16,7 @@ import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
 import { PairingRequestDialog } from "./components/PairingRequestDialog.tsx";
+import { useNarrowScreen } from "./narrow.ts";
 import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
 import { WorkspaceDialog, type NewWorkspacePrefill } from "./components/WorkspaceDialog.tsx";
 import { TodoPane } from "./components/TodoPane.tsx";
@@ -115,7 +116,11 @@ export function App() {
   /** The workspaces in the list: archived ones only when you asked for them, or when one is selected (opened through a link) */
   const shownWorkspaces = useMemo(() => showArchivedWorkspaces ? workspaces : workspaces.filter(t => !t.archived || t.id === workspaceId), [workspaces, showArchivedWorkspaces, workspaceId]);
   const archivedWorkspaceCount = workspaces.filter(t => t.archived).length;
-  const collapsed = workspacesCollapsed === "1";
+  /** On a phone there is room for one thing at a time: the lists, or the selected conversation. The workspace is
+      chosen in the pulldown above the conversations, as with the workspaces column collapsed */
+  const narrow = useNarrowScreen();
+  const [narrowView, setNarrowView] = useState<"lists" | "chat">(startLink?.convId ? "chat" : "lists");
+  const collapsed = narrow || workspacesCollapsed === "1";
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
   /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
@@ -247,6 +252,8 @@ export function App() {
       leaveNewRow();
     setWorkspaceId(target.workspaceId); //also when it's the one the page was opened with, which isn't stored yet
     setConvId(target.convId);
+    if (target.convId)
+      setNarrowView("chat");
   }
 
   /** The current selection and selectLink, for what runs after an await or in an event listener */
@@ -312,6 +319,7 @@ export function App() {
     const newDraftId = addNewDraft(id);
     setConvId(newDraftId);
     setFocusRequest(n => n + 1);
+    setNarrowView("chat");
     return newDraftId;
   }
 
@@ -330,6 +338,7 @@ export function App() {
   useEffect(() => listenForNotifications((notifiedWorkspaceId, notifiedConvId) => {
     selectWorkspaceRef.current(notifiedWorkspaceId);
     setConvId(notifiedConvId);
+    setNarrowView("chat");
   }), []);
 
   const deleteWorkspace = (workspace: WorkspaceRow | undefined) => run(async () => {
@@ -471,7 +480,7 @@ export function App() {
       <option value={allWorkspaces}>All workspaces</option>
       {shownWorkspaces.map(t => <option key={t.id} value={t.id}>{t.archived ? `${t.title} (archived)` : t.title}</option>)}
     </select>
-    <button className="pane__collapse" title="Show the workspaces column" onClick={() => setWorkspacesCollapsed("")}>»</button>
+    {!narrow && <button className="pane__collapse" title="Show the workspaces column" onClick={() => setWorkspacesCollapsed("")}>»</button>}
   </div>;
 
   //The conversations, with the workspace's todo list below them
@@ -481,6 +490,11 @@ export function App() {
   const changesRefreshKey = getChangesRefreshKey(changeKeys, conversationId);
 
   const onConversationSelect = useStableCallback(selectConversation);
+  /** On a phone, a tap on a conversation shows it, also when it was selected already */
+  const onConversationPress = useStableCallback((c: ConversationItem) => {
+    selectConversation(c.id);
+    setNarrowView("chat");
+  });
   const onShowArchivedChange = useStableCallback((show: boolean) => setShowArchived(show ? "1" : ""));
   const onOpenNewRow = useStableCallback((c: ConversationItem) => {
     setConvId(c.id);
@@ -502,7 +516,7 @@ export function App() {
 
   const conversationsAndTodos = (
     <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
-      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} showWorkspace={showAll}
+      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} onRowPress={narrow ? onConversationPress : undefined} showWorkspace={showAll}
         header={workspaceSelect} hint={workspaceDetails ? workspaceDetails.workFolderError || workspaceDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
         archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={onShowArchivedChange}
         onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
@@ -538,9 +552,16 @@ export function App() {
       diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
   );
 
+  /** On a phone, with a conversation shown: only the way back and what is shown */
+  const narrowChat = narrow && narrowView === "chat" && workspaces.length > 0;
+
   return (
     <div className="app">
-      <header className="toolbar">
+      {narrowChat ? <header className="toolbar toolbar--chat">
+        <button onClick={() => setNarrowView("lists")} aria-label="Back to the conversations">‹ Back</button>
+        <strong className="toolbar__name">{conversation?.name ?? (draftId ? "New conversation" : workspace?.title ?? "Hooivork")}</strong>
+        {!connected && <span className="toolbar__offline">Disconnected…</span>}
+      </header> : <header className="toolbar">
         <strong className="toolbar__title">Hooivork</strong>
         <button onClick={() => {
           setNewWorkspacePrefill(undefined);
@@ -557,10 +578,12 @@ export function App() {
           setSettingsPage(undefined);
           setDialog("settings");
         }}>Settings</button>
-      </header>
+      </header>}
       {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
 
-      {collapsed
+      {narrow
+        ? <div className="app__single">{narrowChat || (workspacesLoaded && !workspaces.length) ? chatPanel : conversationsAndTodos}</div>
+        : collapsed
         ? <Layout key="collapsed" id="columns-collapsed" orientation="horizontal" sizes={[30, 70]}>{[conversationsAndTodos, chatPanel]}</Layout>
         : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[workspacesPanel, conversationsAndTodos, chatPanel]}</Layout>}
 

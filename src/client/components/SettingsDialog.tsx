@@ -103,6 +103,8 @@ export function SettingsDialog({ initialPage = "general", mcp, only = false, onC
       {!only && <nav className="settings__sidebar" aria-label="Settings pages">
         {pages.map(p => (
           <button key={p.key} type="button" className={`settings__page${p.key === page ? " settings__page--current" : ""}`}
+            //On a phone the pages are in a row that scrolls sideways: keep the current one in view
+            ref={p.key === page ? node => node?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
             aria-current={p.key === page ? "page" : undefined} onClick={() => openPage(p.key)}>
             {p.title}
           </button>

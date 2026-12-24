@@ -12,6 +12,9 @@ export interface ConversationListProps {
   rows: ConversationItem[];
   selected: string;
   onSelect: (id: string) => void;
+  /** A click or tap on a row, also the selected one: on a phone that shows the conversation. The columns are then
+      narrow enough to fit a phone, with widths remembered apart from the wide list's */
+  onRowPress?: (row: ConversationItem) => void;
   /** Show a Workspace column: the list has the conversations of several workspaces */
   showWorkspace: boolean;
   /** Above the list, eg. a pulldown to choose the workspace */
@@ -45,27 +48,28 @@ export interface ConversationListProps {
 
 function ConversationListImpl(props: ConversationListProps) {
   const { rows, selected, showWorkspace, run } = props;
+  const compact = Boolean(props.onRowPress);
   const now = useNow();
   const conversation = rows.find(c => c.id === selected && !isNewRow(c));
   const dismiss = (c: ConversationItem) => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id }));
 
   const columns = useMemo((): GridColumn<ConversationItem>[] => [
-    { key: "name", name: "Conversation", width: 200, render: c => c.name, title: c => c.name, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
-    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: 140, render: (c: ConversationItem) => c.workspaceTitle, title: (c: ConversationItem) => c.workspaceTitle, sortValue: (c: ConversationItem) => c.workspaceTitle }] : [],
+    { key: "name", name: "Conversation", width: compact ? 170 : 200, render: c => c.name, title: c => c.name, sortValue: c => c.name, cellClass: c => c.unread ? "unread" : undefined },
+    ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: compact ? 110 : 140, render: (c: ConversationItem) => c.workspaceTitle, title: (c: ConversationItem) => c.workspaceTitle, sortValue: (c: ConversationItem) => c.workspaceTitle }] : [],
     {
-      key: "status", name: "Status", width: 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`,
+      key: "status", name: "Status", width: compact ? 130 : 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`,
       title: c => c.statusDetail ? `${c.statusLabel}: ${c.statusDetail}` : c.statusLabel,
       render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
     },
     { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
-  ], [showWorkspace, now]);
+  ], [showWorkspace, now, compact]);
 
   return (
     <div className="pane">
       {props.header}
       <div className="pane__bar hint">{props.hint}</div>
       <div className="list">
-        <Grid id="conversations" columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect}
+        <Grid id={compact ? "conversations-compact" : "conversations"} columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect} onRowPress={props.onRowPress}
           onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
           onKeyDown={(c, event) => {
             //D dismisses, A archives the selected conversation, like the items in its menu

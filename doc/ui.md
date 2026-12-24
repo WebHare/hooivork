@@ -14,6 +14,34 @@ conversation that was selected there before, also after reloading the page (it i
 browser). A remembered draft for a new conversation is only selected again if it still holds a message; an empty
 one went away when you left it. If the remembered conversation no longer exists, none is selected.
 
+### On a phone
+
+On a narrow screen (at most 700 pixels wide, eg. a paired phone, see "Remote access" in [settings.md](settings.md))
+the three columns don't fit, so the browser UI shows one thing at a time. It follows the width right away, also when
+a window is made narrower or a phone is turned.
+
+- There are two views. The **lists**: the toolbar, the conversations of the selected workspace and its todo list
+  below them. And the **chat**: the selected conversation, filling the screen.
+- Tapping a conversation opens its chat, also the one that is already selected (there is no double tap to open a
+  conversation in a window of its own). Starting a new conversation and clicking a notification open the chat too.
+  A link to a conversation starts in its chat, any other start in the lists.
+- Above the chat is a bar with **‹ Back** (to the lists) and the conversation's name, instead of the toolbar.
+- The workspaces column is always collapsed: the workspace is chosen with the pulldown in the toolbar, which wraps
+  onto more rows when it doesn't fit.
+- The conversation list shows narrower columns. Their widths are remembered apart from the wide layout's (as
+  `conversations-compact`).
+- The Changes tab puts the changed files above the diff instead of next to it.
+- Dialogs fill the screen. The Settings dialog shows its pages as one row that scrolls sideways, with the current
+  page scrolled into view, and tables such as the addresses of Remote access put each row's parts below each other.
+- Text is a little larger, buttons are large enough to tap, and text fields use 16 pixel text, as iOS zooms in on
+  anything smaller. The page is as high as the visible part of the screen (`100dvh`), so the message box stays
+  above the browser's own bars.
+- What isn't adapted yet: the Browser tab of a conversation and dragging borders are as on a wide screen.
+
+It is off in the VS Code extension's view, which shares the styles but is often narrow by itself. `narrow.ts` decides:
+`enablePhoneLayout()` (called by the browser UI's `main.tsx` only) sets the class `phone` on `<html>` while the
+screen is narrow, which the styles in `app.css` hang on (`html.phone …`), and `useNarrowScreen()` tells components.
+
 ### Light and dark
 
 The UI is light or dark as the OS (or the browser) prefers (`prefers-color-scheme`), and switches along right
