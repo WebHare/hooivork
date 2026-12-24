@@ -15,6 +15,7 @@ import { MoveConversationDialog } from "./components/MoveConversationDialog.tsx"
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { WelcomePane } from "./components/WelcomePane.tsx";
 import { RestartRequestDialog } from "./components/RestartRequestDialog.tsx";
+import { ResumeTurnsDialog } from "./components/ResumeTurnsDialog.tsx";
 import { PairingRequestDialog } from "./components/PairingRequestDialog.tsx";
 import { useNarrowScreen } from "./narrow.ts";
 import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
@@ -595,6 +596,7 @@ export function App() {
           clearMcpRequest();
           setDialog("");
         }} />}
+      <ResumeTurnsDialog />
       <RestartRequestDialog />
       <PairingRequestDialog />
       {dialog === "conversationSettings" && conversation && <ConversationDialog key={conversation.id} workspaceId={workspaceId} conversation={conversation} onClose={() => setDialog("")} />}

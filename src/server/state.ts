@@ -57,6 +57,9 @@ export interface Conversation {
       a question or permission request ("input"), or failed ("error"). Cleared when a turn ends normally or is
       stopped. Set while no turn runs in this backend means the turn was cut off (a restart): status Resume */
   turnState?: TurnState;
+  /** You chose Ignore when Hooivork asked whether to resume the turns that were cut off: it doesn't ask again for
+      this one. Cleared when the next turn starts */
+  resumeIgnored?: boolean;
   /** You dismissed what the conversation wanted from you (a question, a request, or a turn to resume). Cleared
       when the next turn starts */
   dismissed?: boolean;

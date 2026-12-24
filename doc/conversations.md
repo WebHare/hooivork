@@ -1361,6 +1361,27 @@ turn failed. A turn that ends normally or that you stopped clears it.
 - Sending a message (resuming the conversation) runs a turn as usual, which replaces the stored state.
 - Also a crash or a killed backend leaves the state behind, since it's stored as it changes, not when stopping.
 
+**Asking to resume them.** After a start of the backend, the UI asks whether to resume the turns that were cut off,
+in a dialog: "3 conversations were cut off when Hooivork stopped", with their names and workspaces, and **Resume** and
+**Ignore**.
+
+- It is about the conversations that are "Resume - Working" or "Resume - Needed input", in workspaces and
+  conversations that aren't archived. Not "Resume - Error": that turn had failed already, it wasn't cut off.
+  Without such conversations nothing is asked.
+- **Resume** sends each of them a message that tells Claude that Hooivork was restarted, to go on where it left off,
+  and to ask again if it was waiting for an answer (`resumeCutOffPrompt` in `src/shared/restart.ts`). That is a
+  turn as any other: with the conversation's own model and permission mode, and shown in its chat as your message.
+  When some can't be resumed, the dialog says which and why, and keeps asking about those.
+- **Ignore**, also closing the dialog with Escape, leaves them as they are: they keep their Resume status, and can
+  still be resumed one at a time by sending a message, or dismissed. Hooivork doesn't ask about them again, also not
+  after another restart (`resumeIgnored` on the conversation in `workspaces.yml`), until a new turn of theirs is cut
+  off.
+- The dialog shows in every browser (also on a paired device) until one of them answers, and whenever a page is
+  loaded while the question is open. A conversation that was meanwhile resumed or dismissed by hand is no longer
+  in it.
+- The API calls are `getCutOffTurns` and `answerCutOffTurns`, the dialog is
+  `src/client/components/ResumeTurnsDialog.tsx`. Not in the VS Code extension's view.
+
 ### Dismissing
 
 Dismiss, in the conversation's context menu, is for when you don't want to act on what a conversation wants from

@@ -23,7 +23,9 @@ The user starts work, goes elsewhere, and Hooivork shows them right away which c
 
 - **Every conversation has a status**, in the conversation list and summed up per workspace in the workspace list
   (the most urgent one of its conversations). The ones that wait for the user, most urgent first:
-  - **Resume**: the backend restarted while the conversation was working, waiting for input or failed.
+  - **Resume**: the backend restarted while the conversation was working, waiting for input or failed. After a
+    start Hooivork asks once whether to resume the ones that were cut off (Resume tells Claude in each to go on,
+    Ignore leaves them as they are).
   - **Needs your input**: a turn waits for an answer to a permission request or an `AskUserQuestion` question.
   - **Has a question**: the last turn ended waiting for the user, with what it waits for, eg. "Has a question: Which
     config file to change". That is what your `report_open_question` call sets (Hooivork asks a small model when

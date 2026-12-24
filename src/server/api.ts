@@ -53,7 +53,7 @@ import { existsSync } from "node:fs";
 import { applyListOrder, conversationDefaultOrder, getListOrder, resetListOrder, workspaceDefaultOrder } from "./order.ts";
 import { getAbout } from "./about.ts";
 import { dismissRestartRequest, getRestartRequest, restartBackend } from "./restart.ts";
-import type { RestartImpact } from "../shared/restart.ts";
+import { resumeCutOffPrompt, type CutOffTurn, type RestartImpact } from "../shared/restart.ts";
 import { addWorkLocation, removeWorkLocation } from "./worklocations.ts";
 import { listFolders } from "./folders.ts";
 import { getChangedFileDiff, getChangedFiles, getCommitList } from "./git.ts";
@@ -507,6 +507,41 @@ export function createAPI(services: Services) {
           if (conversations.getLive(conv.id).running || getClaudeStatus(conv, conversations, inbox).status === "background")
             impact.conversations.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
       return impact;
+    },
+
+    /** The conversations whose turn was cut off when the backend stopped (Resume - Working, Resume - Needed input),
+        for the question whether to resume them. Not the ones that question was answered for with Ignore, and not
+        the turns that had failed already (Resume - Error) */
+    async getCutOffTurns(): Promise<CutOffTurn[]> {
+      const turns: CutOffTurn[] = [];
+      const inbox = await getInboxSummary();
+      for (const workspace of (await readState()).workspaces)
+        if (!workspace.archived)
+          for (const conv of workspace.conversations)
+            if (!conv.archived && !conv.resumeIgnored && conv.turnState !== "error" && getClaudeStatus(conv, conversations, inbox).status === "resume")
+              turns.push({ workspaceId: workspace.id, convId: conv.id, name: conv.name, workspaceTitle: workspace.title });
+      return turns;
+    },
+
+    /** Answer the question whether to resume the turns that were cut off, for the conversations it is still open
+        for. `resume`: tell Claude in each of them to go on. Otherwise they stay as they are (status Resume), and
+        the question isn't asked for them again */
+    async answerCutOffTurns({ resume }: { resume: boolean }) {
+      const turns = await api.getCutOffTurns();
+      if (!resume) {
+        await updateState(state => {
+          for (const turn of turns) {
+            const conv = findConversation(state, turn.convId);
+            if (conv?.turnState)
+              conv.resumeIgnored = true;
+          }
+        });
+        return;
+      }
+      const results = await Promise.allSettled(turns.map(turn => api.sendMessage({ workspaceId: turn.workspaceId, convId: turn.convId, text: resumeCutOffPrompt })));
+      const failed = results.flatMap((result, idx) => result.status === "rejected" ? [`'${turns[idx].name || "Untitled"}': ${(result.reason as Error).message}`] : []);
+      if (failed.length)
+        throw new Error(`Couldn't resume ${failed.join("; ")}`);
     },
 
     /** Claude's pending request to restart the backend (the restart_hooivork tool), null if there is none */
