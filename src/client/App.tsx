@@ -130,6 +130,8 @@ export function App() {
   const closeMainMenu = useStableCallback(() => setMainMenu(null));
   /** On a phone, with a conversation shown: only the way back and what is shown */
   const narrowChat = narrow && narrowView === "chat" && workspaces.length > 0;
+  /** Where ConversationPane puts its view menu in the bar above the chat on a phone */
+  const [viewMenuSlot, setViewMenuSlot] = useState<HTMLElement | null>(null);
   const openNewWorkspace = () => {
     setNewWorkspacePrefill(undefined);
     setDialog("newWorkspace");
@@ -585,14 +587,16 @@ export function App() {
       }}
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveShown(c)}
       folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={onFolderSelect}
-      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
+      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} viewMenuSlot={narrowChat ? viewMenuSlot : null} run={run} />
   );
 
   return (
     <div className="app">
       {narrowChat ? <header className="toolbar toolbar--chat">
-        <button onClick={() => setNarrowView("lists")} aria-label="Back to the conversations">‹ Back</button>
+        <button className="toolbar__back" onClick={() => setNarrowView("lists")} title="Back to the conversations" aria-label="Back to the conversations">‹</button>
         <strong className="toolbar__name">{conversation?.name ?? (draftId ? "New conversation" : workspace?.title ?? "Hooivork")}</strong>
+        {/* The conversation's view menu (Chat, Changes, Browser), which ConversationPane puts here */}
+        <span className="toolbar__view" ref={setViewMenuSlot} />
         {!connected && <span className="toolbar__offline">Disconnected…</span>}
       </header> : narrowLists ? null : <header className="toolbar">
         <strong className="toolbar__title">Hooivork</strong>

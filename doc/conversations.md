@@ -581,7 +581,8 @@ The name of a Claude conversation follows Claude's title for it, unless you gave
 
 ### Permission mode and model
 
-Below the message box are two pulldowns, the permission mode and the model, next to Send:
+In the status line below the message box are two pulldowns, the permission mode and the model, shown as plain text
+that opens the pulldown (see "The message box" in [ui.md](ui.md)):
 
 - With a Claude conversation selected, they show its permission mode and model as they are in effect, and choosing
   another one changes the conversation right away (only the setting you changed is sent). If the change is refused,
@@ -932,7 +933,7 @@ record of it). While its form is open the question itself isn't repeated in the 
 
 ### Context and prompt cache
 
-The footer below a Claude conversation's message box has a **context meter**, left of the usage meter
+The status line below a Claude conversation's message box has a **context meter**, left of the usage meter
 (`components/ContextMeter.tsx`). It shows how full the conversation's context is and how long until its prompt cache
 expires, so you can tell whether a message now is cheap (the context is read from the cache) or not (it is written to
 the cache again, which is slower and costs more). It is hidden before the conversation's first response.
@@ -947,8 +948,8 @@ the cache again, which is slower and costs more). It is hidden before the conver
   its lifetime, a warning when it has expired, and a table of the token counts (input, cache read, cache write and
   of that for 1 hour or 5 minutes, output) of the last response and of all responses.
 - **Expired cache overlay** (`components/CacheExpiredOverlay.tsx`): once the cache has expired and no turn runs, an
-  overlay covers the message box (only the text area with its attachments, not the footer: the permission mode, model,
-  meters stay usable) so you don't send the conversation a message by accident. It says how long ago the cache expired
+  overlay covers the message box (only the text area with its attachments, not the status line: the permission mode,
+  model and meters stay usable) so you don't send the conversation a message by accident. It says how long ago the cache expired
   and how many tokens the next message writes to the cache again. The message box is inert under it and Send is
   disabled. "Write a message anyway" dismisses it and puts the focus in the message box; a focus request (eg.
   selecting the conversation) puts it on that button instead. "Resume after a summary" sends `/resume-after-summary`

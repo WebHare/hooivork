@@ -6,7 +6,7 @@ each is used, so you see a limit coming before Claude stops at it.
 
 ## The meter
 
-The meter sits in the footer below the message box, left of Send (`components/UsageMeter.tsx`).
+The meter sits at the right end of the status line below the message box (`components/UsageMeter.tsx`).
 
 - **The pill** has two thin bars: the 5-hour session window on top, the weekly window below. Next to them is the
   highest percentage of all windows (including the model-specific ones), the one that will stop Claude first. A dot

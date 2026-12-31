@@ -25,7 +25,15 @@ a window is made narrower or a phone is turned.
 - Tapping a conversation opens its chat, also the one that is already selected (there is no double tap to open a
   conversation in a window of its own). Starting a new conversation and clicking a notification open the chat too.
   A link to a conversation starts in its chat, any other start in the lists.
-- Above the chat is a bar with **‹ Back** (to the lists) and the conversation's name, instead of the toolbar.
+- Above the chat is one bar, instead of the toolbar: **‹** (back to the lists), the conversation's name (cut off
+  when it doesn't fit) and the **view menu**.
+- The view menu replaces the row of Chat, Changes and Browser tabs, which don't fit next to each other there. Its
+  button shows the current view (Chat, Changes or Browser) and opens a menu with all of them, the current one with
+  a ✓, the browser by its page title, and below the browser **Close the browser**. While a browser is open and
+  another view is shown, the button has a 🌐, as there is no Browser tab to tell. Any number of views fits. It is
+  only there when the conversation has more views than the chat.
+- The message box has the short placeholder "Message Claude…", and its buttons and status line are larger, to tap.
+  With several Claude accounts the status line leaves out the account's title (the usage popup has it).
 - The workspaces column is always collapsed: the workspace is chosen with the pulldown above the conversations.
 - The lists have no toolbar. Left of the workspace pulldown is a **☰** button with a menu of what the toolbar's
   buttons do: New workspace, New conversation, the plugins' toolbar actions, Properties…, Delete workspace and,
@@ -102,6 +110,24 @@ something needs you while you work in another tab.
   (`hooivorkElectron.setBadgeCount`), as Electron doesn't have the browsers' `navigator.setAppBadge`. On macOS
   the badge only shows when Hooivork may show notifications, see [faq.md](faq.md).
 - It updates whenever the workspace list does, so in every open browser tab.
+
+### The message box
+
+Below the chat (`components/MessageBox.tsx`), the same on a wide screen, on a phone and in the VS Code view. It must
+take as little height as it can, so the chat gets the room:
+
+- **One box** holds 📎 (attach files), the text and **↑** (Send). The box is the field: the text area has no border
+  of its own, and the box gets the accent colour while the focus is in it.
+- **The text grows.** It starts at one line (two when the placeholder needs them) and grows with what you type, up to
+  30% of the height of the pane, after which it scrolls (`autogrow.ts`). It can also be dragged larger by its corner.
+  The buttons stay at the bottom of the box.
+- **The status line** below the box is a single line of small text. On the left the permission mode and the model
+  (see "Permission mode and model" in [conversations.md](conversations.md)), each shown as plain text with a ⌄:
+  clicking or tapping it opens the pulldown right away (the system's own picker on a phone). Without a selected
+  conversation "for new conversations" follows. On the right the context meter and the usage meter, as a bar and
+  numbers without a pill around them; clicking one opens its popup. When the line doesn't fit, the mode, model and
+  hint are cut off, the meters are not.
+- The overlay for an expired prompt cache covers the text only, and makes the box higher while it shows.
 
 ### Images and files in the message box
 
