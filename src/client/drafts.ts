@@ -295,10 +295,11 @@ export function writeDraft(which: DraftKey, change: Partial<Draft>) {
 }
 
 /** Put a message back in a conversation's message box, eg. a queued message you cancelled: below what you typed
-    there meanwhile, with its images added to the ones attached there */
-export function restoreToDraft(which: DraftKey, text: string, attachments: Attachment[]) {
+    there meanwhile (or above it: `place`), with its images added to the ones attached there */
+export function restoreToDraft(which: DraftKey, text: string, attachments: Attachment[], place: "above" | "below" = "below") {
   const current = drafts.get(keyOf(which));
-  const combined = current?.text.trim() ? `${current.text.replace(/\s+$/, "")}\n\n${text}` : text;
+  const parts = place === "above" ? [text, current?.text ?? ""] : [current?.text ?? "", text];
+  const combined = parts.every(part => part.trim()) ? `${parts[0].replace(/\s+$/, "")}\n\n${parts[1]}` : parts.find(part => part.trim()) ?? text;
   writeDraft(which, {
     text: combined,
     selectionStart: combined.length,

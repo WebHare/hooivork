@@ -11,7 +11,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
+import { removeDraftFile, restoreToDraft, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
 import { clientCommands } from "virtual:hooivork-commands";
 import { matchCommand } from "../../shared/commands.ts";
 import { lastUsed } from "../../shared/settings.ts";
@@ -176,8 +176,15 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     const sentFiles = toPromptFiles(attachments);
     const inboxIds = attachedMessages.map(attached => attached.id);
     if (conversation) {
-      await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles, inboxIds });
+      //Empty the message box right away, so you see that it is sent, also when the backend is busy. Refused or
+      //unreachable: the message comes back, above what you typed meanwhile
       draft.clear(sent);
+      try {
+        await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles, inboxIds });
+      } catch (e) {
+        restoreToDraft(sent, message, attachments, "above");
+        throw e;
+      }
     } else {
       const newConvId = await api.startConversation({ workspaceId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId, inboxIds } });
       setOneOff({});

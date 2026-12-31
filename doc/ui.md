@@ -198,7 +198,10 @@ The title can't be changed in the UI, and saving the draft keeps it.
   whitespace), the conversation's status is **Draft**, like a Draft #<number> row, and so is its workspace's (unless
   something more urgent). Sending the message, or clearing the message box, makes it Done, Dismissed or Not started
   again. The backend goes by the saved draft, so the status follows a moment (¾ s) after you type.
-- **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
+- **Sending** the message clears the draft. In an existing conversation the message box empties right away, before the
+  backend has the message. If the backend refuses it or can't be reached, the message comes back with its images and
+  files, above what you typed meanwhile, and the error bar says why. Until the backend has it, you can type the next
+  message but not send it. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
   While a message is being sent, until the backend has queued it (or refused it), Send is disabled and the send key
   does nothing for that draft, so a slow backend can't get the same message twice by a double click or key press.
