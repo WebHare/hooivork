@@ -351,6 +351,40 @@ function toStored(workspaces: Workspace[]): StoredState {
   };
 }
 
+/** The YAML of conversations, by their JSON. Making YAML is slow (tens of milliseconds for a workspace with hundreds of
+    conversations, during which the backend does nothing else), and an update changes only one or two of them */
+let conversationYAML = new Map<string, string>();
+
+/** The YAML of a workspace's conversations.yml: the same text as YAML.stringify gives, but only made for the
+    conversations that changed. */
+export function stringifyConversations(conversations: Conversation[]): string {
+  if (!conversations.length)
+    return YAML.stringify({ conversations });
+  const header = "conversations:\n";
+  return header + conversations.map(conv => {
+    const json = JSON.stringify(conv);
+    let text = conversationYAML.get(json);
+    if (text === undefined)
+      conversationYAML.set(json, text = YAML.stringify({ conversations: [conv] }).slice(header.length));
+    return text;
+  }).join("");
+}
+
+/** Forget the YAML of conversations as they no longer are, once there is more of it than of the current ones */
+function pruneConversationYAML(state: HooivorkState) {
+  const conversations = state.workspaces.flatMap(workspace => workspace.conversations);
+  if (conversationYAML.size <= conversations.length + 500)
+    return;
+  const current = new Map<string, string>();
+  for (const conv of conversations) {
+    const json = JSON.stringify(conv);
+    const text = conversationYAML.get(json);
+    if (text !== undefined)
+      current.set(json, text);
+  }
+  conversationYAML = current;
+}
+
 async function writeFileAtomic(file: string, text: string) {
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = file + ".tmp";
@@ -364,7 +398,7 @@ async function writeFileAtomic(file: string, text: string) {
 async function writeState(state: HooivorkState, previous: LoadedState): Promise<LoadedState> {
   const written = new Map(previous.written);
   const previousCount = new Map(previous.state.workspaces.map(workspace => [workspace.id, workspace.conversations.length]));
-  const changed: Array<{ file: string; json: string; content: unknown; growth: number }> = [];
+  const changed: Array<{ file: string; json: string; text: () => string; growth: number }> = [];
   for (const workspace of state.workspaces) {
     if (!isValidWorkspaceId(workspace.id))
       continue;
@@ -373,14 +407,15 @@ async function writeState(state: HooivorkState, previous: LoadedState): Promise<
       const file = getWorkspacePartPath(workspace.id, part);
       const json = JSON.stringify(value);
       if (written.get(file) !== json)
-        changed.push({ file, json, content: { [part]: value }, growth: part === "conversations" ? value.length - (previousCount.get(workspace.id) ?? 0) : 0 });
+        changed.push({ file, json, text: () => part === "conversations" ? stringifyConversations(workspace.conversations) : YAML.stringify({ [part]: value }), growth: part === "conversations" ? value.length - (previousCount.get(workspace.id) ?? 0) : 0 });
     }
   }
   changed.sort((a, b) => b.growth - a.growth);
-  for (const { file, json, content } of changed) {
-    await writeFileAtomic(file, YAML.stringify(content));
+  for (const { file, json, text } of changed) {
+    await writeFileAtomic(file, text());
     written.set(file, json);
   }
+  pruneConversationYAML(state);
 
   const stored = toStored(state.workspaces);
   const json = JSON.stringify(stored);

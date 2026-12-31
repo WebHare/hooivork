@@ -6,6 +6,7 @@ import type { IncomingMessage } from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, test } from "node:test";
+import * as YAML from "yaml";
 
 const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
 process.env.HOOIVORK_HOME = home; //before config.ts is loaded
@@ -238,4 +239,16 @@ test("the terminals of older versions are dropped, and their logs deleted", asyn
   assert.ok(!existsSync(path.join(config.getWorkspaceDir(id), "terminals")));
 
   await writeFile(config.paths.workspacesFile, saved);
+});
+
+test("the YAML of conversations is the same as when it is made all at once", () => {
+  const conversations = [
+    { id: "a", name: "Plain", cwd: "/tmp", started: "2026-01-01T00:00:00.000Z" },
+    { id: "b", name: "yes: # tricky", cwd: "/tmp", started: "2026-01-01T00:00:00.000Z", question: `Two\nlines, ${"and a long one ".repeat(20)}`, blockers: [{ id: "x", list: [] }] }
+  ] as unknown as Parameters<typeof state.stringifyConversations>[0];
+  assert.equal(state.stringifyConversations([]), YAML.stringify({ conversations: [] }));
+  assert.equal(state.stringifyConversations(conversations), YAML.stringify({ conversations }));
+  //Also from what it kept, after a change
+  conversations[0].name = "Renamed";
+  assert.equal(state.stringifyConversations(conversations), YAML.stringify({ conversations }));
 });
