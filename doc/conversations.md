@@ -756,6 +756,9 @@ returns. Hooivork shows these calls to the user (`toolrequests.ts`, `RequestCard
   reason that Claude sees. When Claude Code sets `defaultToNo`, Deny is the default button. A request (permission or question)
   never takes the keyboard focus when it appears: the focus stays where it was, eg. in the message box, so a Space or
   Enter you were typing can't answer it by accident. Click its buttons, or Tab to them.
+  - Long lines of the command or JSON wrap, so you see all of what you allow. The icon in the corner of the code block
+    turns this off and on (then the block scrolls sideways). The choice is remembered per browser
+    (`hooivork.requests.wordWrap`), in VS Code separately. A plan has no such icon.
 - **Always allow.** When Claude Code passes `suggestions` to `canUseTool` (permission changes so it won't ask again
   for this kind of call), the request also gets an "Always allow" button. Above the buttons the card lists what it
   would do, one line per suggestion (`alwaysAllow`, made by `describeSuggestions`), eg. "Allow Bash(npm test:*) in

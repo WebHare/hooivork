@@ -694,6 +694,35 @@
   }
 }
 
+/* A code block with the word wrap toggle in its corner. The toggle is outside the part that scrolls, and the block
+   keeps room for it, so it doesn't hide the end of a line */
+.request__code {
+  position: relative;
+
+  pre {
+    padding-right: 38px;
+  }
+}
+
+.request__code--wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.request__wrap {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 3px;
+  line-height: 0;
+
+  /* Never see-through (as VS Code's button colour can be): an unwrapped line scrolls below it */
+  &[aria-pressed="false"],
+  &[aria-pressed="false"]:hover:not(:disabled) {
+    background: light-dark(#e2e2e2, #404046);
+  }
+}
+
 .request__always {
   color: light-dark(#666, #a0a0a6);
   font-size: 12.5px;

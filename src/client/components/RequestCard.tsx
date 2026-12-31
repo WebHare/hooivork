@@ -7,6 +7,7 @@
 import { useState } from "react";
 import type { PendingRequest, PermissionRequest, Question, QuestionRequest } from "../../shared/protocol.ts";
 import { api } from "../api.ts";
+import { useStoredState } from "../storedstate.ts";
 
 const other = "\u0000other"; //the choice key of "Other"
 
@@ -112,6 +113,24 @@ function QuestionCard(props: Props & { request: QuestionRequest }) {
   );
 }
 
+/** What the tool would do. When that is a code block (a command, or the input as JSON), an icon in its corner turns
+    wrapping its long lines on or off */
+function RequestDetail({ html }: { html: string }) {
+  const [wrap, setWrap] = useStoredState("requests.wordWrap", "on");
+  if (!html.startsWith("<pre>")) //eg. a plan
+    return <div className="request__detail" dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <div className={`request__code ${wrap === "on" ? "request__code--wrap" : ""}`}>
+      <div className="request__detail" dangerouslySetInnerHTML={{ __html: html }} />
+      <button type="button" className="request__wrap" title="Word wrap" aria-label="Word wrap" aria-pressed={wrap === "on"} onClick={() => setWrap(wrap === "on" ? "off" : "on")}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 3.5h12M2 8h9.5a2.25 2.25 0 0 1 0 4.5H8M9.8 10.7 8 12.5l1.8 1.8M2 12.5h3" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
 function PermissionCard(props: Props & { request: PermissionRequest }) {
   const { request } = props;
   const [reason, setReason] = useState("");
@@ -120,7 +139,7 @@ function PermissionCard(props: Props & { request: PermissionRequest }) {
     <div className="request request--permission">
       <div className="request__title">{request.title}</div>
       {request.description && <div className="request__description">{request.description}</div>}
-      {request.detailHtml && <div className="request__detail" dangerouslySetInnerHTML={{ __html: request.detailHtml }} />}
+      {request.detailHtml && <RequestDetail html={request.detailHtml} />}
       <input type="text" className="request__reason" placeholder="Reason for denying (optional, Claude sees it)" value={reason} disabled={busy} onChange={e => setReason(e.target.value)} />
       {request.alwaysAllow.length > 0 && (
         <div className="request__always">
