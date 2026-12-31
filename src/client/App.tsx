@@ -28,6 +28,7 @@ import { copyConversationLink, requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
+import { reuseRows } from "./reuserows.ts";
 import { applyOrder, conversationDragType, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
@@ -41,6 +42,7 @@ import { ContextMenu, type MenuItem, type MenuPosition } from "./components/Cont
 const allWorkspaces = "*all*";
 
 const workspaceRowKey = (t: WorkspaceRow) => t.id;
+const workspaceRowClass = (t: WorkspaceRow) => t.archived ? "workspace--archived" : undefined;
 
 /** The conversation last selected in each workspace (workspace id → conversation id), remembered in the browser so
     switching back to a workspace selects it again */
@@ -130,6 +132,8 @@ export function App() {
   const closeMainMenu = useStableCallback(() => setMainMenu(null));
   /** On a phone, with a conversation shown: only the way back and what is shown */
   const narrowChat = narrow && narrowView === "chat" && workspaces.length > 0;
+  /** Where ConversationPane puts its view menu in the bar above the chat on a phone */
+  const [viewMenuSlot, setViewMenuSlot] = useState<HTMLElement | null>(null);
   const openNewWorkspace = () => {
     setNewWorkspacePrefill(undefined);
     setDialog("newWorkspace");
@@ -140,9 +144,7 @@ export function App() {
   };
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
-  /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
-     change (so a change doesn't fetch them twice) */
-  const { conversations, workspaceDetails, reset: resetConversations, reorder: reorderConversations, resetOrder: resetConversationOrder } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: showAll ? null : refresh, run });
+  const { conversations, workspaceDetails, reset: resetConversations, reorder: reorderConversations, resetOrder: resetConversationOrder } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: refresh, run });
   /** The conversations in the list: archived ones only when you asked for them, or when one is selected (opened
       through a link) */
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
@@ -186,7 +188,7 @@ export function App() {
     void run(async () => {
       const list = await api.listWorkspaces();
       if (!stopped) {
-        setWorkspaces(list); //in the order of the list: last updated first, unless you put them in an order of your own
+        setWorkspaces(current => reuseRows(current, list)); //in the order of the list: last updated first, unless you put them in an order of your own
         setWorkspacesLoaded(true);
       }
     });
@@ -441,6 +443,7 @@ export function App() {
       void moveConversation(from, t.id);
   });
   const workspaceDrop = useMemo(() => ({ type: conversationDragType, canDrop: (t: WorkspaceRow) => !t.archived, onDrop: onWorkspaceDrop }), [onWorkspaceDrop]);
+  const workspaceReorder = useMemo(() => ({ onReorder: onWorkspaceReorder }), [onWorkspaceReorder]);
   const workspaceMenu = useStableCallback((t: WorkspaceRow) => [
     { label: "New conversation", disabled: Boolean(t.archived), action: () => newConversation(t.id) },
     ...workspaceActions.length ? ["separator" as const] : [],
@@ -463,9 +466,9 @@ export function App() {
       </div>
       <div className="list">
         <Grid id="workspaces" columns={workspaceColumns} rows={shownWorkspaces} rowKey={workspaceRowKey} selected={workspaceId} onSelect={onWorkspaceSelect}
-          onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} rowClass={t => t.archived ? "workspace--archived" : undefined}
+          onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} rowClass={workspaceRowClass}
           empty={workspaces.length ? "All workspaces are archived. Tick Show archived workspaces to see them." : "No workspaces yet. Add one with New workspace."}
-          drop={workspaceDrop} reorder={{ onReorder: onWorkspaceReorder }} menu={workspaceMenu} />
+          drop={workspaceDrop} reorder={workspaceReorder} menu={workspaceMenu} />
       </div>
       <div className="pane__bar pane__bar--bottom">
         <label className="checkbox">
@@ -585,14 +588,16 @@ export function App() {
       }}
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveShown(c)}
       folders={shownFolders} selectedFolder={folderSel.folder} onFolderSelect={onFolderSelect}
-      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} run={run} />
+      diffFolder={changesFolder} selectedCommit={folderSel.commit} onCommitSelect={onCommitSelect} selectedFile={folderSel.file} onFileChange={onFileChange} changesRefreshKey={changesRefreshKey} onChangeKey={onChangeKey} viewMenuSlot={narrowChat ? viewMenuSlot : null} run={run} />
   );
 
   return (
     <div className="app">
       {narrowChat ? <header className="toolbar toolbar--chat">
-        <button onClick={() => setNarrowView("lists")} aria-label="Back to the conversations">‹ Back</button>
+        <button className="toolbar__back" onClick={() => setNarrowView("lists")} title="Back to the conversations" aria-label="Back to the conversations">‹</button>
         <strong className="toolbar__name">{conversation?.name ?? (draftId ? "New conversation" : workspace?.title ?? "Hooivork")}</strong>
+        {/* The conversation's view menu (Chat, Changes, Browser), which ConversationPane puts here */}
+        <span className="toolbar__view" ref={setViewMenuSlot} />
         {!connected && <span className="toolbar__offline">Disconnected…</span>}
       </header> : narrowLists ? null : <header className="toolbar">
         <strong className="toolbar__title">Hooivork</strong>

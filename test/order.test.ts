@@ -89,3 +89,14 @@ test("the API lists in the order you gave, and resets it", async () => {
   await api.setConversationOrder({ workspaceId: two, ids: null });
   assert.deepEqual(await convs(two), [newer, fourth, third]);
 });
+
+test("the conversations of several workspaces at once, without the ones that don't exist", async () => {
+  const add = (title: string) => api.addWorkspace({ title, folders: [{ type: "folder", value: folder }] });
+  const [one, two] = [await add("One"), await add("Two")];
+  await updateState(state => {
+    getWorkspace(state, two).conversations.push({ id: newConversationId(), name: "In two", cwd: folder, started: new Date().toISOString() } as never);
+  });
+  const lists = await api.listConversationsOf({ workspaceIds: [one, two, "gone"] });
+  assert.deepEqual(new Map(lists.map(list => [list.workspaceId, list.conversations.map(c => c.name)])), new Map([[one, []], [two, ["In two"]]]));
+  assert.deepEqual(lists.find(list => list.workspaceId === two)!.conversations, await api.listConversations({ workspaceId: two }));
+});

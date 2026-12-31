@@ -1,9 +1,11 @@
 /* The list of conversations (with the (New) rows), their context menu, and the buttons below it */
 
-import { memo, useMemo, type ReactNode } from "react";
+import { memo, useMemo, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../api.ts";
-import { conversationDragType, formatAge, formatDate, isNewRow, useNow, type ConversationItem, type Run } from "../conversations.ts";
+import { conversationDragType, Age, formatDate, isNewRow, type ConversationItem, type Run } from "../conversations.ts";
+import type { MenuItem } from "./ContextMenu.tsx";
 import { Grid, type GridColumn } from "./Grid.tsx";
+import { useStableCallback } from "../stablecallback.ts";
 import { copyConversationLink } from "../links.ts";
 import { downloadChatLog } from "../chatlog.ts";
 import { conversationIdOfDraft } from "../../shared/links.ts";
@@ -46,10 +48,13 @@ export interface ConversationListProps {
   run: Run;
 }
 
+const rowKey = (c: ConversationItem) => c.id;
+const rowClass = (c: ConversationItem) => c.archived ? "conversation--archived" : undefined;
+const drag = { items: (c: ConversationItem): Record<string, string> => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ workspaceId: c.workspaceId, convId: c.id }) } : {} }) };
+
 function ConversationListImpl(props: ConversationListProps) {
   const { rows, selected, showWorkspace, run } = props;
   const compact = Boolean(props.onRowPress);
-  const now = useNow();
   const conversation = rows.find(c => c.id === selected && !isNewRow(c));
   const dismiss = (c: ConversationItem) => void run(() => api.dismissConversation({ workspaceId: c.workspaceId, convId: c.id }));
 
@@ -61,52 +66,55 @@ function ConversationListImpl(props: ConversationListProps) {
       title: c => c.statusDetail ? `${c.statusLabel}: ${c.statusDetail}` : c.statusLabel,
       render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
     },
-    { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : formatAge(c.lastMessage, now), sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
-  ], [showWorkspace, now, compact]);
+    { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : <Age iso={c.lastMessage} />, sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
+  ], [showWorkspace, compact]);
+
+  /* Grid is memoized: with callbacks that stay the same, it only renders when the rows or the selection change */
+  const onOpen = useStableCallback((c: ConversationItem) => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings());
+  const onKeyDown = useStableCallback((c: ConversationItem, event: KeyboardEvent) => {
+    //D dismisses, A archives the selected conversation, like the items in its menu
+    if (isNewRow(c) || event.ctrlKey || event.metaKey || event.altKey || event.repeat)
+      return;
+    const key = event.key.toLowerCase();
+    if (key === "d" && c.canDismiss) {
+      event.preventDefault();
+      dismiss(c);
+    } else if (key === "a" && c.canArchive) {
+      event.preventDefault();
+      props.onArchive(c);
+    }
+  });
+  const onReorder = useStableCallback((ids: string[]) => props.onReorder?.(ids));
+  const reorder = useMemo(() => ({ disabled: !props.onReorder, onReorder }), [!props.onReorder, onReorder]);
+  const emptyMenu = useStableCallback((): MenuItem[] => [
+    ...props.onNew ? [{ label: "New conversation", action: props.onNew }] : [],
+    ...props.onResetOrder ? [{ label: "Reset order", action: props.onResetOrder }] : []
+  ]);
+  const menu = useStableCallback((c: ConversationItem): MenuItem[] => isNewRow(c) ? [
+    { label: "Copy link", disabled: !conversationIdOfDraft(c.id), action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: conversationIdOfDraft(c.id) }) },
+    "separator",
+    { label: "Discard…", action: () => props.onDiscardNewRow(c) }
+  ] : [
+    { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ workspaceId: c.workspaceId, convId: c.id })) },
+    { label: "Dismiss", shortcut: "D", disabled: !c.canDismiss, action: () => dismiss(c) },
+    { label: "Archive", shortcut: "A", disabled: !c.canArchive, action: () => props.onArchive(c) },
+    { label: "Unarchive", disabled: !c.archived || c.workspaceArchived, action: () => props.onUnarchive(c) },
+    "separator",
+    { label: "Copy link", action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: c.id }) },
+    //Without a log yet (no turn has ended) the error bar says so
+    { label: "Download log", action: () => void run(() => downloadChatLog(c.workspaceId, c.id)) },
+    { label: "Settings…", action: props.onSettings },
+    { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
+    { label: "Remove from workspace…", disabled: c.workspaceArchived, action: () => props.onRemove(c) }
+  ]);
 
   return (
     <div className="pane">
       {props.header}
       <div className="pane__bar hint">{props.hint}</div>
       <div className="list">
-        <Grid id={compact ? "conversations-compact" : "conversations"} columns={columns} rows={rows} rowKey={c => c.id} selected={selected} onSelect={props.onSelect} onRowPress={props.onRowPress}
-          onOpen={c => isNewRow(c) ? props.onOpenNewRow(c) : props.onSettings()} rowClass={c => c.archived ? "conversation--archived" : undefined}
-          onKeyDown={(c, event) => {
-            //D dismisses, A archives the selected conversation, like the items in its menu
-            if (isNewRow(c) || event.ctrlKey || event.metaKey || event.altKey || event.repeat)
-              return;
-            const key = event.key.toLowerCase();
-            if (key === "d" && c.canDismiss) {
-              event.preventDefault();
-              dismiss(c);
-            } else if (key === "a" && c.canArchive) {
-              event.preventDefault();
-              props.onArchive(c);
-            }
-          }}
-          drag={{ items: c => ({ "text/plain": c.name, ...c.canMove ? { [conversationDragType]: JSON.stringify({ workspaceId: c.workspaceId, convId: c.id }) } : {} }) }}
-          reorder={{ disabled: !props.onReorder, onReorder: ids => props.onReorder?.(ids) }}
-          emptyMenu={() => [
-            ...props.onNew ? [{ label: "New conversation", action: props.onNew }] : [],
-            ...props.onResetOrder ? [{ label: "Reset order", action: props.onResetOrder }] : []
-          ]}
-          menu={c => isNewRow(c) ? [
-            { label: "Copy link", disabled: !conversationIdOfDraft(c.id), action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: conversationIdOfDraft(c.id) }) },
-            "separator",
-            { label: "Discard…", action: () => props.onDiscardNewRow(c) }
-          ] : [
-            { label: "Stop", disabled: !c.canStop, action: () => void run(() => api.stopConversation({ workspaceId: c.workspaceId, convId: c.id })) },
-            { label: "Dismiss", shortcut: "D", disabled: !c.canDismiss, action: () => dismiss(c) },
-            { label: "Archive", shortcut: "A", disabled: !c.canArchive, action: () => props.onArchive(c) },
-            { label: "Unarchive", disabled: !c.archived || c.workspaceArchived, action: () => props.onUnarchive(c) },
-            "separator",
-            { label: "Copy link", action: () => copyConversationLink({ workspaceId: c.workspaceId, convId: c.id }) },
-            //Without a log yet (no turn has ended) the error bar says so
-            { label: "Download log", action: () => void run(() => downloadChatLog(c.workspaceId, c.id)) },
-            { label: "Settings…", action: props.onSettings },
-            { label: "Move to workspace…", disabled: !c.canMove || !props.onMove, action: () => props.onMove?.() },
-            { label: "Remove from workspace…", disabled: c.workspaceArchived, action: () => props.onRemove(c) }
-          ]} />
+        <Grid virtualized id={compact ? "conversations-compact" : "conversations"} columns={columns} rows={rows} rowKey={rowKey} selected={selected} onSelect={props.onSelect} onRowPress={props.onRowPress}
+          onOpen={onOpen} rowClass={rowClass} onKeyDown={onKeyDown} drag={drag} reorder={reorder} emptyMenu={emptyMenu} menu={menu} />
       </div>
       <div className="pane__bar pane__bar--bottom">
         {!props.compact && <div className="buttons">

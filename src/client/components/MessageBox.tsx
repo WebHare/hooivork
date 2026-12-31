@@ -1,5 +1,6 @@
-/* The message box below the selected conversation (or, without one, the box that starts a new conversation), with
-   the footer below it: the permission mode and model, the usage meter and Send. It keeps the drafts of the message
+/* The message box below the selected conversation (or, without one, the box that starts a new conversation): Attach,
+   the text and Send in one box, and a status line below it with the permission mode and model, the context meter and
+   the usage meter (see "The message box" in doc/ui.md). It keeps the drafts of the message
    box (drafts.ts) and the permission mode and model for new conversations. Above it, the messages from other
    conversations that wait in the conversation or draft (InboxBar), and the ones you attached are chips in it.
 
@@ -10,7 +11,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
-import { removeDraftFile, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
+import { removeDraftFile, restoreToDraft, useDraft, whenDraftsSaved, writeDraft } from "../drafts.ts";
 import { clientCommands } from "virtual:hooivork-commands";
 import { matchCommand } from "../../shared/commands.ts";
 import { lastUsed } from "../../shared/settings.ts";
@@ -28,6 +29,7 @@ import { useInbox } from "../inbox.ts";
 import { InboxBar } from "./InboxBar.tsx";
 import { useStableCallback } from "../stablecallback.ts";
 import { offerNotificationsOnce } from "../notifications.ts";
+import { useNarrowScreen } from "../narrow.ts";
 
 export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conversation, draftId, focusRequest, handledFocusRequest, suggestion, context = null, onNewConversation, onStarted, onArchive, run }: {
   /** The workspace, "" if none is selected */
@@ -174,8 +176,15 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     const sentFiles = toPromptFiles(attachments);
     const inboxIds = attachedMessages.map(attached => attached.id);
     if (conversation) {
-      await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles, inboxIds });
+      //Empty the message box right away, so you see that it is sent, also when the backend is busy. Refused or
+      //unreachable: the message comes back, above what you typed meanwhile
       draft.clear(sent);
+      try {
+        await api.sendMessage({ workspaceId, convId: conversation.id, text: message, images, files: sentFiles, inboxIds });
+      } catch (e) {
+        restoreToDraft(sent, message, attachments, "above");
+        throw e;
+      }
     } else {
       const newConvId = await api.startConversation({ workspaceId, prompt: message, images, files: sentFiles, ...newConversationDefaults, ...draftId && { draftId, inboxIds } });
       setOneOff({});
@@ -219,69 +228,77 @@ export function MessageBox({ workspaceId, workspaceAccount, hasWorkspace, conver
     draft.textareaRef.current?.focus();
   } });
 
+  const narrow = useNarrowScreen();
+  const nothingToSend = !message.trim() && !attachments.length && !files.length && !attachedMessages.length;
+
   return (<>
     <InboxBar workspaceId={workspaceId} messages={cards} canSendNow={canSendNow} onSendNow={sendNow} run={run} />
     <div className="pane__bar pane__bar--bottom">
-      <div className="message__input">
-        <div className="message__covered" inert={cacheExpired.covered}>
-          <CommandMenu menu={commandMenu} />
-          <PromptInput className="message" rows={4} value={message} disabled={!hasWorkspace}
-            placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files, / for commands)`}
-            textareaRef={draft.textareaRef} onChange={text => {
-              //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
-              if (!conversation && !draftId && text)
-                writeDraft({ workspaceId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
-              else
-                draft.onChange(text);
-            }} onSelect={draft.onSelect}
-            fileInputRef={fileInput} files={files} onRemoveFile={file => void run(() => removeDraftFile({ workspaceId, convId: draftId }, file.name))}
-            messages={chips} onRemoveMessage={chip => void run(() => api.setInboxMessageAttached({ workspaceId, messageId: chip.id, attached: false }))}
-            attachments={attachments} onAttachmentsChange={update => {
-              if (!conversation && !draftId)
-                writeDraft({ workspaceId, convId: onNewConversation() }, { attachments: update([]) });
-              else
-                draft.setAttachments(update);
-            }}
-            onKeyDown={e => {
-              if (commandMenu.onKeyDown(e))
-                return;
-              if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
-                e.preventDefault();
-                draft.setText(shownSuggestion);
-                return;
-              }
-              //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
-              if (e.key === "Escape" && conversation?.canStop) {
-                e.preventDefault();
-                void run(() => api.stopConversation({ workspaceId: conversation.workspaceId, convId: conversation.id }));
-                return;
-              }
-              if (isSendKey(settings.sendKey, e)) {
-                e.preventDefault();
-                if (canSend)
-                  void sendMessage();
-              }
-            }} />
-        </div>
-        {cacheExpired.covered && <CacheExpiredOverlay expiredMs={cacheExpired.expiredMs} contextTokens={cacheExpired.contextTokens}
-          buttonRef={overlayButton} onDismiss={() => {
-            cacheExpired.dismiss();
-            setTimeout(() => draft.textareaRef.current?.focus()); //once the message box is no longer inert
-          }} onResumeAfterSummary={() => run(async () => {
-            //Leaves what you typed in the message box: it's for after the summary
-            if (conversation)
-              await api.sendMessage({ workspaceId, convId: conversation.id, text: "/resume-after-summary", images: [], files: [] });
-          })} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
-      </div>
-      <div className="message__footer">
+      {/* The message box: Attach, the text (it starts at one line and grows with what you type) and Send */}
+      <div className="message__box">
         <button className="message__attach" title="Attach files" aria-label="Attach files" disabled={!hasWorkspace || cacheExpired.covered} onClick={() => fileInput.current?.click()}>📎</button>
-        <PermissionModeSelect value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
-        <ModelSelect value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
-        {!conversation && <span className="hint">for new conversations</span>}
+        <div className="message__input">
+          <div className="message__covered" inert={cacheExpired.covered}>
+            <CommandMenu menu={commandMenu} />
+            <PromptInput className="message" rows={1} value={message} disabled={!hasWorkspace}
+              placeholder={!hasWorkspace ? "Select a workspace first" : shownSuggestion ? `${shownSuggestion}  (Tab to accept)` : narrow ? "Message Claude…" : `Message Claude… (${describeSendKey(settings.sendKey)}, paste, drop or 📎 attach files, / for commands)`}
+              textareaRef={draft.textareaRef} onChange={text => {
+                //Typing with nothing selected starts a new conversation: it gets a draft of its own, with a row
+                if (!conversation && !draftId && text)
+                  writeDraft({ workspaceId, convId: onNewConversation() }, { text, selectionStart: text.length, selectionEnd: text.length, selectionDirection: "none" });
+                else
+                  draft.onChange(text);
+              }} onSelect={draft.onSelect}
+              fileInputRef={fileInput} files={files} onRemoveFile={file => void run(() => removeDraftFile({ workspaceId, convId: draftId }, file.name))}
+              messages={chips} onRemoveMessage={chip => void run(() => api.setInboxMessageAttached({ workspaceId, messageId: chip.id, attached: false }))}
+              attachments={attachments} onAttachmentsChange={update => {
+                if (!conversation && !draftId)
+                  writeDraft({ workspaceId, convId: onNewConversation() }, { attachments: update([]) });
+                else
+                  draft.setAttachments(update);
+              }}
+              onKeyDown={e => {
+                if (commandMenu.onKeyDown(e))
+                  return;
+                if (e.key === "Tab" && !e.shiftKey && !message && shownSuggestion) {
+                  e.preventDefault();
+                  draft.setText(shownSuggestion);
+                  return;
+                }
+                //Escape stops a running turn, as in Claude Code. Otherwise it does nothing here
+                if (e.key === "Escape" && conversation?.canStop) {
+                  e.preventDefault();
+                  void run(() => api.stopConversation({ workspaceId: conversation.workspaceId, convId: conversation.id }));
+                  return;
+                }
+                if (isSendKey(settings.sendKey, e)) {
+                  e.preventDefault();
+                  if (canSend)
+                    void sendMessage();
+                }
+              }} />
+          </div>
+          {cacheExpired.covered && <CacheExpiredOverlay expiredMs={cacheExpired.expiredMs} contextTokens={cacheExpired.contextTokens}
+            buttonRef={overlayButton} onDismiss={() => {
+              cacheExpired.dismiss();
+              setTimeout(() => draft.textareaRef.current?.focus()); //once the message box is no longer inert
+            }} onResumeAfterSummary={() => run(async () => {
+              //Leaves what you typed in the message box: it's for after the summary
+              if (conversation)
+                await api.sendMessage({ workspaceId, convId: conversation.id, text: "/resume-after-summary", images: [], files: [] });
+            })} onArchive={conversation?.canArchive ? () => onArchive(conversation) : null} />}
+        </div>
+        <button className="primary message__send" title="Send" aria-label="Send" disabled={!canSend || nothingToSend} onClick={() => void sendMessage()}>↑</button>
+      </div>
+      {/* The status line: the permission mode and model as text that opens their pulldown, and the meters */}
+      <div className="message__footer">
+        <PermissionModeSelect plain value={footerSettings.permissionMode} onChange={permissionMode => changeFooterSetting({ permissionMode })} />
+        <span aria-hidden="true">·</span>
+        <ModelSelect plain value={footerSettings.model} onChange={model => changeFooterSetting({ model })} />
+        {!conversation && <span className="hint message__newhint">for new conversations</span>}
         {claudeConversation && context && <ContextMeter context={context.stats} running={context.running} />}
         {/* The account the conversation runs with, or a new one would */}
         <UsageMeter account={claudeConversation ? claudeConversation.account : workspaceAccount} />
-        <button className="primary message__send" disabled={!canSend || (!message.trim() && !attachments.length && !files.length && !attachedMessages.length)} onClick={() => void sendMessage()}>Send</button>
       </div>
     </div>
   </>);

@@ -7,7 +7,7 @@
    you stop typing or moving the cursor, right away when you switch, and while the page goes away (closed, reloaded,
    or reloaded by Vite). Images and files attached to a draft are only kept while the page is open. See "Drafts" in doc/ui.md */
 
-import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { api, callWhileLeaving } from "./api.ts";
 import { socket } from "./socket.ts";
 import type { DraftFile, ServerMessage } from "../shared/protocol.ts";
@@ -253,7 +253,8 @@ export function useNewDraftRows(): NewDraftRow[] {
     rowListeners.add(listener);
     return () => void rowListeners.delete(listener);
   }, () => rowsVersion);
-  return [...newRows.values()].sort((a, b) => a.number - b.number);
+  const version = rowsVersion;
+  return useMemo(() => [...newRows.values()].sort((a, b) => a.number - b.number), [version]);
 }
 
 /** Make sure the drafts of the workspace are fetched, eg. to show its rows when all workspaces are listed */
@@ -295,10 +296,11 @@ export function writeDraft(which: DraftKey, change: Partial<Draft>) {
 }
 
 /** Put a message back in a conversation's message box, eg. a queued message you cancelled: below what you typed
-    there meanwhile, with its images added to the ones attached there */
-export function restoreToDraft(which: DraftKey, text: string, attachments: Attachment[]) {
+    there meanwhile (or above it: `place`), with its images added to the ones attached there */
+export function restoreToDraft(which: DraftKey, text: string, attachments: Attachment[], place: "above" | "below" = "below") {
   const current = drafts.get(keyOf(which));
-  const combined = current?.text.trim() ? `${current.text.replace(/\s+$/, "")}\n\n${text}` : text;
+  const parts = place === "above" ? [text, current?.text ?? ""] : [current?.text ?? "", text];
+  const combined = parts.every(part => part.trim()) ? `${parts[0].replace(/\s+$/, "")}\n\n${parts[1]}` : parts.find(part => part.trim()) ?? text;
   writeDraft(which, {
     text: combined,
     selectionStart: combined.length,

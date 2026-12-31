@@ -2,9 +2,12 @@
    selected (or nothing), the message box (MessageBox) starts a new one. Tabs above switch between the chat, the
    Changes tab (the workspace's folders, their commits, changed files and diffs, see "Folders and changes" in
    doc/ui.md) and, while the conversation's browser is open (see doc/browser.md), the Browser tab. It switches to the
-   Browser tab by itself when the browser opens; the Browser tab's × closes the browser */
+   Browser tab by itself when the browser opens; the Browser tab's × closes the browser. On a phone the tabs are a
+   menu in the bar above the chat instead (see "On a phone" in doc/ui.md) */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 import { api, type ContextStats, type FolderRow } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { restoreToDraft } from "../drafts.ts";
@@ -62,13 +65,15 @@ export interface ConversationPaneProps {
   changesRefreshKey?: string;
   /** Gets the key that changes when the chat's turn changes (see ChatPane's onChangeKey) */
   onChangeKey?: (key: string) => void;
+  /** On a phone: the place in the bar above the chat for the view menu, which then replaces the row of tabs */
+  viewMenuSlot?: HTMLElement | null;
   run: Run;
 }
 
 /** The tabs of a conversation */
 type ConversationTab = "chat" | "changes" | "browser";
 
-export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, run }: ConversationPaneProps) {
+export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, viewMenuSlot = null, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
   const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
@@ -138,9 +143,28 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
     <button role="tab" aria-selected={tab === key} className={tab === key ? "conversation__tab--current" : ""} title={title} onClick={() => showTab(convId, key)}
       onAuxClick={e => key === "browser" && e.button === 1 && closeBrowser()}>{label}</button>
   );
+  /* On a phone the tabs don't fit next to each other: one button in the bar above the chat shows the current view
+     and opens a menu with all of them. A globe on it tells that a browser is open */
+  const [viewMenu, setViewMenu] = useState<MenuPosition | null>(null);
+  const closeViewMenu = useCallback(() => setViewMenu(null), []);
+  const viewItem = (key: ConversationTab, label: string): MenuItem => ({ label: `${tab === key ? "✓ " : ""}${label}`, action: () => showTab(convId, key) });
+  const viewMenuItems: MenuItem[] = [
+    viewItem("chat", "Chat"),
+    ...hasChanges ? [viewItem("changes", "Changes")] : [],
+    ...browser ? ["separator" as const, viewItem("browser", `Browser${browser.title ? `: ${browser.title}` : ""}`), { label: "Close the browser", action: () => void closeBrowser() }] : []
+  ];
+  const viewMenuButton = viewMenuSlot && conversation && (hasChanges || browser) && createPortal(<>
+    <button className="toolbar__viewbutton" aria-haspopup="menu" aria-expanded={Boolean(viewMenu)} title="Switch between the chat, the changes and the browser" onClick={e => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      setViewMenu({ x: rect.left, y: rect.bottom + 4 });
+    }}>{tab === "chat" ? "Chat" : tab === "changes" ? "Changes" : "Browser"}{browser && tab !== "browser" && <span aria-label=", a browser is open"> 🌐</span>} <span aria-hidden="true">▾</span></button>
+    {viewMenu && <ContextMenu items={viewMenuItems} position={viewMenu} onClose={closeViewMenu} />}
+  </>, viewMenuSlot);
+
   const conversationView = hasChanges || browser
     ? <>
-      <div className="conversation__tabs" role="tablist">
+      {viewMenuButton}
+      <div className="conversation__tabs" role="tablist" hidden={Boolean(viewMenuSlot)}>
         {tabButton("chat", "Chat")}
         {hasChanges && tabButton("changes", "Changes", "The workspace's folders: their commits, changed files and diffs")}
         {browser && <span className={`conversation__tab-group${tab === "browser" ? " conversation__tab--current" : ""}`}>

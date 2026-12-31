@@ -25,7 +25,15 @@ a window is made narrower or a phone is turned.
 - Tapping a conversation opens its chat, also the one that is already selected (there is no double tap to open a
   conversation in a window of its own). Starting a new conversation and clicking a notification open the chat too.
   A link to a conversation starts in its chat, any other start in the lists.
-- Above the chat is a bar with **‹ Back** (to the lists) and the conversation's name, instead of the toolbar.
+- Above the chat is one bar, instead of the toolbar: **‹** (back to the lists), the conversation's name (cut off
+  when it doesn't fit) and the **view menu**.
+- The view menu replaces the row of Chat, Changes and Browser tabs, which don't fit next to each other there. Its
+  button shows the current view (Chat, Changes or Browser) and opens a menu with all of them, the current one with
+  a ✓, the browser by its page title, and below the browser **Close the browser**. While a browser is open and
+  another view is shown, the button has a 🌐, as there is no Browser tab to tell. Any number of views fits. It is
+  only there when the conversation has more views than the chat.
+- The message box has the short placeholder "Message Claude…", and its buttons and status line are larger, to tap.
+  With several Claude accounts the status line leaves out the account's title (the usage popup has it).
 - The workspaces column is always collapsed: the workspace is chosen with the pulldown above the conversations.
 - The lists have no toolbar. Left of the workspace pulldown is a **☰** button with a menu of what the toolbar's
   buttons do: New workspace, New conversation, the plugins' toolbar actions, Properties…, Delete workspace and,
@@ -103,6 +111,24 @@ something needs you while you work in another tab.
   the badge only shows when Hooivork may show notifications, see [faq.md](faq.md).
 - It updates whenever the workspace list does, so in every open browser tab.
 
+### The message box
+
+Below the chat (`components/MessageBox.tsx`), the same on a wide screen, on a phone and in the VS Code view. It must
+take as little height as it can, so the chat gets the room:
+
+- **One box** holds 📎 (attach files), the text and **↑** (Send). The box is the field: the text area has no border
+  of its own, and the box gets the accent colour while the focus is in it.
+- **The text grows.** It starts at one line (two when the placeholder needs them) and grows with what you type, up to
+  30% of the height of the pane, after which it scrolls (`autogrow.ts`). It can also be dragged larger by its corner.
+  The buttons stay at the bottom of the box.
+- **The status line** below the box is a single line of small text. On the left the permission mode and the model
+  (see "Permission mode and model" in [conversations.md](conversations.md)), each shown as plain text with a ⌄:
+  clicking or tapping it opens the pulldown right away (the system's own picker on a phone). Without a selected
+  conversation "for new conversations" follows. On the right the context meter and the usage meter, as a bar and
+  numbers without a pill around them; clicking one opens its popup. When the line doesn't fit, the mode, model and
+  hint are cut off, the meters are not.
+- The overlay for an expired prompt cache covers the text only, and makes the box higher while it shows.
+
 ### Images and files in the message box
 
 You can send images along with a message, eg. a screenshot, and any other file, eg. a PDF, a log or a spreadsheet.
@@ -172,7 +198,10 @@ The title can't be changed in the UI, and saving the draft keeps it.
   whitespace), the conversation's status is **Draft**, like a Draft #<number> row, and so is its workspace's (unless
   something more urgent). Sending the message, or clearing the message box, makes it Done, Dismissed or Not started
   again. The backend goes by the saved draft, so the status follows a moment (¾ s) after you type.
-- **Sending** the message clears the draft. Starting a new conversation from the workspace's draft clears that
+- **Sending** the message clears the draft. In an existing conversation the message box empties right away, before the
+  backend has the message. If the backend refuses it or can't be reached, the message comes back with its images and
+  files, above what you typed meanwhile, and the error bar says why. Until the backend has it, you can type the next
+  message but not send it. Starting a new conversation from the workspace's draft clears that
   draft, and the new conversation starts without one.
   While a message is being sent, until the backend has queued it (or refused it), Send is disabled and the send key
   does nothing for that draft, so a slow backend can't get the same message twice by a double click or key press.
@@ -491,6 +520,18 @@ conversation, see "Moving a conversation" below.
   Both also have **Reset order** while the list has an order of your own (see above).
 - **The browser's own menu.** A right click with Ctrl+Shift held always shows the browser's own context menu instead
   of Hooivork's, anywhere in Hooivork (also in the VS Code extension), eg. to inspect an element when debugging.
+
+**Keeping the lists fast.** The lists are fetched again on every change in the backend, which is often while Claude
+works. With hundreds of conversations (and in **All workspaces**, those of every workspace) that must not hold up
+typing, sending or switching:
+
+- Only rows that changed are drawn again. A fetched row that is the same as before keeps its object (`reuserows.ts`),
+  and `Grid` keeps the drawn row of each object. So what `Grid` gets must stay the same from render to render too: its
+  columns, and stable callbacks (`stablecallback.ts`).
+- The conversation list only draws the rows in view (`virtualized`, React Aria's `Virtualizer`), so the browser's
+  find-in-page doesn't find the others. Its rows have a fixed height.
+- All workspaces fetches the conversations with one API call (`listConversationsOf`), and selecting a conversation in
+  it doesn't fetch them again.
 
 The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
 workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),

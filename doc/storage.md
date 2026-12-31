@@ -279,6 +279,8 @@ Older versions of the file are converted when they are read:
   whose content changed are written, and each is replaced atomically (written to `<name>.tmp`, then renamed). The
   files in the workspaces' folders are written before `workspaces.yml`, and a conversation that moves to another workspace is
   written to that workspace first: a crash in between leaves it in both rather than in neither.
+- Making the YAML of hundreds of conversations takes tens of milliseconds, in which the backend does nothing else. So
+  `stringifyConversations` keeps the text of each conversation, and only makes it again for the ones that changed.
 - The backend keeps the state in memory: it reads the files once, and every read gets its own copy of what it has.
   It only reads them again when `workspaces.yml` was changed by someone else (another inode, size or modification
   time). Changes to `conversations.yml` and `todos.yml` by anyone else aren't noticed. The backend is the only

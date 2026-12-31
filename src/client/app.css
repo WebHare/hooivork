@@ -307,9 +307,53 @@ textarea {
   justify-content: flex-end;
 }
 
-.message {
-  width: 100%;
-  resize: vertical;
+/* The message box (components/MessageBox.tsx): one box with Attach, the text and Send. The text area has no border of
+   its own: the box is the field. It starts at one line and grows with the text (autogrow.ts), and can be dragged
+   larger */
+.message__box {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--control);
+
+  &:focus-within {
+    border-color: var(--accent);
+  }
+
+  .message {
+    display: block;
+    width: 100%;
+    padding: 4px;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    background: none;
+    resize: vertical;
+  }
+}
+
+.message__attach,
+.message__send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  line-height: 1;
+}
+
+.message__attach {
+  border-color: transparent;
+  background: none;
+}
+
+.message__send {
+  font-size: 15px;
 }
 
 /* The message box with its attached images (components/PromptInput.tsx) */
@@ -427,6 +471,13 @@ textarea {
 /* The message box, with the overlay that covers it once the prompt cache expired (components/CacheExpiredOverlay.tsx) */
 .message__input {
   position: relative;
+  flex: 1;
+  min-width: 0;
+
+  /* The overlay needs more room than a message box of one line has */
+  &:has(.cache-expired) {
+    min-height: 7em;
+  }
 }
 
 /* The menu of slash commands above the message box (components/CommandMenu.tsx) */
@@ -547,17 +598,90 @@ textarea {
   gap: 8px;
 }
 
-/* Below the message box: the permission mode and model pulldowns on the left, Send on the right */
+/* The status line below the message box: the permission mode and model on the left, the context meter and the usage
+   meter on the right. One line, also on a phone: the mode and model are cut off when it doesn't fit */
 .message__footer {
   position: relative; /* the context meter's popup is placed against it */
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+
+  /* The meters without their pill: only the bar and the numbers */
+  .usage__pill {
+    gap: 5px;
+    height: auto;
+    padding: 2px 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: inherit;
+
+    &:hover:not(:disabled) {
+      background: none;
+      color: var(--text);
+    }
+  }
+
+  .usage__bars {
+    width: 30px;
+  }
+
+  .context + .usage::before {
+    content: "·";
+    margin-right: 6px;
+  }
 }
 
-.message__send {
-  margin-left: auto;
+.message__newhint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A pulldown shown as plain text (plainSelect in ConversationDialog.tsx): the pulldown lies invisible over its label */
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 2ch;
+  border-radius: 3px;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+
+  &::after {
+    content: "⌄";
+    flex: none;
+    color: var(--muted);
+    font-size: 9px;
+  }
+
+  &:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  & select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+}
+
+.pick__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The lists (components/Grid.tsx, on React Aria's Table) */
@@ -608,10 +732,8 @@ textarea {
   table-layout: fixed;
 }
 
-.grid thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+.grid__column {
+  box-sizing: border-box;
   height: 28px;
   padding: 0;
   background: var(--bar);
@@ -625,6 +747,22 @@ textarea {
   &[data-focus-visible] {
     box-shadow: inset 0 0 0 1px light-dark(#8ab4f0, #4a7fc0);
   }
+}
+
+.grid thead .grid__column {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* In a virtualized list (Grid.tsx) the rows and cells are <div>s, placed by React Aria. The header is on top of them */
+.grid div.react-aria-TableHeader {
+  background: var(--bar);
+}
+
+.grid div.grid__cell {
+  box-sizing: border-box;
+  line-height: 25px;
 }
 
 .grid__header {
@@ -1706,11 +1844,8 @@ textarea {
 
 .usage {
   position: relative;
+  flex: none;
   margin-left: auto;
-
-  & + .message__send {
-    margin-left: 0;
-  }
 }
 
 .usage__pill {
@@ -2492,6 +2627,28 @@ html.phone {
     flex-wrap: nowrap;
   }
 
+  /* Back, as an arrow only: the name needs the room */
+  .toolbar__back {
+    flex: none;
+    padding: 0 10px 3px 4px;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 26px;
+    line-height: 1;
+  }
+
+  /* The view menu's button (ConversationPane) */
+  .toolbar__view {
+    display: contents;
+  }
+
+  .toolbar__viewbutton {
+    flex: none;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
   /* The bar with the ☰ button (the toolbar's buttons as a menu) and the workspace pulldown */
   .pane__header:has(.pane__menu) {
     gap: 8px;
@@ -2516,6 +2673,35 @@ html.phone {
 
   .contextmenu__item {
     padding: 10px 14px;
+  }
+
+  /* Large enough to tap */
+  .message__attach,
+  .message__send {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+
+  .message__box {
+    border-radius: 20px;
+  }
+
+  .message__footer {
+    font-size: 12px;
+
+    .usage__pill {
+      padding: 5px 0;
+    }
+  }
+
+  .pick {
+    padding: 5px 0;
+  }
+
+  /* With several accounts: the popup tells which one */
+  .message__footer .usage__accounttitle {
+    display: none;
   }
 
   /* The warning over the message box (CacheExpiredOverlay.tsx) needs more room than the box has here */

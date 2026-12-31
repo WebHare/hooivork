@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type ConversationRow, type WorkspaceDetails, type WorkspaceRow } from "./api.ts";
 import { isNewDraftId, type NewDraftRow } from "./drafts.ts";
 import { closeNotification } from "./notifications.ts";
+import { reuseRows } from "./reuserows.ts";
 import { socket } from "./socket.ts";
 
 /** A conversation in the list, with the workspace it belongs to (the list can show those of all workspaces) */
@@ -45,14 +46,17 @@ export function formatAge(iso: string, now: number) {
   return `${Math.floor(minutes / (24 * 60))}d`;
 }
 
-/** The current time, updated every 30 seconds, for the ages in the conversation list */
-export function useNow() {
-  const [now, setNow] = useState(Date.now);
+/** How long ago `iso` was, kept up to date. A component of its own: only the ages that change are drawn again, not the
+    rows of the list */
+export function Age({ iso }: { iso: string }) {
+  const [age, setAge] = useState(() => formatAge(iso, Date.now()));
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    const update = () => setAge(formatAge(iso, Date.now()));
+    update();
+    const timer = setInterval(update, 30_000);
     return () => clearInterval(timer);
-  }, []);
-  return now;
+  }, [iso]);
+  return age;
 }
 
 /** The error bar: `run` runs something that talks to the backend, and shows its error if it fails */
@@ -133,31 +137,53 @@ export function useConversations({ workspaceId, allOf, refreshKey, run }: { work
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [workspaceDetails, setWorkspaceDetails] = useState<WorkspaceDetails | null>(null);
 
+  /** The workspaces whose conversations are listed, as a string: a new `allOf` with the same workspaces (eg. one was
+      updated) doesn't fetch them again, and with all workspaces listed, selecting another one doesn't either */
+  const listed = JSON.stringify(allOf ? allOf.map(t => [t.id, t.title]) : workspaceId ? [[workspaceId, ""]] : []);
+  const isAll = Boolean(allOf);
   useEffect(() => {
     let stopped = false;
-    if (!workspaceId && !allOf) {
+    const titles = new Map(JSON.parse(listed) as Array<[string, string]>);
+    if (!titles.size) {
       setConversations([]);
-      setWorkspaceDetails(null);
       return;
     }
-    const listOf = async (id: string, workspaceTitle: string) =>
-      (await api.listConversations({ workspaceId: id })).map(c => ({ ...c, workspaceId: id, workspaceTitle }));
     void run(async () => {
       try {
-        const [list, details] = await Promise.all([
-          allOf
-            ? Promise.all(allOf.map(t => listOf(t.id, t.title).catch(() => []))).then(lists => lists.flat()) //one may just have been deleted
-            : listOf(workspaceId, ""),
-          workspaceId ? api.getWorkspace({ workspaceId }) : null
-        ]);
+        //One that was just deleted is left out
+        const lists = await api.listConversationsOf({ workspaceIds: [...titles.keys()] });
         if (stopped)
           return;
-        setConversations(allOf ? list.sort((a, b) => b.started.localeCompare(a.started)) : list);
-        setWorkspaceDetails(details);
+        const list = lists.flatMap(({ workspaceId: id, conversations: rows }) => rows.map(c => ({ ...c, workspaceId: id, workspaceTitle: titles.get(id) ?? "" })));
+        if (isAll)
+          list.sort((a, b) => b.started.localeCompare(a.started));
+        setConversations(current => reuseRows(current, list));
       } catch (e) {
         if (stopped)
           return;
         setConversations([]);
+        throw e;
+      }
+    });
+    return () => {
+      stopped = true;
+    };
+  }, [listed, isAll, refreshKey, run]);
+
+  useEffect(() => {
+    let stopped = false;
+    if (!workspaceId) {
+      setWorkspaceDetails(null);
+      return;
+    }
+    void run(async () => {
+      try {
+        const details = await api.getWorkspace({ workspaceId });
+        if (!stopped)
+          setWorkspaceDetails(details);
+      } catch (e) {
+        if (stopped)
+          return;
         setWorkspaceDetails(null);
         if (!(e as Error).message.startsWith("No such workspace")) //it was deleted
           throw e;
@@ -166,12 +192,13 @@ export function useConversations({ workspaceId, allOf, refreshKey, run }: { work
     return () => {
       stopped = true;
     };
-  }, [workspaceId, allOf, refreshKey, run]);
+  }, [workspaceId, refreshKey, run]);
 
   const reset = useCallback(() => {
-    setConversations([]);
+    if (!isAll) //otherwise the list stays the same
+      setConversations([]);
     setWorkspaceDetails(null);
-  }, []);
+  }, [isAll]);
 
   const reorder = useCallback((ids: string[]) => {
     setConversations(current => applyOrder(current, ids));
