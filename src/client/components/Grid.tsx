@@ -10,10 +10,13 @@
    - double click or Enter opens the row; in a list with a cell you can edit, Enter, F2 or a click edits it
    - with touch, a tap selects the row and a double tap opens it, like the mouse
    - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`)
-   - optionally, dragging rows to another place in the list (`reorder`), while it isn't sorted on a column */
+   - optionally, dragging rows to another place in the list (`reorder`), while it isn't sorted on a column
+   - optionally, only the rows in view are drawn (`virtualized`), for a list that can have hundreds. React Aria then draws
+     <div>s instead of a <table>, so find rows and headers by their class (grid__row, grid__column) */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type SyntheticEvent } from "react";
-import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, useDragAndDrop, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
+import { Cell, Column, ColumnResizer, ResizableTableContainer, Row, Table, TableBody, TableHeader, TableLayout, useDragAndDrop, Virtualizer, type ColumnProps, type Key, type SortDescriptor } from "react-aria-components";
+import { useStableCallback } from "../stablecallback.ts";
 import { readStoredJSON, storeJSON } from "../storedstate.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
 
@@ -21,6 +24,9 @@ type ColumnSize = NonNullable<ColumnProps["width"]>;
 
 /** How soon a second tap on the same row must follow the first to open it */
 const doubleTapMs = 400;
+
+/** The heights in a `virtualized` list, in pixels: the same as in app.css (.grid__row, .grid__column) */
+const virtualSizes = { rowHeight: 26, headingHeight: 28 };
 
 export interface GridColumn<R> {
   key: string;
@@ -54,7 +60,9 @@ interface StoredLayout {
   sort?: GridSort | null;
 }
 
-interface GridProps<R> {
+interface GridProps<R extends object> {
+  /** Only draw the rows in view. Its rows must have the default height. Must not change during the life of the grid */
+  virtualized?: boolean;
   /** Names the list for remembering its layout */
   id: string;
   columns: GridColumn<R>[];
@@ -119,7 +127,7 @@ function compare(a: string | number, b: string | number) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
-function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, onRowPress, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop, reorder }: GridProps<R>) {
+function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, defaultSort, selected, onSelect, onOpen, onRowPress, menu, emptyMenu, onKeyDown, empty, rowClass, drag, drop, reorder }: GridProps<R>) {
   const container = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState(() => readLayout(id));
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
@@ -166,14 +174,14 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
   }
 
   /** Starts resizing a column (pointer down on, or focus of, the edge of its header) */
-  function startResizing(key: string, header: HTMLElement) {
+  function startResizing(key: string) {
     if (resizing?.key === key)
       return;
     if (key !== stretchKey) {
       setResizing({ key });
       return;
     }
-    const headers = [...header.closest("tr")?.children ?? []] as HTMLElement[];
+    const headers = [...container.current?.querySelectorAll<HTMLElement>(".grid__column") ?? []];
     const total = headers.reduce((sum, th) => sum + th.offsetWidth, 0);
     setResizing({
       key, stretchStart: headers[stretchIdx]?.offsetWidth, nextStart: headers[stretchIdx + 1]?.offsetWidth,
@@ -229,11 +237,32 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
   //Keep the selected row in view when it changes from outside (a new workspace is selected) or the list is sorted again
   const selectedIdx = selectedRow ? sortedRows.indexOf(selectedRow) : -1;
   useEffect(() => {
-    if (selectedIdx >= 0)
-      container.current?.querySelector("tbody [aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+    const node = container.current;
+    if (selectedIdx < 0 || !node)
+      return;
+    if (!virtualized) {
+      node.querySelector(".grid__row[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    //The row may not be drawn. The header stays in view above the rows
+    const top = selectedIdx * virtualSizes.rowHeight, bottom = top + virtualSizes.rowHeight + virtualSizes.headingHeight;
+    if (top < node.scrollTop)
+      node.scrollTop = top;
+    else if (bottom > node.scrollTop + node.clientHeight)
+      node.scrollTop = bottom - node.clientHeight;
   }, [selectedIdx]);
 
   const closeMenu = useCallback(() => setContextMenu(null), []);
+
+  /** React Aria draws a row again only when its item is another object, so each row keeps its item as long as the row
+      itself is the same object (see reuserows.ts) */
+  const itemCache = useRef(new WeakMap<object, { id: string; row: R }>());
+  const items = useMemo(() => sortedRows.map(row => {
+    let item = itemCache.current.get(row);
+    if (!item)
+      itemCache.current.set(row, item = { id: rowKey(row), row });
+    return item;
+  }), [sortedRows]);
 
   function openMenu(row: R, position: MenuPosition) {
     //After the menu has closed: it gives the focus back to the list, which would end the editing right away
@@ -243,12 +272,21 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
       setContextMenu({ items, position });
   }
 
+  //Stable: a row that isn't drawn again keeps the callback it was drawn with
+  const onRowContextMenu = useStableCallback((row: R, event: MouseEvent) => {
+    if (!menu)
+      return;
+    event.preventDefault();
+    onSelect(rowKey(row));
+    openMenu(row, { x: event.clientX, y: event.clientY });
+  });
+
   //Give the focus back to the selected row after editing, once the editor is gone
   const refocus = useRef(false);
   useEffect(() => {
     if (!editing && refocus.current) {
       refocus.current = false;
-      container.current?.querySelector<HTMLElement>("tbody [aria-selected=true]")?.focus();
+      container.current?.querySelector<HTMLElement>(".grid__row[aria-selected=true]")?.focus();
     }
   }, [editing]);
 
@@ -272,7 +310,7 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select, button"))
       return null;
-    const tr = target.closest<HTMLElement>("tbody tr[data-key]");
+    const tr = target.closest<HTMLElement>(".grid__row[data-key]");
     return tr && container.current?.contains(tr) ? tr.dataset.key ?? null : null;
   }
 
@@ -355,7 +393,7 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
   function onKeyDownCapture(event: KeyboardEvent) {
     lastPointerType.current = "keyboard";
     const target = event.target as HTMLElement;
-    if (editing || !selectedRow || !target.closest("tbody") || target.closest("input, textarea, select, button"))
+    if (editing || !selectedRow || !target.closest(".grid__row") || target.closest("input, textarea, select, button"))
       return;
     const handled = () => {
       event.preventDefault();
@@ -368,7 +406,7 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
     }
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
       handled();
-      const rect = (target.closest("tr") ?? target).getBoundingClientRect();
+      const rect = (target.closest(".grid__row") ?? target).getBoundingClientRect();
       openMenu(selectedRow, { x: rect.left + 10, y: rect.bottom });
     } else if ((event.key === "Enter" || event.key === "F2") && editColumn) {
       handled();
@@ -379,13 +417,79 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
     }
   }
 
+  const table = (
+    <Table aria-label={id} selectionMode="single" selectionBehavior="replace" disallowEmptySelection
+      dragAndDropHooks={drag || drop || reorder ? dragAndDropHooks : undefined}
+      selectedKeys={selectedRow ? [selected] : []}
+      onSelectionChange={keys => {
+        const key = keys === "all" ? undefined : [...keys][0];
+        if (key !== undefined && String(key) !== selected)
+          onSelect(String(key));
+      }}
+      sortDescriptor={sort && sortColumn ? { column: sort.column, direction: sort.direction } : undefined}
+      onSortChange={changeSort}>
+      <TableHeader>
+        {columns.map((c, idx) => (
+          <Column key={c.key} id={c.key} className="grid__column" isRowHeader={idx === 0} allowsSorting={Boolean(c.sortValue)} textValue={c.name}
+            {...getColumnSize(c, widths.get(c.key), c.key === stretchKey, resizing?.key === c.key ? resizing.stretchNow ?? resizing.stretchStart : undefined)}>
+            {({ sortDirection }) => (
+              <div className={c.align === "end" ? "grid__header grid__header--end" : "grid__header"}
+                onPointerDownCapture={event => {
+                  if ((event.target as HTMLElement).closest(".grid__resizer"))
+                    startResizing(c.key);
+                }}
+                onFocusCapture={event => {
+                  if ((event.target as HTMLElement).closest(".grid__resizer"))
+                    startResizing(c.key);
+                }}
+                onBlurCapture={event => {
+                  if ((event.target as HTMLElement).closest(".grid__resizer"))
+                    setResizing(null);
+                }}>
+                <span className="grid__headertitle">{c.name}</span>
+                {sortDirection && <span className="grid__sort" aria-hidden>{sortDirection === "ascending" ? "▲" : "▼"}</span>}
+                <ColumnResizer className="grid__resizer" />
+              </div>
+            )}
+          </Column>
+        ))}
+      </TableHeader>
+      <TableBody items={items} dependencies={[columns, editing, rowClass]}
+        renderEmptyState={() => empty && <div className="grid__empty">{empty}</div>}>
+        {({ id: key, row }) => (
+          <Row id={key} className={["grid__row", rowClass?.(row) ?? ""].join(" ").trim()} columns={columns}
+            onContextMenu={event => onRowContextMenu(row, event)}>
+            {c => (
+              <Cell className={["grid__cell", c.align === "end" ? "grid__cell--end" : "", c.cellClass?.(row) ?? ""].join(" ").trim()} textValue={c.edit?.value(row)}>
+                {editing?.row === key && editing.column === c.key && c.edit
+                  ? <TextEditor value={c.edit.value(row)} onDone={(value, giveFocusBack) => {
+                    refocus.current = giveFocusBack;
+                    setEditing(null);
+                    if (value !== null && value !== c.edit!.value(row))
+                      c.edit!.save(row, value);
+                  }} />
+                  : <div className="grid__content" title={c.title?.(row)}
+                    onClick={event => {
+                      if (c.edit?.onClick && event.button === 0 && !event.shiftKey && !event.metaKey && !event.ctrlKey)
+                        setEditing({ row: key, column: c.key });
+                    }}>
+                    {c.render(row)}
+                  </div>}
+              </Cell>
+            )}
+          </Row>
+        )}
+      </TableBody>
+    </Table>
+  );
+
   return (
     <div className="grid" onKeyDownCapture={onKeyDownCapture} onPointerDownCapture={event => {
       lastPointerType.current = event.pointerType;
     }} onClickCapture={onRowClick} onDoubleClickCapture={onRowDoubleClick} onContextMenu={event => {
       //A row has handled its own
       const target = event.target as HTMLElement;
-      if (event.defaultPrevented || !emptyMenu || target.closest("tr, thead"))
+      if (event.defaultPrevented || !emptyMenu || target.closest(".grid__row, .grid__column"))
         return;
       const items = emptyMenu();
       if (!items.length)
@@ -399,75 +503,7 @@ function GridImpl<R>({ id, columns, rows, rowKey, defaultSort, selected, onSelec
         if (typeof stretchNow === "number")
           setResizing(current => current && { ...current, stretchNow });
       }} onResizeEnd={saveWidths}>
-        <Table aria-label={id} selectionMode="single" selectionBehavior="replace" disallowEmptySelection
-          dragAndDropHooks={drag || drop || reorder ? dragAndDropHooks : undefined}
-          selectedKeys={selectedRow ? [selected] : []}
-          onSelectionChange={keys => {
-            const key = keys === "all" ? undefined : [...keys][0];
-            if (key !== undefined && String(key) !== selected)
-              onSelect(String(key));
-          }}
-          sortDescriptor={sort && sortColumn ? { column: sort.column, direction: sort.direction } : undefined}
-          onSortChange={changeSort}>
-          <TableHeader>
-            {columns.map((c, idx) => (
-              <Column key={c.key} id={c.key} isRowHeader={idx === 0} allowsSorting={Boolean(c.sortValue)} textValue={c.name}
-                {...getColumnSize(c, widths.get(c.key), c.key === stretchKey, resizing?.key === c.key ? resizing.stretchNow ?? resizing.stretchStart : undefined)}>
-                {({ sortDirection }) => (
-                  <div className={c.align === "end" ? "grid__header grid__header--end" : "grid__header"}
-                    onPointerDownCapture={event => {
-                      if ((event.target as HTMLElement).closest(".grid__resizer"))
-                        startResizing(c.key, event.currentTarget);
-                    }}
-                    onFocusCapture={event => {
-                      if ((event.target as HTMLElement).closest(".grid__resizer"))
-                        startResizing(c.key, event.currentTarget);
-                    }}
-                    onBlurCapture={event => {
-                      if ((event.target as HTMLElement).closest(".grid__resizer"))
-                        setResizing(null);
-                    }}>
-                    <span className="grid__headertitle">{c.name}</span>
-                    {sortDirection && <span className="grid__sort" aria-hidden>{sortDirection === "ascending" ? "▲" : "▼"}</span>}
-                    <ColumnResizer className="grid__resizer" />
-                  </div>
-                )}
-              </Column>
-            ))}
-          </TableHeader>
-          <TableBody items={sortedRows.map(row => ({ id: rowKey(row), row }))} dependencies={[columns, editing, rowClass]}
-            renderEmptyState={() => empty && <div className="grid__empty">{empty}</div>}>
-            {({ id: key, row }) => (
-              <Row id={key} className={["grid__row", rowClass?.(row) ?? ""].join(" ").trim()} columns={columns}
-                onContextMenu={event => {
-                  if (!menu)
-                    return;
-                  event.preventDefault();
-                  onSelect(key);
-                  openMenu(row, { x: event.clientX, y: event.clientY });
-                }}>
-                {c => (
-                  <Cell className={["grid__cell", c.align === "end" ? "grid__cell--end" : "", c.cellClass?.(row) ?? ""].join(" ").trim()} textValue={c.edit?.value(row)}>
-                    {editing?.row === key && editing.column === c.key && c.edit
-                      ? <TextEditor value={c.edit.value(row)} onDone={(value, giveFocusBack) => {
-                        refocus.current = giveFocusBack;
-                        setEditing(null);
-                        if (value !== null && value !== c.edit!.value(row))
-                          c.edit!.save(row, value);
-                      }} />
-                      : <div className="grid__content" title={c.title?.(row)}
-                        onClick={event => {
-                          if (c.edit?.onClick && event.button === 0 && !event.shiftKey && !event.metaKey && !event.ctrlKey)
-                            setEditing({ row: key, column: c.key });
-                        }}>
-                        {c.render(row)}
-                      </div>}
-                  </Cell>
-                )}
-              </Row>
-            )}
-          </TableBody>
-        </Table>
+        {virtualized ? <Virtualizer layout={TableLayout} layoutOptions={virtualSizes}>{table}</Virtualizer> : table}
       </ResizableTableContainer>
       {contextMenu && <ContextMenu items={contextMenu.items} position={contextMenu.position} onClose={closeMenu} />}
     </div>

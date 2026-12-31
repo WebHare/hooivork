@@ -28,6 +28,7 @@ import { copyConversationLink, requestChatAnchor } from "./links.ts";
 import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
+import { reuseRows } from "./reuserows.ts";
 import { applyOrder, conversationDragType, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
@@ -41,6 +42,7 @@ import { ContextMenu, type MenuItem, type MenuPosition } from "./components/Cont
 const allWorkspaces = "*all*";
 
 const workspaceRowKey = (t: WorkspaceRow) => t.id;
+const workspaceRowClass = (t: WorkspaceRow) => t.archived ? "workspace--archived" : undefined;
 
 /** The conversation last selected in each workspace (workspace id → conversation id), remembered in the browser so
     switching back to a workspace selects it again */
@@ -142,9 +144,7 @@ export function App() {
   };
   /** List the conversations of all workspaces. Selecting one also selects its workspace */
   const showAll = collapsed && conversationScope === "all";
-  /* All workspaces: the conversations are fetched again whenever the list of workspaces is, which happens on every
-     change (so a change doesn't fetch them twice) */
-  const { conversations, workspaceDetails, reset: resetConversations, reorder: reorderConversations, resetOrder: resetConversationOrder } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: showAll ? null : refresh, run });
+  const { conversations, workspaceDetails, reset: resetConversations, reorder: reorderConversations, resetOrder: resetConversationOrder } = useConversations({ workspaceId, allOf: showAll ? shownWorkspaces : undefined, refreshKey: refresh, run });
   /** The conversations in the list: archived ones only when you asked for them, or when one is selected (opened
       through a link) */
   const shownConversations = useMemo(() => showArchived ? conversations : conversations.filter(c => !c.archived || c.id === convId), [conversations, showArchived, convId]);
@@ -188,7 +188,7 @@ export function App() {
     void run(async () => {
       const list = await api.listWorkspaces();
       if (!stopped) {
-        setWorkspaces(list); //in the order of the list: last updated first, unless you put them in an order of your own
+        setWorkspaces(current => reuseRows(current, list)); //in the order of the list: last updated first, unless you put them in an order of your own
         setWorkspacesLoaded(true);
       }
     });
@@ -443,6 +443,7 @@ export function App() {
       void moveConversation(from, t.id);
   });
   const workspaceDrop = useMemo(() => ({ type: conversationDragType, canDrop: (t: WorkspaceRow) => !t.archived, onDrop: onWorkspaceDrop }), [onWorkspaceDrop]);
+  const workspaceReorder = useMemo(() => ({ onReorder: onWorkspaceReorder }), [onWorkspaceReorder]);
   const workspaceMenu = useStableCallback((t: WorkspaceRow) => [
     { label: "New conversation", disabled: Boolean(t.archived), action: () => newConversation(t.id) },
     ...workspaceActions.length ? ["separator" as const] : [],
@@ -465,9 +466,9 @@ export function App() {
       </div>
       <div className="list">
         <Grid id="workspaces" columns={workspaceColumns} rows={shownWorkspaces} rowKey={workspaceRowKey} selected={workspaceId} onSelect={onWorkspaceSelect}
-          onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} rowClass={t => t.archived ? "workspace--archived" : undefined}
+          onOpen={onWorkspaceOpen} emptyMenu={workspaceEmptyMenu} rowClass={workspaceRowClass}
           empty={workspaces.length ? "All workspaces are archived. Tick Show archived workspaces to see them." : "No workspaces yet. Add one with New workspace."}
-          drop={workspaceDrop} reorder={{ onReorder: onWorkspaceReorder }} menu={workspaceMenu} />
+          drop={workspaceDrop} reorder={workspaceReorder} menu={workspaceMenu} />
       </div>
       <div className="pane__bar pane__bar--bottom">
         <label className="checkbox">

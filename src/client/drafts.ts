@@ -7,7 +7,7 @@
    you stop typing or moving the cursor, right away when you switch, and while the page goes away (closed, reloaded,
    or reloaded by Vite). Images and files attached to a draft are only kept while the page is open. See "Drafts" in doc/ui.md */
 
-import { useCallback, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore } from "react";
 import { api, callWhileLeaving } from "./api.ts";
 import { socket } from "./socket.ts";
 import type { DraftFile, ServerMessage } from "../shared/protocol.ts";
@@ -253,7 +253,8 @@ export function useNewDraftRows(): NewDraftRow[] {
     rowListeners.add(listener);
     return () => void rowListeners.delete(listener);
   }, () => rowsVersion);
-  return [...newRows.values()].sort((a, b) => a.number - b.number);
+  const version = rowsVersion;
+  return useMemo(() => [...newRows.values()].sort((a, b) => a.number - b.number), [version]);
 }
 
 /** Make sure the drafts of the workspace are fetched, eg. to show its rows when all workspaces are listed */

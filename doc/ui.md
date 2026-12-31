@@ -521,6 +521,18 @@ conversation, see "Moving a conversation" below.
 - **The browser's own menu.** A right click with Ctrl+Shift held always shows the browser's own context menu instead
   of Hooivork's, anywhere in Hooivork (also in the VS Code extension), eg. to inspect an element when debugging.
 
+**Keeping the lists fast.** The lists are fetched again on every change in the backend, which is often while Claude
+works. With hundreds of conversations (and in **All workspaces**, those of every workspace) that must not hold up
+typing, sending or switching:
+
+- Only rows that changed are drawn again. A fetched row that is the same as before keeps its object (`reuserows.ts`),
+  and `Grid` keeps the drawn row of each object. So what `Grid` gets must stay the same from render to render too: its
+  columns, and stable callbacks (`stablecallback.ts`).
+- The conversation list only draws the rows in view (`virtualized`, React Aria's `Virtualizer`), so the browser's
+  find-in-page doesn't find the others. Its rows have a fixed height.
+- All workspaces fetches the conversations with one API call (`listConversationsOf`), and selecting a conversation in
+  it doesn't fetch them again.
+
 The conversation list has the columns Conversation, Status and Last (and Workspace after the name when it lists all
 workspaces). **Last** is how long ago the last message was, in a few characters: `now` (under a minute),
 `5m`, `2h`, `3d`. It updates as time passes (every 30 seconds) and sorts on the time itself. Hovering it shows the

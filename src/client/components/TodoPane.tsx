@@ -6,6 +6,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { api, type TodoRow } from "../api.ts";
 import { useAutoGrow } from "../autogrow.ts";
 import { askConfirm } from "../confirm.ts";
+import { reuseRows } from "../reuserows.ts";
 import { readStoredJSON, storeJSON, useStoredState } from "../storedstate.ts";
 import { Grid, type GridColumn } from "./Grid.tsx";
 import { TodoDialog } from "./TodoDialog.tsx";
@@ -91,7 +92,7 @@ function TodoPaneImpl({ workspaceId, refresh, run }: {
       try {
         const list = await api.listTodos({ workspaceId });
         if (!stopped)
-          setTodos(list);
+          setTodos(current => reuseRows(current, list));
       } catch (e) {
         if (stopped)
           return;

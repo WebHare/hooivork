@@ -398,6 +398,64 @@ async function startLock(): Promise<{ [Symbol.dispose]: () => void }> {
 
 export function createAPI(services: Services) {
   const { conversations } = services;
+  /** The rows of the conversation list for a workspace */
+  async function listConversationsIn(workspace: Workspace) {
+    const settings = await readSettings();
+    const drafts = await getDraftSummary(workspace.id);
+    const inbox = await getInboxSummary();
+    //In the order of the list (see order.ts)
+    return await Promise.all(getListOrder(workspace.conversations, conversationDefaultOrder).map(async conv => {
+      //An archived workspace makes everything in it read-only, like an archived conversation
+      const archivedSince = conv.archived || workspace.archived || "";
+      const claudeStatus = getClaudeStatus(conv, conversations, inbox);
+      const { live, status: baseStatus } = claudeStatus; //what you can do with it ignores the draft, see withDraft
+      const { status, label, detail } = withDraft(claudeStatus, drafts.withText.has(conv.id));
+      return {
+        id: conv.id,
+        name: conv.name,
+        status: archivedSince ? "archived" as const : status,
+        statusLabel: archivedSince ? statusLabels.archived : label,
+        /** For "question": what Claude wants, in a few words. For "background": what the background tasks do. For
+            "blocked" and "unblocked": the summaries of the blockers */
+        statusDetail: archivedSince ? "" : detail,
+        cwd: conv.cwd,
+        started: conv.started,
+        lastMessage: conv.lastMessage ?? conv.started,
+        canStop: live.running && !archivedSince,
+        /** It can move to another workspace: only while Claude Code doesn't run for it, see moveConversation */
+        canMove: !conversations.isActive(conv.id) && !workspace.archived,
+        /** It has a question, needs input or has to be resumed: see dismissConversation */
+        canDismiss: !archivedSince && dismissable.includes(baseStatus),
+        /** What Claude asked at the end of its last turn, while the status is Has a question because of it (not
+            for a proposed blocker): shown in a bar above the message box. "" otherwise */
+        question: !archivedSince && baseStatus === "question" ? conv.question ?? "" : "",
+        //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
+        canSend: !archivedSince,
+        /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
+        archived: archivedSince,
+        /** The workspace is archived (see archiveWorkspace): the conversation can't be unarchived by itself */
+        workspaceArchived: Boolean(workspace.archived),
+        /** It is Done or Dismissed (also with a draft): see archiveConversation */
+        canArchive: !archivedSince && archivable.includes(baseStatus),
+        /** "" is Claude Code's default */
+        /** The name follows Claude's title of the conversation */
+        nameFromClaude: !conv.nameSetByUser,
+        permissionMode: conv.permissionMode ?? "",
+        /** "" is Claude Code's default */
+        model: conv.model ?? "",
+        /** The id of the Claude account it runs with ("" for the default account), null when its folder isn't one
+            of the accounts (anymore) */
+        account: findAccountOfConfigDir(settings, conv.claudeConfigDir)?.id ?? null,
+        /** A turn ended since you last looked at it */
+        unread: Boolean(conv.unread),
+        /** You put the workspace's conversations in an order of your own (see setConversationOrder) */
+        ordered: conv.position !== undefined,
+        /** What it waits for (see blockers.ts), also those that are over (`handled`) */
+        blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers))
+      };
+    }));
+  }
+
   const api = {
     async listWorkspaces() {
       const state = await readState();
@@ -776,61 +834,15 @@ export function createAPI(services: Services) {
     },
 
     async listConversations({ workspaceId }: { workspaceId: string }) {
-      const workspace = getWorkspace(await readState(), workspaceId);
-      const settings = await readSettings();
-      const drafts = await getDraftSummary(workspaceId);
-      const inbox = await getInboxSummary();
-      //In the order of the list (see order.ts)
-      return await Promise.all(getListOrder(workspace.conversations, conversationDefaultOrder).map(async conv => {
-        //An archived workspace makes everything in it read-only, like an archived conversation
-        const archivedSince = conv.archived || workspace.archived || "";
-        const claudeStatus = getClaudeStatus(conv, conversations, inbox);
-        const { live, status: baseStatus } = claudeStatus; //what you can do with it ignores the draft, see withDraft
-        const { status, label, detail } = withDraft(claudeStatus, drafts.withText.has(conv.id));
-        return {
-          id: conv.id,
-          name: conv.name,
-          status: archivedSince ? "archived" as const : status,
-          statusLabel: archivedSince ? statusLabels.archived : label,
-          /** For "question": what Claude wants, in a few words. For "background": what the background tasks do. For
-              "blocked" and "unblocked": the summaries of the blockers */
-          statusDetail: archivedSince ? "" : detail,
-          cwd: conv.cwd,
-          started: conv.started,
-          lastMessage: conv.lastMessage ?? conv.started,
-          canStop: live.running && !archivedSince,
-          /** It can move to another workspace: only while Claude Code doesn't run for it, see moveConversation */
-          canMove: !conversations.isActive(conv.id) && !workspace.archived,
-          /** It has a question, needs input or has to be resumed: see dismissConversation */
-          canDismiss: !archivedSince && dismissable.includes(baseStatus),
-          /** What Claude asked at the end of its last turn, while the status is Has a question because of it (not
-              for a proposed blocker): shown in a bar above the message box. "" otherwise */
-          question: !archivedSince && baseStatus === "question" ? conv.question ?? "" : "",
-          //Also while Claude works: the message goes to the running turn (see doc/conversations.md). Not when archived
-          canSend: !archivedSince,
-          /** When it was archived (ISO date), "" if it isn't. It is read-only then, see archiveConversation */
-          archived: archivedSince,
-          /** The workspace is archived (see archiveWorkspace): the conversation can't be unarchived by itself */
-          workspaceArchived: Boolean(workspace.archived),
-          /** It is Done or Dismissed (also with a draft): see archiveConversation */
-          canArchive: !archivedSince && archivable.includes(baseStatus),
-          /** "" is Claude Code's default */
-          /** The name follows Claude's title of the conversation */
-          nameFromClaude: !conv.nameSetByUser,
-          permissionMode: conv.permissionMode ?? "",
-          /** "" is Claude Code's default */
-          model: conv.model ?? "",
-          /** The id of the Claude account it runs with ("" for the default account), null when its folder isn't one
-              of the accounts (anymore) */
-          account: findAccountOfConfigDir(settings, conv.claudeConfigDir)?.id ?? null,
-          /** A turn ended since you last looked at it */
-          unread: Boolean(conv.unread),
-          /** You put the workspace's conversations in an order of your own (see setConversationOrder) */
-          ordered: conv.position !== undefined,
-          /** What it waits for (see blockers.ts), also those that are over (`handled`) */
-          blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers))
-        };
-      }));
+      return await listConversationsIn(getWorkspace(await readState(), workspaceId));
+    },
+
+    /** The conversations of several workspaces at once, eg. of all of them. A workspace that doesn't exist (anymore) is
+        left out */
+    async listConversationsOf({ workspaceIds }: { workspaceIds: string[] }) {
+      const wanted = new Set(workspaceIds);
+      const workspaces = (await readState()).workspaces.filter(workspace => wanted.has(workspace.id));
+      return await Promise.all(workspaces.map(async workspace => ({ workspaceId: workspace.id, conversations: await listConversationsIn(workspace) })));
     },
 
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
