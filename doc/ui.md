@@ -480,9 +480,7 @@ conversation, see "Moving a conversation" below.
   see which list the keyboard works on.
 - **Keyboard.** The arrow keys, Page Up/Down and Home/End move from row to row, and typing the start of a row's
   text jumps to it. Enter opens the selected row (the workspace's properties, the conversation's settings), as does
-  a double click. In a list with a cell you can edit, Enter or F2 edits the cell instead: Enter or Tab saves,
-  Escape cancels, clicking elsewhere saves. Typing doesn't start editing. Arrow Up from the first row reaches the
-  column headers, where Enter sorts and the arrow keys move between them.
+  a double click. Arrow Up from the first row reaches the column headers, where Enter sorts and the arrow keys move between them.
 - **Sorting.** Clicking a column header sorts the list on that column, ascending (▲). Clicking it again sorts
   descending (▼), and a third click goes back to the list's own order: the workspaces and conversations newest
   first. The workspaces and the conversations start in their own

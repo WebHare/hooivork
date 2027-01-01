@@ -859,10 +859,6 @@ textarea {
   &[data-focus-visible] {
     box-shadow: inset 0 0 0 1px light-dark(#8ab4f0, #4a7fc0);
   }
-
-  &:has(.grid__editor) {
-    padding: 0;
-  }
 }
 
 .grid__cell--end {
@@ -879,16 +875,6 @@ textarea {
   padding: 20px;
   text-align: center;
   color: var(--muted);
-}
-
-.grid__editor {
-  width: 100%;
-  height: 25px;
-  padding: 0 9px;
-  border: 1px solid var(--accent);
-  border-radius: 0;
-  outline: none;
-  font: inherit;
 }
 
 /* The context menu (components/ContextMenu.tsx) */
