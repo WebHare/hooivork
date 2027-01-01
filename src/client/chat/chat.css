@@ -1053,7 +1053,8 @@
   }
 }
 
-.turnusage__popup {
+/* Both classes: app.css is loaded later, and .usage__popup there sets a font size too */
+.usage__popup.turnusage__popup {
   text-align: left;
   font-size: 12px;
   line-height: 1.4;
