@@ -1,6 +1,5 @@
 /* Converts a Claude session transcript into chat items for the chat pane */
 
-import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import { getSessionMessages, getSubagentMessages, listSubagents } from "./accounts.ts";
 import MarkdownIt from "markdown-it";
 import type { ToolCallInfo } from "../shared/toolgroups.ts";
@@ -10,10 +9,11 @@ import { openQuestionToolName, showImageToolName, showPageToolName } from "./too
 import { getOwnHosts } from "./config.ts";
 import { getPageInfo, type PageInfo } from "../shared/pages.ts";
 import { loadModels } from "./models.ts";
-import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
+import { getAppliedResumes, getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
 import { getContextStats } from "./contextstats.ts";
 import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
 import { readEditPatches, type EditPatches } from "./editpatches.ts";
+import { getCompactionSummary, joinHistory, readCompactedHistory, type Compaction } from "./compaction.ts";
 import { parseConversationMessages, type MessagePart } from "./inbox.ts";
 
 export interface ChatItem {
@@ -21,7 +21,8 @@ export interface ChatItem {
   /** "image": images Claude showed (show_image), "page": a web page Claude embedded (show_page), "userimage": images
       the user sent along with a message, "message": a message from another conversation that the user sent along with
       theirs (see inbox.ts), "summary":
-      the summary a session started from after /resume-after-summary, as one step to open (see renderSummaryStep),
+      the summary a session started from after /resume-after-summary, or went on from after Claude Code compacted it,
+      as one step to open (see renderSummaryStep and renderCompactionStep),
       "thinking": the summary of Claude's thinking, shown only with the setting showThinking */
   role: "user" | "userimage" | "message" | "assistant" | "tool" | "image" | "page" | "question" | "notice" | "summary" | "thinking";
   /** Rendered HTML. Safe to insert: markdown is rendered with raw HTML disabled, other text is escaped */
@@ -326,19 +327,29 @@ export function renderSummaryStep(summary: string, { resume, contextBefore, cont
     + `<div class="chat-summary__text">${renderMarkdown(summary, folders)}</div></details>`;
 }
 
+/** The message Claude goes on with after Claude Code compacted the conversation (see compaction.ts), as one step like
+    that of /resume-after-summary */
+export function renderCompactionStep(text: string, { trigger, preTokens, postTokens }: Compaction, folders: readonly string[] = []) {
+  const context = preTokens === undefined || postTokens === undefined ? ""
+    : ` <span class="chat-summary__context">context ${formatTokens(preTokens)} → ${formatTokens(postTokens)} tokens</span>`;
+  const why = trigger === "auto" ? "Claude Code compacted the conversation by itself, as its context was nearly full. " : "";
+  return `<details class="chat-summary"><summary><span class="tool__name">Compacted by Claude Code</span>${context}</summary>`
+    + `<p class="chat-summary__note">${why}From here on Claude only knows the summary below and the last few messages above it.</p>`
+    + `<div class="chat-summary__text">${renderMarkdown(getCompactionSummary(text), folders)}</div></details>`;
+}
+
 /** `pending`: ids of tool calls that wait for the user. Their questions aren't shown, as the chat shows them as a form.
     `folders`: the conversation's work folders, for links to files in them (see renderMarkdown).
     `step`: what is known of the summary the session started from, if any (see sessionsToChatItems) */
 export async function getChatItems(sessionId: string, cwd: string, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [cwd], step?: SummaryStep, configDir?: string): Promise<ChatItem[]> {
-  const [messages, subagents] = await Promise.all([readTranscript(sessionId, cwd, configDir), readSubagentTranscripts(sessionId, cwd, configDir)]);
+  const [messages, subagents] = await Promise.all([readWholeTranscript(sessionId, cwd, configDir), readSubagentTranscripts(sessionId, cwd, configDir)]);
   return messagesToChatItems(messages, pending, folders, step, getSubagents(subagents, false));
 }
 
 /** The chat items of a whole conversation, from the transcripts of its sessions (oldest first, see
     getConversationSessions): of the sessions that were summarized (/resume-after-summary), then of its current one,
-    each starting with the step of the summary it started from. The messages of the earlier sessions are only shown:
-    they can't be forked from. Each session's `subagents` are its subagent transcripts (see readSubagentTranscripts).
-    `active`: whether Claude Code runs for the conversation, so its current session's subagents can still be working.
+    each starting with the step of the summary it started from. Each session's `subagents` are its subagent
+    transcripts (see readSubagentTranscripts). `active`: whether Claude Code runs for the conversation, so its current session's subagents can still be working.
     Call loadModels() first, for the context in the steps */
 export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession & { messages: readonly TranscriptMessage[]; subagents?: ReadonlyArray<readonly TranscriptMessage[]> }>, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], active = false): ChatItem[] {
   return sessions.flatMap((session, idx) => {
@@ -347,8 +358,7 @@ export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession 
       contextBefore: getContextTokens(sessions[idx - 1].messages),
       contextAfter: getFirstTurnContextTokens(session.messages)
     };
-    const items = messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step, getSubagents(session.subagents ?? [], active && session.current));
-    return session.current ? items : items.map(({ messageId, ...item }) => item);
+    return messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step, getSubagents(session.subagents ?? [], active && session.current));
   });
 }
 
@@ -357,13 +367,14 @@ export async function getConversationChatItems(conv: { sessionId: string; cwd: s
   await loadModels();
   const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({
     ...session,
-    messages: await readTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir),
+    messages: await readWholeTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir),
     subagents: await readSubagentTranscripts(session.sessionId, conv.cwd, conv.claudeConfigDir)
   })));
   return sessionsToChatItems(sessions, pending, folders);
 }
 
-/** The messages of a session's transcript, none if there is no session (or transcript) yet. `configDir`: the
+/** The messages of a session that are in Claude's context: since the last compaction, if any (see
+    readWholeTranscript). None if there is no session (or transcript) yet. `configDir`: the
     configuration folder of the conversation's account (Conversation.claudeConfigDir), undefined for the default one */
 export async function readTranscript(sessionId: string, cwd: string, configDir?: string): Promise<Array<TranscriptMessage & { timestamp?: string }>> {
   if (!sessionId)
@@ -373,6 +384,25 @@ export async function readTranscript(sessionId: string, cwd: string, configDir?:
     return patches.size ? messages.map(msg => patches.has(msg.uuid) ? { ...msg, editPatches: patches.get(msg.uuid) } : msg) : messages;
   } catch {
     return []; //transcript not written yet
+  }
+}
+
+/** All messages of a session's transcript, also those from before Claude Code compacted it. The message with the
+    summary of a compaction has `compaction`. `configDir`: see readTranscript */
+export async function readWholeTranscript(sessionId: string, cwd: string, configDir?: string): Promise<Array<TranscriptMessage & { timestamp?: string }>> {
+  if (!sessionId)
+    return [];
+  const current = await readTranscript(sessionId, cwd, configDir);
+  try {
+    const { parts, compactions } = await readCompactedHistory(sessionId, cwd, configDir);
+    if (!parts.length)
+      return current;
+    const patches = await readEditPatches(sessionId, cwd, configDir);
+    const earlier = parts.map(part => part.map(msg => patches.has(msg.uuid) ? { ...msg, editPatches: patches.get(msg.uuid) } : msg));
+    return joinHistory<TranscriptMessage>([...earlier, current], compactions);
+  } catch (e) {
+    console.error(`Cannot read what was compacted in session ${sessionId}:`, e);
+    return current;
   }
 }
 
@@ -415,6 +445,8 @@ export interface TranscriptMessage {
   message?: unknown;
   /** The patches of the edit calls this message has the results of (see editpatches.ts). Not from the SDK */
   editPatches?: EditPatches;
+  /** Set on the message with the summary of a compaction (see readWholeTranscript). Not from the SDK */
+  compaction?: Compaction;
 }
 
 /** Turn the messages of a transcript (or those a query() sent, eg. a blocker's check) into chat items. See getChatItems */
@@ -442,6 +474,8 @@ export function messagesToChatItems(messages: readonly TranscriptMessage[], pend
       if (block.type === "text" && block.text?.trim()) {
         if (msg.type === "user" && isNotFromUser(msg))
           items.push({ key, role: "notice", html: renderNotice(block.text) });
+        else if (msg.type === "user" && msg.compaction)
+          items.push({ key, role: "summary", html: renderCompactionStep(block.text, msg.compaction, folders) });
         else if (msg.type === "user" && parseResumePrompt(block.text) !== null)
           items.push({ key, role: "summary", html: renderSummaryStep(parseResumePrompt(block.text)!, step, folders) });
         else if (msg.type === "user")
@@ -570,24 +604,34 @@ function finishAgentCall(call: { item: ChatItem; line: string; result?: { text: 
 }
 
 /** The text the user typed in a message, "" if none */
-function getUserText(msg: SessionMessage) {
+function getUserText(msg: TranscriptMessage) {
   const content = (msg.message as { content?: string | ContentBlock[] } | undefined)?.content;
   if (typeof content === "string")
     return content.trim();
   return (content ?? []).filter(block => block.type === "text" && block.text?.trim()).map(block => block.text!.trim()).join("\n\n");
 }
 
-/** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`,
-    and the id of the transcript entry just before it (`previousId`, null if it is the first message: the fork then
-    starts without history). Throws if it isn't a message you typed in the session's current history */
-export async function findForkPoint(sessionId: string, cwd: string, messageId: string, configDir?: string): Promise<{ text: string; previousId: string | null }> {
-  const messages = (await getSessionMessages(sessionId, { dir: cwd }, configDir)).filter(msg => !msg.parent_tool_use_id);
-  const idx = messages.findIndex(msg => msg.uuid === messageId);
-  const msg = messages[idx];
-  if (!msg || msg.type !== "user" || isNotFromUser(msg))
-    throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
-  const text = getUserText(msg);
-  if (!text)
-    throw new Error("This message has no text to send again");
-  return { text, previousId: idx > 0 ? messages[idx - 1].uuid : null };
+/** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`, the
+    session it is in (`sessionId`: the current one, or one that /resume-after-summary summarized), and the id of the
+    transcript entry just before it (`previousId`, null if it is the first message: the fork then starts without
+    history). `summaryResumes`: the summaries the conversation went on from before that session, for the fork to have
+    the same history. Also a message from before a compaction: the fork then has the context Claude had at that point.
+    Throws if it isn't a message you typed in the conversation */
+export async function findForkPoint(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, messageId: string): Promise<{ text: string; sessionId: string; previousId: string | null; summaryResumes: SummaryResume[] }> {
+  const sessions = getConversationSessions(conv);
+  for (let sessionIdx = sessions.length - 1; sessionIdx >= 0; --sessionIdx) { //most likely a recent message
+    const { sessionId } = sessions[sessionIdx];
+    const messages = (await readWholeTranscript(sessionId, conv.cwd, conv.claudeConfigDir)).filter(msg => !msg.parent_tool_use_id);
+    const idx = messages.findIndex(msg => msg.uuid === messageId);
+    if (idx < 0)
+      continue;
+    const msg = messages[idx];
+    const text = getUserText(msg);
+    if (msg.type !== "user" || msg.compaction || isNotFromUser(msg) || parseResumePrompt(text) !== null)
+      break;
+    if (!text)
+      throw new Error("This message has no text to send again");
+    return { text, sessionId, previousId: messages[idx - 1]?.uuid ?? null, summaryResumes: getAppliedResumes(conv).slice(0, sessionIdx) };
+  }
+  throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
 }

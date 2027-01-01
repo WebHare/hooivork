@@ -33,9 +33,9 @@ export interface TurnUsage {
 
 /** A message that starts a turn: text or an image you sent, or a notice Claude went on with after its turn had
     ended (`turnEnded`: a notice while Claude still works, eg. a subagent's hand-back, is part of that turn). Not tool
-    results */
+    results, nor the summary of a compaction: the turn goes on after it */
 function startsTurn(msg: UsageMessage & { uuid?: string }, turnEnded: boolean) {
-  if (msg.type !== "user" || msg.parent_tool_use_id || (isNotFromUser(msg) && !turnEnded))
+  if (msg.type !== "user" || msg.parent_tool_use_id || msg.compaction || (isNotFromUser(msg) && !turnEnded))
     return false;
   const content = (msg.message as { content?: unknown } | undefined)?.content;
   if (typeof content === "string")

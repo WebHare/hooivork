@@ -1957,7 +1957,14 @@ textarea {
   color: light-dark(#e11d48, #fb7185);
 }
 
+/* Also the base of the context meter's popup and that of the $ of a turn */
 .usage__popup {
+  /* Popups inherit from what they're in: undo the text styles of .message__footer, which is a single muted line */
+  color: var(--text);
+  font-size: 1rem;
+  white-space: normal;
+  overflow-wrap: anywhere; /* eg. the folder of an account */
+
   position: absolute;
   right: 0;
   bottom: calc(100% + 6px);
@@ -2507,6 +2514,23 @@ textarea {
     &:hover {
       color: inherit;
     }
+  }
+}
+
+/* Opens the find bar (components/FindBar.tsx): at the right of the tabs, or on a phone in the bar above the chat */
+.find-button {
+  flex: none;
+  color: var(--muted);
+
+  svg {
+    display: block;
+  }
+
+  .conversation__tabs & {
+    margin: 0 0 3px auto;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 5px;
   }
 }
 

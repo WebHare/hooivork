@@ -21,7 +21,7 @@ import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
 import { getResultContextWindow } from "./contextstats.ts";
 import { loadModels, recordContextWindows } from "./models.ts";
-import { readSubagentTranscripts, readTranscript } from "./chatmodel.ts";
+import { readSubagentTranscripts, readTranscript, readWholeTranscript } from "./chatmodel.ts";
 import { getTurnUsage } from "./turnusage.ts";
 import { createSummarizer, type Summarizer } from "./summarizer.ts";
 import { addSummaryResume, getResumePrompt, resumeAfterSummaryCommand, toStoredUsage, type StoredUsage } from "./summaryresume.ts";
@@ -566,8 +566,9 @@ export class ConversationRunner extends EventEmitter {
     let prompt = "";
     try {
       await loadModels();
-      const [messages, subagents] = await Promise.all([readTranscript(options.sessionId, options.cwd, options.claudeConfigDir), readSubagentTranscripts(options.sessionId, options.cwd, options.claudeConfigDir)]);
-      const total = getTurnUsage(messages, subagents).at(-1)?.total;
+      //The usage is of the whole session, the summary is made of what Claude still had in its context
+      const [messages, whole, subagents] = await Promise.all([readTranscript(options.sessionId, options.cwd, options.claudeConfigDir), readWholeTranscript(options.sessionId, options.cwd, options.claudeConfigDir), readSubagentTranscripts(options.sessionId, options.cwd, options.claudeConfigDir)]);
+      const total = getTurnUsage(whole, subagents).at(-1)?.total;
       const before: StoredUsage = total ? toStoredUsage(total) : { responses: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, costUsd: 0 };
       signal.throwIfAborted(); //stopped while the transcript was read
       const summary = await summarize(messages, signal, getClaudeEnv(options.claudeConfigDir));

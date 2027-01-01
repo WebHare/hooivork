@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer, type Server } from "node:http";
+import { createServer, get, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -121,6 +121,39 @@ test("without a session only the pairing page is served", async () => {
   //Not from a page of another site, like everything else
   const foreign = await fetch(`http://127.0.0.1:${port}/pair/redeem`, { method: "POST", headers: { origin: "https://evil.example" }, body: "{}" });
   assert.equal(foreign.status, 403);
+});
+
+test("a page opened without the cookie loads itself again once, and then needs a session", async () => {
+  const open = (urlPath: string, headers: Record<string, string> = {}, method = "GET") =>
+    fetch(`http://127.0.0.1:${port}${urlPath}`, { method, headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8", ...headers }, redirect: "manual" });
+
+  const first = await open("/?secret=x");
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("cache-control"), "no-store");
+  const page = await first.text();
+  assert.match(page, /location\.replace/);
+  assert.doesNotMatch(page, /the UI|secret/, "nothing of Hooivork or the request");
+  assert.equal((await open("/", { cookie: `hooivork_device_${port}=${"0".repeat(16)}.x` })).status, 200, "a session that isn't valid is none");
+
+  const again = await open("/?hooivork_reload=1");
+  assert.equal(again.status, 401, "only once");
+  assert.match(await again.text(), /new tab/);
+
+  const loggedIn = await open("/?a=1&hooivork_reload=1", { cookie: localCookie });
+  assert.equal(loggedIn.status, 302);
+  assert.equal(loggedIn.headers.get("location"), "/?a=1", "without the marker");
+  assert.equal(await (await open("/?a=1", { cookie: localCookie })).text(), "the UI");
+  //Not with fetch, which cleans up the path
+  const location = await new Promise<string | undefined>((resolve, reject) => {
+    get({ host: "127.0.0.1", port, path: "/.//evil.example.com?hooivork_reload=1", headers: { accept: "text/html", cookie: localCookie } },
+      res => { res.resume(); resolve(res.headers.location); }).on("error", reject);
+  });
+  assert.equal(location, "/evil.example.com", "never to another host");
+
+  assert.equal((await open("/api/listDevices")).status, 401, "not for the API");
+  assert.equal((await open("/", {}, "POST")).status, 401);
+  assert.equal((await open("/", { accept: "*/*" })).status, 401, "not for what a page loads");
+  assert.equal((await open("/", { origin: "https://evil.example.com" })).status, 403, "the access control comes first");
 });
 
 test("a device pairs with the code and the number, and gets a session of its own", async () => {

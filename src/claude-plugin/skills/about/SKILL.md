@@ -56,7 +56,8 @@ column on the left; the middle column lists the workspace's conversations with i
 - **Accounts.** A workspace can use another Claude account (another Claude Code configuration folder), eg. a
   personal one next to the employer's.
 - The user can move conversations between workspaces, archive conversations and workspaces, and fork a
-  conversation from one of their messages to try a different direction.
+  conversation from one of their messages to try a different direction. That also works for messages from before a
+  compaction or `/resume-after-summary`: you then have the original messages again.
 
 ## Hooivork's tools for you
 
@@ -123,8 +124,14 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   - `/mcp`: open the settings on MCP servers: a list of the conversation's servers with their status and tools, to sign
     in to or out of one, reconnect, enable or disable it, or clear its stored sign-in data.
   - `/restart`: restart Hooivork's backend.
+- **Full history after a compaction.** When Claude Code compacts the conversation (by itself or with `/compact`), the
+  chat keeps the messages from before it, with the summary you went on with as a collapsed step. The user can fork from a
+  message above that step too: you then have the context from before the compaction again.
 - **Subagents.** Each `Agent` call is a line in the chat that the user can open to see what the subagent did: its
   prompt, text, tool calls and diffs.
+- **Find in the conversation.** ⌘F (Ctrl+F) or the magnifying glass above the chat searches the whole conversation as
+  the user types, with the number of hits. Enter goes to the earlier hit, ⇧Enter to the later one. Hits in tool calls are
+  counted apart, and included with a button.
 - **Permission mode and model** can be changed per conversation below the message box. Permission requests and your
   `AskUserQuestion` questions show up in the chat.
 - **File links.** Links to files in the workspace's folders (relative path, `#L<line>`) open the file, its changes,

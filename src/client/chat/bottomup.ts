@@ -1,11 +1,10 @@
 /* Drawing a chat bottom up (components/ChatPane.tsx): when it opens, only the entries at the bottom that fill the
    visible area and one screen more are drawn, and earlier ones are added, a batch at a time, as you scroll up to
    within a screen of the top. Entries that were drawn stay drawn. Adding entries above keeps what you look at in
-   place. A link to an earlier entry draws down to it, and ⌘F (Ctrl+F) draws everything first, so the browser's
-   find-in-page finds it. See "Showing it" in doc/conversations.md */
+   place. A link to an earlier entry draws down to it, and the find bar (components/FindBar.tsx) has everything drawn.
+   See "Showing it" in doc/conversations.md */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { flushSync } from "react-dom";
 
 /** How many entries are added at a time */
 export const batchSize = 20;
@@ -111,22 +110,14 @@ export function useBottomUp({ count, ready, resetKey, scroller, content, sticksT
     checkEarlier();
   }, [first, count, current, scroller, checkEarlier]);
 
-  //⌘F (Ctrl+F): draw everything before the browser's find bar opens, so it finds all of it
-  useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key.toLowerCase() === "f" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && latest.current.first > 0)
-        flushSync(() => showFrom(0, true));
-    }
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [showFrom]);
-
   return {
     /** The first entry to draw */
     first,
     /** Call on the scroller's scroll event */
     onScroll: checkEarlier,
     /** Draw down to entry `index` (eg. for a link to it), without keeping the position: it is scrolled to */
-    showIndex: useCallback((index: number) => showFrom(getFirstIncluding(latest.current.first, index), false), [showFrom])
+    showIndex: useCallback((index: number) => showFrom(getFirstIncluding(latest.current.first, index), false), [showFrom]),
+    /** Draw everything (to find text in it), keeping what you look at in place */
+    showAll: useCallback(() => showFrom(0, true), [showFrom])
   };
 }

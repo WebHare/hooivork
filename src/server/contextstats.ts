@@ -53,6 +53,8 @@ export interface UsageMessage {
   parent_tool_use_id?: string | null;
   timestamp?: string;
   message?: unknown;
+  /** Set on the summary of a compaction (see readWholeTranscript in chatmodel.ts) */
+  compaction?: unknown;
 }
 
 /** The context window of a conversation, if it can't hold what is in use: the next size that can */

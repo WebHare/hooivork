@@ -1,5 +1,6 @@
 /* The backend's HTTP requests: the access control (auth.ts) for every one of them, the pairing of a device (/pair,
-   the only thing served without a session, see devices.ts), then the API (POST /api/<call>),
+   the only thing served without a session, next to an empty page that loads itself again, see devices.ts and
+   sendReload), then the API (POST /api/<call>),
    the download of a conversation's log (GET /conversation-log/…), the page an MCP server's sign-in returns to
    (GET /mcp-oauth/callback) and the UI (`fallback`: Vite or the built files). The WebSocket's upgrade requests are
    in main.ts */
@@ -81,18 +82,26 @@ function sendPage(res: http.ServerResponse, status: number, title: string, body:
   res.end(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px system-ui,sans-serif;margin:3em;color-scheme:light dark}</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p>${script ? `<script>${script}</script>` : ""}</body></html>`);
 }
 
-/** Added to the address when the callback page loads itself again, so it does that only once */
+/** Added to the address when a page loads itself again (sendReload), so it does that only once */
 const reloadParam = "hooivork_reload";
 
-/** GET /mcp-oauth/callback without the cookie. The provider sends the browser here from its own site, and the
-    cookie is SameSite=Strict, so the browser leaves it out. This page has nothing in it and does nothing but load
-    the same address again: from our own page that is a same-site request, which has the cookie, and passes the
-    access control like any other */
-function sendCallbackReload(res: http.ServerResponse, url: URL) {
+/** For a page that is opened without a session. The cookies are SameSite=Strict, so the browser leaves them out when
+    another site or app opened the page (eg. the provider of an MCP server's sign-in), and Safari goes on doing that
+    when such a tab is refreshed. This page has nothing in it and does nothing but load the same address again: from
+    our own page that is a same-site request, which has the cookie if there is one, and passes the access control
+    like any other. Returns false when that was done already */
+function sendReload(res: http.ServerResponse, url: URL, title: string, body: string): boolean {
   if (url.searchParams.has(reloadParam))
-    return sendText(res, 401, "Not logged in. Open the URL that Hooivork printed when it started (it contains the access token), then sign in again.");
-  sendPage(res, 200, "Signing in…", "Handing the sign-in to Hooivork…",
+    return false;
+  sendPage(res, 200, title, body,
     `const u=new URL(location.href);u.searchParams.set(${JSON.stringify(reloadParam)},"1");location.replace(u.href);`);
+  return true;
+}
+
+/** Does the browser open this address as a page, rather than that a script, an image, … asks for it? Not by
+    Sec-Fetch-Mode: browsers only send that to https and localhost, not to an extra listener */
+function isPageRequest(req: http.IncomingMessage, url: URL) {
+  return req.method === "GET" && !url.pathname.startsWith("/api/") && (req.headers.accept ?? "").includes("text/html");
 }
 
 /** GET /mcp-oauth/callback with the cookie: hand the address to the waiting sign-in (see mcpsignin.ts) */
@@ -245,9 +254,21 @@ export function createRequestHandler({ auth, api, mcpSignInCallback, devices, lo
         return;
       const session = await getSession(auth, devices, req);
       if (!session) {
-        if (req.method === "GET" && url.pathname === callbackPath)
-          return sendCallbackReload(res, url);
-        return sendText(res, 401, "Not logged in. Open the URL that Hooivork printed when it started (it contains the access token), or pair this device: Settings, Remote access, Add device.");
+        if (req.method === "GET" && url.pathname === callbackPath) {
+          if (!sendReload(res, url, "Signing in…", "Handing the sign-in to Hooivork…"))
+            sendText(res, 401, "Not logged in. Open the URL that Hooivork printed when it started (it contains the access token), then sign in again.");
+          return;
+        }
+        if (isPageRequest(req, url) && sendReload(res, url, "Hooivork", "Opening Hooivork…"))
+          return;
+        return sendText(res, 401, "Not logged in. If this browser was logged in or paired before, first try the address in a new tab. Otherwise open the URL that Hooivork printed when it started (it contains the access token), or pair this device: Settings, Remote access, Add device.");
+      }
+      //The page loaded itself again and now has its session: get the marker out of the address bar. One slash at the
+      //start: with two the browser would take what follows for a host
+      if (url.searchParams.has(reloadParam) && url.pathname !== callbackPath && isPageRequest(req, url)) {
+        url.searchParams.delete(reloadParam);
+        res.writeHead(302, { location: url.pathname.replace(/^\/+/, "/") + url.search, "cache-control": "no-store" });
+        return res.end();
       }
 
       if (url.pathname.startsWith("/api/")) {

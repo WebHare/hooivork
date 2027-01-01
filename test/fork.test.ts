@@ -18,6 +18,7 @@ process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded, as it may
 
 const { createAPI } = await import("../src/server/api.ts");
 const { getChatItems } = await import("../src/server/chatmodel.ts");
+const { getResumePrompt } = await import("../src/server/summaryresume.ts");
 const { draftEvents } = await import("../src/server/drafts.ts");
 const { updateState, readState, getWorkspace, getConversation, newConversationId } = await import("../src/server/state.ts");
 
@@ -106,4 +107,44 @@ test("only messages you typed can be forked from", async () => {
   await assert.rejects(api.forkConversation({ workspaceId, convId, messageId: "nope" }), /can't be forked/);
   await assert.rejects(api.forkConversation({ workspaceId, convId, messageId: items[1].key.slice(0, -"-0".length) }), /can't be forked/);
   assert.equal(items[2].messageId, undefined, "a notice can't be forked from");
+});
+
+test("a fork of a conversation that was resumed after a summary keeps its history, also when forked from before it", async () => {
+  const workspaceId = await api.addWorkspace({ title: "Fork resumed", folders: [{ type: "folder", value: home }] });
+  const sessions: string[] = [
+    writeTranscript([user("q1"), assistant("a1"), user("q2"), assistant("a2")]),
+    writeTranscript([user(getResumePrompt("summary one")), assistant("recap one"), user("q3"), assistant("a3")]),
+    writeTranscript([user(getResumePrompt("summary two")), assistant("recap two"), user("q4"), assistant("a4")])
+  ];
+  const convId = await addConversation(workspaceId, sessions[2]);
+  const usage = (costUsd: number) => ({ responses: 1, input: 1, output: 1, cacheRead: 0, cacheWrite: 0, costUsd });
+  const resumes = [0, 1].map(idx => ({ at: `2026-01-0${idx + 1}T00:00:00.000Z`, sessionId: sessions[idx], before: usage(idx + 1), model: "haiku", summary: usage(0.1) }));
+  await updateState(state => { getConversation(state, workspaceId, convId).summaryResumes = resumes; });
+
+  const describe = (items: Array<{ role: string; html: string }>) => items.map(item => item.role === "summary" ? /summary (one|two)/.exec(item.html)![0] : item.html.replace(/<\/?p>\n?/g, ""));
+  const original = (await api.getChat({ workspaceId, convId })).items;
+  const all = ["q1", "a1", "q2", "a2", "summary one", "recap one", "q3", "a3", "summary two", "recap two", "q4", "a4"];
+  assert.deepEqual(describe(original), all);
+
+  for (const [question, resumed, context] of [["q2", 0, ["q1", "a1"]], ["q3", 1, ["summary one", "recap one"]], ["q4", 2, ["summary two", "recap two"]]] as const) {
+    const messageId = original.find(item => item.html === question)!.messageId!;
+    const forkId = await api.forkConversation({ workspaceId, convId, messageId });
+    const fork = getConversation(await readState(), workspaceId, forkId);
+    assert.ok(!sessions.includes(fork.sessionId), "a session of its own");
+    assert.deepEqual(fork.summaryResumes ?? [], resumes.slice(0, resumed));
+    assert.deepEqual(describe((await api.getChat({ workspaceId, convId: forkId })).items), all.slice(0, all.indexOf(question)), `the history before ${question}`);
+    assert.deepEqual(describe(await getChatItems(fork.sessionId, fork.cwd)), context, "Claude's context");
+    assert.equal((await api.getDrafts({ workspaceId }))[forkId].text, question);
+  }
+
+  //A fork can be forked again, from its shared history
+  const q3 = original.find(item => item.html === "q3")!.messageId!;
+  const forkId = await api.forkConversation({ workspaceId, convId, messageId: original.find(item => item.html === "q4")!.messageId! });
+  const again = await api.forkConversation({ workspaceId, convId: forkId, messageId: q3 });
+  assert.deepEqual(describe((await api.getChat({ workspaceId, convId: again })).items), all.slice(0, 6));
+
+  const step = original.find(item => item.role === "summary")!;
+  assert.equal(step.messageId, undefined);
+  await assert.rejects(api.forkConversation({ workspaceId, convId, messageId: step.key.replace(/-0$/, "") }), /can't be forked/);
+  assert.deepEqual(describe((await api.getChat({ workspaceId, convId })).items), all, "the original is unchanged");
 });

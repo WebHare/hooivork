@@ -27,6 +27,8 @@ a window is made narrower or a phone is turned.
   A link to a conversation starts in its chat, any other start in the lists.
 - Above the chat is one bar, instead of the toolbar: **‹** (back to the lists), the conversation's name (cut off
   when it doesn't fit) and the **view menu**.
+- Left of the view menu, while the chat shows, a magnifying glass opens the find bar (see "Find in the conversation" in
+  [conversations.md](conversations.md)).
 - The view menu replaces the row of Chat, Changes and Browser tabs, which don't fit next to each other there. Its
   button shows the current view (Chat, Changes or Browser) and opens a menu with all of them, the current one with
   a ✓, the browser by its page title, and below the browser **Close the browser**. While a browser is open and

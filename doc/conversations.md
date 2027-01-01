@@ -626,6 +626,10 @@ one of your messages: right click the message (your bubble in the chat) and choo
   SDK's `forkSession()` copies the transcript up to and including that entry into a new session (new ids, in the same
   project folder, so the next turn resumes it in the same working folder). The API call is `forkConversation`, with
   the transcript id of the message, which the chat items of your messages carry (`messageId`).
+- Messages from before a `/resume-after-summary` can be forked from too: the fork is then made from the session the
+  message is in, so Claude has the original messages again instead of the summary. A fork also gets the
+  `summaryResumes` from before that session: its chat shows the same history above the message, with the same steps.
+  Those earlier sessions aren't copied, both conversations read the same transcripts.
 - Forking at the first message copies nothing: the fork has no session yet, and its first message starts a new one.
 - Only messages you typed can be forked from, not Claude's, notices (eg. background task notifications) or the
   prompt of a turn that Claude hasn't written to its transcript yet. An archived conversation can be forked too.
@@ -633,6 +637,34 @@ one of your messages: right click the message (your bubble in the chat) and choo
 - Images you sent along with the message aren't put in the fork's message box: add them again. Undo history for
   files (Claude Code's checkpoints) isn't copied, and the files in the folder aren't reset: the fork goes on with them
   as they are now.
+
+## Compacted conversations
+
+When a conversation's context gets nearly full, Claude Code **compacts** it by itself (and you can ask for it with
+`/compact`): it replaces the context by a summary, and Claude goes on from that in the same session. **The chat keeps
+everything**, as with `/resume-after-summary` (below): you can scroll back through the whole conversation.
+
+- Each compaction is one collapsed step where it happened: **Compacted by Claude Code**, with on the same line how
+  much the context shrank ("context 375k → 29k tokens", as Claude Code reported it). Opening it shows the summary
+  Claude went on with, rendered as Markdown, without Claude Code's instructions for Claude around it.
+- Claude Code keeps the last few messages in the context along with the summary. They are shown once, above the step.
+- Your messages above a step can be forked from too (see "Forking a conversation"). Claude in the fork then has the
+  context it had at that point: the original messages, or the summary of an earlier compaction and what came after
+  it. So forking is also a way to go back to before a compaction. The context is then as full as it was: just before
+  a compaction the first message is expensive, and Claude Code may soon compact again. The step itself can't be
+  forked from.
+- The readable log (see "The log in the workspace's folder") has the whole conversation with the same steps.
+- The $ of the turns (see "Usage per turn") goes on counting over a compaction, and a compaction during a turn
+  doesn't end that turn. What writing the summary cost isn't in it: Claude Code doesn't write that response into the
+  transcript. The context meter only looks at what came after the last compaction.
+
+How: the transcript file keeps all entries, but the SDK's `getSessionMessages()` only returns what is in the context
+now. `readCompactedHistory` (`compaction.ts`) reads the file, and lets the SDK work out the messages just before each
+compaction by giving it only the entries up to there (through its `sessionStore` option, which is still alpha).
+`readWholeTranscript` (`chatmodel.ts`) puts these parts and the current messages together. If that fails, the chat
+shows what is in Claude's context. What was compacted doesn't change anymore, so it is kept in memory for the
+last few conversations. What only needs Claude's context (eg. the summary for `/resume-after-summary`) uses
+`readTranscript`.
 
 ## Resuming after a summary
 
@@ -688,8 +720,7 @@ the transcripts, like the context meter's. The costs aren't on the line, only in
 The chat shows the sessions of the conversation one after the other (`getConversationSessions` in
 `summaryresume.ts`): the ones that were summarized, oldest first, each read from its own transcript, then the
 current one. Used more than once, the command gives one step per time, each where it happened. The step isn't a
-message of yours: it can't be forked from, and neither can the messages above the last step (a fork copies the
-current session's transcript, which doesn't have them). Links to a spot in the chat (a tool call) still find the
+message of yours: it can't be forked from, but your messages above it can (see "Forking a conversation"). Links to a spot in the chat (a tool call) still find the
 ones before a summary. The readable log (see "The log in the workspace's folder") has the whole conversation too, with
 the same steps.
 
@@ -927,9 +958,39 @@ record of it). While its form is open the question itself isn't repeated in the 
   what you look at: the entry at the top of the view stays where it was. Entries that were drawn stay drawn (until
   you select another conversation), so the inline file viewer, open groups and selected text are never taken away.
   - A link to an item that isn't drawn yet (see "Links to conversations" in [ui.md](ui.md)) draws down to it first.
-  - The browser's find in page only finds what is drawn. So ⌘F (Ctrl+F) first draws all of the chat, keeping what
-    you look at in place, and then the browser opens its find bar. Where the page doesn't get the key (eg. VS Code's
-    webview handles it itself), find only sees what was drawn.
+  - Opening the find bar (below) draws all of the chat, keeping what you look at in place.
+
+### Find in the conversation
+
+The **find bar** (`components/FindBar.tsx`, the searching in `src/client/chat/find.ts`) searches the conversation you
+look at, above its chat.
+
+- **⌘F** (Ctrl+F except on a Mac, where that moves the cursor in a text field) opens it while the chat shows, and so
+  does the magnifying glass: at the right of the tabs, on a phone in the bar above the chat. The VS Code view has no
+  tabs, so only the key there. On the Changes and Browser tabs ⌘F is left to the browser. Pressed again in the bar's
+  field, it opens the browser's own find.
+- **Esc** closes it, in the bar or in the chat, and the focus goes back to where it was. So does ×, and selecting another
+  conversation. It opens again with the text you searched for last, selected (until the page is reloaded).
+- It searches **as you type**, in the whole conversation: all of the chat is drawn while the bar is open, also what
+  subagents did that you didn't open. Upper and lower case are the same, unless **Aa** is on. A hit can run through
+  bold text, links or code, but not from one paragraph, table cell or line break into the next.
+- The **number of hits** is in the field: "3 of 17", or "No hits" in red.
+- Hits in **tool calls** (the calls, their results and diffs, subagents, and the thinking grouped with them) aren't
+  counted in it: there are often so many that they hide the ones in the messages. A button shows their number, eg.
+  "+18 in tool calls", and includes them while it is on.
+- It starts at the last hit above the bottom of what you see, or else at the first one: a chat is mostly read from its
+  end. Typing on starts from the same place, until you scroll or go to another hit. **Enter** and ↑ go to the
+  **earlier** hit, ⇧Enter and ↓ to the later one, and round at the ends.
+- All hits are highlighted, the current one in another colour. It is scrolled into view where it isn't, also inside a
+  long tool result. Something **folded** shows the number of hits in it ("3 hits"). It opens when the current hit is in
+  it, and folds again when you go on to a hit elsewhere. When the bar closes, what is open for the current hit stays open.
+- Marks next to the scrollbar show where in the conversation the hits are.
+- While Claude works, new text is searched too. That doesn't scroll or change which hit is the current one.
+- The hits are painted with the CSS Custom Highlight API, so the chat's HTML (which React and the file viewer
+  replace) doesn't change for them. A browser without it still counts and goes to the hits. To stay fast with thousands
+  of hits (a single letter), only the 2000 around the current one are highlighted, and at most 500 marks are shown.
+- Not found: what isn't part of the conversation's text, such as the file viewer, embedded pages, text in images, and a
+  question or permission request that still waits for your answer.
 
 ### Context and prompt cache
 
@@ -967,7 +1028,7 @@ so they are fetched again whenever the transcript changes and survive a restart:
 
 - Only the main conversation's responses count: not those of subagents (they have contexts of their own), nor
   Claude Code's own `<synthetic>` messages. A response written as several messages (one per content block, with the
-  same message id) counts once. The transcript starts again after a compaction, and so do the totals.
+  same message id) counts once. The totals start again after a compaction.
 - The context in use is what the next request sends again: the last response's input, cache read, cache write and
   output tokens.
 - The cache's lifetime (5 minutes or 1 hour, eg. with a subscription) is that of the last response that wrote to the
@@ -1013,7 +1074,7 @@ the context meter's, so they survive a restart:
   `<synthetic>` messages don't count.
 - Subagents count too: their transcripts (`listSubagents`, `getSubagentMessages`) are read along, and each of their
   responses counts for the last turn that had started when it came in.
-- The chat starts again after a compaction, and so does "so far".
+- After a compaction "so far" goes on counting (see "Compacted conversations").
 - It starts again after `/resume-after-summary` too: the conversation is in a new session then. The turns before it
   keep their $, and what the conversation used until then is shown in the step of the summary (see "Resuming after
   a summary").
@@ -1591,7 +1652,7 @@ Has a question aren't Done.
   stopped from doing that. Whether a tool only reads is what its server says: a server that marks a tool that
   changes something read-only lets a check use it without opting in.
 - After `/resume-after-summary` Claude knows only what the summary says: details the summary left out are gone
-  for it, though you still see them in the chat. The messages from before it can't be forked from, and they are
+  for it, though you still see them in the chat (fork from a message above the step to get them back). They are
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
   checkpoints of files and its todo list don't carry over to the new
   session, and background tasks can't either: the command is refused while they run.

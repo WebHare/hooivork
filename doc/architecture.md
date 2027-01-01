@@ -333,14 +333,21 @@ Whoever can reach Hooivork gets a shell as the user who runs it. So:
   `~/.hooivork/token` (mode 600). The URL printed at startup carries it (`/?token=...`); opening that stores it in
   an `HttpOnly`, `SameSite=Strict` cookie (`hooivork_token_<port>`: browsers don't separate cookies by port, so
   every instance needs its own name) and redirects to `/`.
-- **One exception, without anything in it:** `GET /mcp-oauth/callback` without the cookie. After you signed in to an
-  MCP server, its provider sends the browser there from its own site, so the browser leaves the `SameSite=Strict`
-  cookie out. That request gets a fixed page that only loads the same address again, with `hooivork_reload=1`
-  added: started from Hooivork's own page, that is a same-site request, which has the cookie and passes the access
-  control like any other, and only then is the address handed to the sign-in (see "MCP servers" in
-  [conversations.md](conversations.md)). Without the cookie again (`hooivork_reload` present), it is a 401. The page
-  contains nothing of the request and has `Referrer-Policy: no-referrer`. The `Host` and `Origin` checks below come
-  first, as for every request.
+- **One exception, without anything in it:** opening a page without a valid cookie. When another site or app opens
+  Hooivork (a link, or the provider of an MCP server you signed in to, which sends the browser to
+  `/mcp-oauth/callback`), the browser leaves the `SameSite=Strict` cookies out, also those of a paired device. Safari
+  on a phone appears to go on doing that when such a tab is refreshed, so a device that is still paired looked logged
+  out. So that request gets a fixed page that only loads the same address again, with `hooivork_reload=1` added:
+  started from Hooivork's own page, that is a same-site request, which has the cookie and passes the access control
+  like any other.
+  - With the cookie, the callback's address is handed to the sign-in (see "MCP servers" in
+    [conversations.md](conversations.md)); any other page redirects to the address without `hooivork_reload`. The
+    hash (which workspace and conversation) survives both steps.
+  - Without the cookie again (`hooivork_reload` present), it is a 401, so it never loops.
+  - Only for a `GET` that asks for a page (`Accept` has `text/html`) or the callback. API calls, the WebSocket and
+    what a page loads get their 401 right away.
+  - The page contains nothing of the request and has `Referrer-Policy: no-referrer`. The `Host` and `Origin` checks
+    below come first, as for every request.
 - The `Host` header must be an address Hooivork listens on (the main one or an extra listener's, compared without
   regard to case), and an `Origin` header, if present, must be too. That
   keeps pages of other sites from reaching it through your browser (DNS rebinding, cross-site requests).
@@ -379,7 +386,7 @@ Pairing goes like this:
 What must hold:
 
 - `GET /pair`, `POST /pair/redeem` and `POST /pair/wait` are the only things served without a session, next to the
-  MCP sign-in's callback page above. The `Host` and `Origin` checks come first, as for every request. The page has
+  empty page that loads itself again (see "Access control" above). The `Host` and `Origin` checks come first, as for every request. The page has
   nothing of Hooivork in it; the two calls accept a body of at most 1 KB.
 - More than 10 wrong pairing codes within a minute: every code is refused for the rest of that minute.
 - A device's session is a random secret of its own in the cookie `hooivork_device_<port>` (`HttpOnly`,

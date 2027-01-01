@@ -73,6 +73,13 @@ export interface ConversationPaneProps {
 /** The tabs of a conversation */
 type ConversationTab = "chat" | "changes" | "browser";
 
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** ⌘F on a Mac (where Ctrl+F moves the cursor in a text field), Ctrl+F elsewhere */
+function isFindKey(event: KeyboardEvent) {
+  return event.key.toLowerCase() === "f" && !event.altKey && !event.shiftKey && (isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey);
+}
+
 export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorkspace, conversation, draftId, focusRequest, onNewConversation, onStarted, onForked, onArchive, onUnarchive, folders, selectedFolder = "", onFolderSelect = () => { }, diffFolder = "", selectedCommit = "", onCommitSelect = () => { }, selectedFile = "", onFileChange = () => { }, changesRefreshKey = "", onChangeKey, viewMenuSlot = null, run }: ConversationPaneProps) {
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
@@ -111,7 +118,32 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   if ((tab === "browser" && !browser) || (tab === "changes" && !hasChanges))
     tab = "chat";
 
-  const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
+  /** The find bar above the chat: the conversation it is open for, and a number that increases to put the focus in it */
+  const [find, setFind] = useState({ convId: "", request: 0 });
+  const finding = Boolean(convId) && find.convId === convId;
+  const openFind = useCallback(() => setFind(current => ({ convId, request: current.request + 1 })), [convId]);
+  const closeFind = useCallback(() => setFind(current => ({ ...current, convId: "" })), []);
+  useEffect(closeFind, [convId, closeFind]); //closed when you come back to it
+  /* ⌘F (Ctrl+F) opens it where the chat shows. Pressed in the bar's field, the browser opens its own find (the whole
+     chat is drawn then, so that finds all of it too) */
+  const chatShown = Boolean(convId) && tab === "chat";
+  useEffect(() => {
+    if (!chatShown)
+      return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isFindKey(event) || event.defaultPrevented || document.querySelector("dialog[open]") || (event.target as Element | null)?.closest?.(".find__field"))
+        return;
+      event.preventDefault();
+      openFind();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [chatShown, openFind]);
+  const findButton = chatShown && <button className="find-button" aria-pressed={finding} title={`Find in this conversation (${isMac ? "⌘F" : "Ctrl+F"})`} aria-label="Find in this conversation" onClick={finding ? closeFind : openFind}>
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.5 10.5 14 14" /></svg>
+  </button>;
+
+  const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} findRequest={finding ? find.request : 0} onFindClose={closeFind} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ workspaceId, convId: conversation.id, messageId })))}
     onCancelQueued={messageId => void run(async () => {
       //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
@@ -154,6 +186,7 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
     ...browser ? ["separator" as const, viewItem("browser", `Browser${browser.title ? `: ${browser.title}` : ""}`), { label: "Close the browser", action: () => void closeBrowser() }] : []
   ];
   const viewMenuButton = viewMenuSlot && conversation && (hasChanges || browser) && createPortal(<>
+    {findButton}
     <button className="toolbar__viewbutton" aria-haspopup="menu" aria-expanded={Boolean(viewMenu)} title="Switch between the chat, the changes and the browser" onClick={e => {
       const rect = e.currentTarget.getBoundingClientRect();
       setViewMenu({ x: rect.left, y: rect.bottom + 4 });
@@ -171,6 +204,7 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
           {tabButton("browser", `Browser${browser.title ? `: ${browser.title}` : ""}`, browser.url)}
           <button className="conversation__tab-close" title="Close the browser. It keeps its cookies and logins" aria-label="Close the browser" onClick={closeBrowser}>×</button>
         </span>}
+        {!viewMenuSlot && findButton}
       </div>
       <div className="conversation__view" hidden={tab !== "chat"}>{chat}</div>
       {changesView && <div className="conversation__view">{changesView}</div>}

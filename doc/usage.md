@@ -32,6 +32,9 @@ The meter sits at the right end of the status line below the message box (`compo
     bar runs past it, you're using more than an even pace would." It's left out when no window has a pace line;
   - when it was last updated, and a Refresh button. When the last update failed, the error is shown too, with the
     windows from before.
+- The popup's text wraps within the popup, whatever the length of the dates and the warning: nothing sticks out of it
+  or is cut off. It doesn't take over the text styles of the status line it hangs in (see "Popups inherit text styles"
+  in [development.md](development.md)).
 - Escape or a click elsewhere closes the popup.
 - **With more than one Claude account** (see "Accounts" in [settings.md](settings.md)) each account has limits of
   its own. The meter shows the account in use: the selected conversation's (it stays with the account it started

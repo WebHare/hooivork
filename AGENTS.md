@@ -81,4 +81,7 @@ and also run `npm run test:live`.
   the API and the code (`Workspace`, `workspaceId`). Don't use "task" for them, not even in new code: older versions
   did, which is why a few migrations (old files, localStorage keys) still mention tasks. "Task" in the code is only
   Claude Code's own (background tasks, the Task tool).
+- **Be careful with text wrapping in popups.** A popup inherits `white-space: nowrap` and other text styles from what
+  it's rendered in, which has broken the usage popup. When you change the CSS of a popup or of anything that contains
+  one, follow "Popups inherit text styles" in `doc/development.md` and check the open popups in a browser.
 - Write "WebHare" with a capital W and H.

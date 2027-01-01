@@ -60,6 +60,18 @@ run them.
 rendering the conversation log, and running conversations (with a fake Claude). The tests run against a temporary
 `HOOIVORK_HOME`. The UI was tested by hand in the browser.
 
+### Popups inherit text styles
+
+A popup that is rendered inside the element that opens it (`.usage__popup`, `.updates__popup`, `.command-menu`) inherits
+that element's `white-space`, `color`, `font-size` and so on. This broke the usage popup: the status line below the
+message box got `white-space: nowrap`, and the text in the popup ran out of it. So:
+
+- A popup sets its own `white-space: normal`, `color` and `font-size`, as `.usage__popup` does.
+- Before you put `white-space: nowrap` (or another inherited text style) on a container, look for popups inside it,
+  and preferably put it on the elements that need it instead.
+- After changing a popup or something around it, open every popup in it in the browser, with long texts (a full date,
+  a warning, a long path) and at a phone's width. No text may stick out: `scrollWidth` is at most `clientWidth`.
+
 ### Conversations without Claude
 
 `ConversationRunner` takes the function that runs a turn as an option (`query`, by default the SDK's). The tests
