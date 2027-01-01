@@ -2,8 +2,8 @@
 
 ## Layout
 
-The window has three columns: the workspaces, the conversations of the selected workspace with the workspace's todo
-list below them, and the selected conversation (its chat log). The borders between the parts can be
+The window has three columns: the workspaces, the conversations of the selected workspace, and
+the selected conversation (its chat log). The borders between the parts can be
 dragged; their sizes are remembered in the browser. Tabs above the selected conversation switch between its
 **Chat**, the **Changes** of the workspace's folders (for a Claude conversation, see "Folders and changes") and,
 while the conversation's browser is open, its **Browser** (see [browser.md](browser.md)). Which tab is shown is kept
@@ -20,8 +20,8 @@ On a narrow screen (at most 700 pixels wide, eg. a paired phone, see "Remote acc
 the three columns don't fit, so the browser UI shows one thing at a time. It follows the width right away, also when
 a window is made narrower or a phone is turned.
 
-- There are two views. The **lists**: the toolbar, the conversations of the selected workspace and its todo list
-  below them. And the **chat**: the selected conversation, filling the screen.
+- There are two views. The **lists**: the toolbar, the conversations of the selected workspace. And
+  the **chat**: the selected conversation, filling the screen.
 - Tapping a conversation opens its chat, also the one that is already selected (there is no double tap to open a
   conversation in a window of its own). Starting a new conversation and clicking a notification open the chat too.
   A link to a conversation starts in its chat, any other start in the lists.
@@ -226,9 +226,9 @@ The title can't be changed in the UI, and saving the draft keeps it.
 
 The « button above the workspaces collapses their column, to give the other two more room. A pulldown with the
 names of the workspaces then appears above the conversations, with a » button that shows the column again.
-Choosing a workspace in the pulldown selects it just like clicking it in the list: the conversations and todo list
+Choosing a workspace in the pulldown selects it just like clicking it in the list: the conversations
 are those of that workspace. Choosing **All workspaces** lists the conversations of every workspace,
-newest first, with a Workspace column. Selecting one of them also selects its workspace, so the todo list, the
+newest first, with a Workspace column. Selecting one of them also selects its workspace, so the
 toolbar buttons and the folder above the list are those of the conversation's workspace, while the list keeps
 showing all of them. Showing the workspaces column again (») goes back to the conversations of the selected
 workspace. Whether the column is collapsed, and whether the pulldown is on All workspaces, are remembered in the
@@ -331,8 +331,7 @@ address bar, it is the way to get a link: it points to the backend the view talk
   stays the same) or a chat item's key (`<transcript entry id>-<block index>`). Following it selects the
   conversation, scrolls its chat to that item (drawing the chat down to it if it is further up than what was drawn,
   and opening its group of tool calls if it is in one), and outlines it for a moment. The hash then drops the anchor, as it shows the selection. If the item isn't there (eg. the
-  transcript was compacted), the conversation just opens. The todo list's properties dialog
-  links this way to the tool call that added or completed an item.
+  transcript was compacted), the conversation just opens.
 - **A draft for a new conversation** has a link as well: with the conversation id it will get, the hex digits of
   its draft id (see "Drafts" above). Before it's sent the link selects the draft; sending it starts the
   conversation under that id, so the hash stays the same and the link now opens the conversation. Claude gets the
@@ -467,7 +466,7 @@ select the folder again. They aren't watched.
 
 ## Lists
 
-All lists (workspaces, conversations and todo items) behave the same. They are built on React Aria's `Table`
+All lists (workspaces, conversations, changed files, ...) behave the same. They are built on React Aria's `Table`
 (`react-aria-components`) by `src/client/components/Grid.tsx`. A list can let its rows be dragged and accept drops
 on its rows (React Aria's `useDragAndDrop`); the conversation list and the workspace list use that to move a
 conversation, see "Moving a conversation" below.
@@ -481,12 +480,12 @@ conversation, see "Moving a conversation" below.
   see which list the keyboard works on.
 - **Keyboard.** The arrow keys, Page Up/Down and Home/End move from row to row, and typing the start of a row's
   text jumps to it. Enter opens the selected row (the workspace's properties, the conversation's settings), as does
-  a double click. In a list you can edit in (the todo list), Enter or F2 edits the cell instead: Enter or Tab saves,
+  a double click. In a list with a cell you can edit, Enter or F2 edits the cell instead: Enter or Tab saves,
   Escape cancels, clicking elsewhere saves. Typing doesn't start editing. Arrow Up from the first row reaches the
   column headers, where Enter sorts and the arrow keys move between them.
 - **Sorting.** Clicking a column header sorts the list on that column, ascending (▲). Clicking it again sorts
   descending (▼), and a third click goes back to the list's own order: the workspaces and conversations newest
-  first, the todo items in the order they were added. The workspaces and the conversations start in their own
+  first. The workspaces and the conversations start in their own
   order (the workspaces last updated first, the conversations newest started first). Each list remembers its
   sorting in the browser.
 - **Your own order.** While the workspace list or the conversation list is in its own order (not sorted on a
@@ -504,13 +503,13 @@ conversation, see "Moving a conversation" below.
   then the arrow keys). Each list remembers its column widths in the browser. A column keeps its width when the
   content changes; only you change it. Columns can't be moved.
 - **Filling the width.** A list always fills the width of its column: one column stretches to take the space the
-  others leave (Workspace, Conversation, and Todo in the todo list). The width you give that column is its minimum:
+  others leave (Workspace, Conversation). The width you give that column is its minimum:
   when the list is narrower than all columns together, it scrolls sideways instead of shrinking it further. Resizing
   another column takes its space from, or gives it to, the stretching column. Resizing the stretching column itself
   moves the border with the column after it: making it wider takes the space from that column (down to its
   minimum), making it narrower first undoes the sideways scrolling and then gives the space to that column, so the
-  drag always has a visible effect. Pressing the edge without moving changes nothing. Columns with short numbers or times (Todos in the
-  workspace list, Last in the conversation list) are right-aligned, header included.
+  drag always has a visible effect. Pressing the edge without moving changes nothing. Columns with short numbers or times (eg. Last in the
+  conversation list) are right-aligned, header included.
 - **Full text on hover.** A name or status that doesn't fit its column is cut off; hovering it shows the whole text
   (the name of the conversation, workspace or the workspace column, and the status with its detail, eg.
   "Has a question: Which …").
@@ -562,12 +561,10 @@ when that menu item would (it isn't greyed out), not on a draft for a new conver
 held, and not while the key repeats. When they act, the key doesn't also jump to a conversation whose name starts
 with it (see "Keyboard" above); when they don't, it still does.
 
-The todo item's menu: Edit, Mark as done/not done, Delete…, Properties…
-
 ## Workspaces
 
 A workspace is a piece of work: a title, the folders it works in (much like a VS Code workspace), and its
-conversations and todo list. Older versions called them *tasks*, first in the UI and later only in the
+conversations. Older versions called them *tasks*, first in the UI and later only in the
 code.
 
 - **New workspace** in the toolbar opens the workspace dialog to add one. There is no other way to add one: a
@@ -578,7 +575,7 @@ code.
   "Archiving workspaces" below.
 - **Delete** removes the workspace, after confirming: its running Claude turns are stopped and the logs
   of its conversations are deleted. Claude's own transcripts and the folders themselves are kept.
-- **The list** shows the title, the status of its most urgent conversation and its open todos. The workspace
+- **The list** shows the title, and the status of its most urgent conversation. The workspace
   updated last is on top, unless you dragged them into an order of your own (see "Lists"). The statuses, most urgent first: Resume, Needs your input, Has a question, Unread,
   Working, **Draft** (the workspace has a message started for a new conversation, a Draft #<number> row, or for a
   conversation that is Done, Dismissed or Not started), Background task,
@@ -670,15 +667,14 @@ work split off.
 - Afterwards the workspace it went to is selected, with the moved conversation selected in it.
 - **Not while it runs.** A Claude conversation can't move while a turn runs or Claude Code is kept for its
   background tasks: it works for the workspace it started in (Claude's
-  todo tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
+  tools, where the logs are written). The menu item is greyed out, the workspace list refuses the drop, and
   the API refuses with "stop it first". Stop it first, or wait until it's done.
 - What moves: the conversation with everything Hooivork knows about it (its name, settings, status, unread, the
   question it has), and its log (`workspaces/<workspace id>/...`, see [storage.md](storage.md)). The
   log is written again, so its header names the new workspace. Both workspaces count it as
   an update (it moves to the top of the workspace list).
 - It keeps its working folder: Claude keeps its transcripts per folder, so it goes on in the same session there. From
-  its next turn on it gets the new workspace's folders as its other folders (see "Folders"), and its todo tools work
-  on the new workspace's todo list.
+  its next turn on it gets the new workspace's folders as its other folders (see "Folders").
 
 The dialog is `src/client/components/WorkspaceDialog.tsx`; the API calls are `addWorkspace`, `updateWorkspace`, `getWorkspace` and
 `resolveFolders` in `src/server/api.ts`.
@@ -721,7 +717,7 @@ workspace in `workspaces.yml`.
   The choice is remembered in the browser. It applies to the All workspaces list and to the workspace pulldown of a
   collapsed list too, where an archived workspace is marked "(archived)". A selected archived workspace (opened through
   a link) stays listed. Archiving the selected one while archived ones are hidden clears the selection.
-- **Read-only.** Nothing in an archived workspace can change: not its title, folders or todo list, no new
+- **Read-only.** Nothing in an archived workspace can change: not its title or folders, no new
   conversation, nothing sent to its conversations, and their settings, stop, dismiss, fork and blockers
   are refused as well. Its conversations show as archived, and their banner says the workspace is
   archived, with an **Unarchive workspace** button. Conversations can't be moved into or out of it, nor removed from it;
@@ -730,51 +726,3 @@ workspace in `workspaces.yml`.
   were: those archived on their own stay archived.
 - It no longer counts for the browser tab's waiting count, and archiving marks its conversations read. Claude's
   `list_workspaces` leaves archived ones out unless it is asked for them.
-
-## Workspace todo lists
-
-Every workspace has its own todo list, for the things you still have to do for it. It sits below the workspace's
-conversations; the two share that column half and half, and the border between them can be dragged.
-
-- **Adding.** Type in the field below the list and press Enter. The item goes at the end of the list. A long title
-  wraps: the field grows with it, up to 30% of the todo list's height, and then scrolls. An item is one line, so a line
-  break (eg. in pasted text) becomes a space.
-- **Completing.** Tick the item's checkbox, or press Space on it. Unticking it makes it to do again.
-- **Show completed.** Ticked, the list shows the completed items too (struck through), so you can untick them. The
-  label shows how many there are. The choice is remembered in the browser, for all workspaces.
-- **Just completed items stay.** Without Show completed, an item completed since you last looked at the list
-  stays in it, struck through, so you see that it was done (by Claude, or a click of yours) and can undo it. It
-  goes once you've looked and then leave: when you select another workspace (or close or reload the page), the
-  items completed so far count as seen, and are hidden the next time. Looking means the workspace was selected
-  while the window had the focus: an item Claude completes while you're elsewhere (another workspace, another
-  app) still shows when you come back. If the window didn't have the focus when you left, only what was completed
-  before it lost the focus counts as seen. This is remembered in the browser, per workspace
-  (`todos.lastSeen`); a workspace you haven't seen before in this browser counts as seen just then.
-- **✓ Claude** after an item's title marks an item Claude completed, wherever a completed item shows (just
-  completed, or with Show completed). Its tooltip says in which conversation and when.
-- **Editing.** Clicking an item's title edits it in place, as do Enter, typing and Edit in its menu. An empty title
-  isn't saved.
-- **Deleting** an item is in its context menu, after confirming.
-- **Properties…** (the last item of its context menu) opens the item's properties dialog:
-  - **Todo**: the title in a text area of a few lines, so a long one is easy to read. It can be edited there too.
-    Enter is OK (Shift+Enter for a new line, which becomes a space when saved, as an item is one line).
-  - **Done**: a checkbox, to complete the item or make it to do again.
-  - **Created** and **Completed**: the date and time, read-only ("Not yet" while it's to do). Below each: who
-    did it, "by you" or "by Claude in *conversation*". The conversation's name links to it: clicking it closes the
-    dialog and opens the conversation, in the workspace it is in now, at the tool call that did it (see "Links to
-    conversations" above). A conversation that no longer exists is
-    named as such, without a link. Items from before this was recorded show only the time.
-  - Nothing is stored until OK.
-- **In the workspace list**, the Todos column shows how many items are still to do (`3`), in both views. It is
-  empty when there are none left (or no items at all). Its tooltip says how many are left of how many there are.
-- Changing the todo list doesn't count as updating the workspace: it doesn't change its
-  place in the workspace list.
-- **Claude** can add items, read the list and complete or reopen items, with the tools `add_todo`, `list_todos` and
-  `set_todo_done` (see [conversations.md](conversations.md)). Ask it to remind you of something and it goes on the list.
-  It also adds, on its own, each step its reply leaves for you to do yourself (eg. store a secret, fill in a placeholder
-  in a config file), and tells you when it does. When you say you did an item, or ask it to tick one off, it completes
-  it. It doesn't need permission for any of these. It can't change the title or delete items. Each item records
-  who added and completed it (you, or Claude in which conversation and tool call), for the properties dialog.
-  Completing an item yourself, also one Claude added, records you; making it to do again forgets who completed it.
-- The items are stored in `workspaces.yml` with the workspace (see [storage.md](storage.md)), so every open browser shows the
-  same list.

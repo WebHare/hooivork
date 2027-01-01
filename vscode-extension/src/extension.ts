@@ -1,5 +1,5 @@
 /* The Hooivork extension for VS Code: shows the Hooivork workspace that belongs to this window (its conversations,
-   todo list and chat) in a view, talking to the same backend as the browser. The UI is Hooivork's own
+   and chat) in a view, talking to the same backend as the browser. The UI is Hooivork's own
    (src/client/vscode/, built into media/); this relays its API calls and WebSocket to the backend, and shows its
    notifications. See doc/vscode-extension.md */
 

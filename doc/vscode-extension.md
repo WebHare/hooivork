@@ -1,7 +1,7 @@
 # The VS Code extension
 
-`vscode-extension/` is a VS Code extension that shows one Hooivork workspace inside VS Code: its conversations,
-its todo list and the selected conversation with the message box. It is another front end for the same backend
+`vscode-extension/` is a VS Code extension that shows one Hooivork workspace inside VS Code: its conversations
+and the selected conversation with the message box. It is another front end for the same backend
 as the browser, not a second Hooivork: what you do in one shows up in the other right away, and opening a
 conversation in either marks it read.
 
@@ -14,12 +14,12 @@ extension.
 - A **Hooivork** view container in the activity bar with one view, **Workspace**. Like any view it can be dragged
   to the secondary side bar or the panel.
 - The view shows one workspace: the toolbar (the workspace's title, **New conversation**, **Workspace…** to show
-  another one), the conversation list with its drafts for new conversations, the todo list, and the selected conversation (a chat) with
+  another one), the conversation list with its drafts for new conversations, and the selected conversation (a chat) with
   the message box and its footer. These behave as in the browser (see
   [ui.md](ui.md)), with the same code.
 - Left out, because they belong to the browser or to VS Code itself: the workspaces column and everything that
   manages workspaces (new, properties, delete, move a conversation to another one), the settings dialog, desktop notifications through the browser and the waiting count in the tab's title.
-- Narrower than 700 pixels (a side bar) the conversations, the todo list and the conversation are stacked, and the
+- Narrower than 700 pixels (a side bar) the conversation list and the conversation are stacked, and the
   buttons below the conversation list are left out: their actions are in its context menu. Wider (the panel, or a
   wide side bar) they are side by side, as in the browser.
 - The view keeps running while it is hidden (`retainContextWhenHidden`), so a chat streaming in the background is
@@ -99,7 +99,7 @@ the dialog does nothing.
 ## Confirmations
 
 What asks for confirmation in the browser (discarding a draft for a new conversation that has a message or files,
-removing a conversation, deleting a todo) asks for it in the view too, as a modal VS Code dialog. A
+removing a conversation) asks for it in the view too, as a modal VS Code dialog. A
 webview can't show `confirm()` itself: its sandbox has no modals, so `confirm()` returns false without asking, and
 the action could never be done. The UI asks through `askConfirm` (`src/client/confirm.ts`); in the view that sends
 `confirm` to the extension, which asks with `showWarningMessage` (modal, the first line as the question, the rest

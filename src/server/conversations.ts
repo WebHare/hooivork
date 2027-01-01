@@ -319,7 +319,7 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Whether Claude Code runs for the conversation: a turn, or a process kept for background tasks or still exiting.
-      It works for the workspace it was started for (its todo tools, the log after the turn), so the conversation can't
+      It works for the workspace it was started for (its tools, the log after the turn), so the conversation can't
       move to another workspace meanwhile */
   isActive(convId: string) {
     return Boolean(this.conversations.get(convId)?.running || this.processes.has(convId));

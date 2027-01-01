@@ -1,4 +1,4 @@
-/* The lists of the UI (workspaces, conversations, todo items), on React Aria's Table. It adds what all our lists share:
+/* The lists of the UI (workspaces, conversations, changed files), on React Aria's Table. It adds what all our lists share:
    - one selected row, which follows the keyboard and the mouse
    - columns you can resize, remembered in this browser per list
    - one column (the first with an "fr" width, otherwise the first) stretches so the list fills its width; the width

@@ -42,14 +42,6 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     `allowedTools`; clicking, hovering, dragging, typing, pressing keys, answering its dialogs and running JavaScript
     in it are not, and go through the permission mode. Only
     `browser_open` is always loaded.
-  - `add_todo` adds an item to the workspace's todo list (see "Workspace todo lists" in [ui.md](ui.md)), `list_todos` lists
-    the items still to do (`include_completed` for the completed ones too), with their ids, and `set_todo_done`
-    completes an item by its id, or makes a completed one to do again (`done` false). `list_todos` and
-    `set_todo_done` work on the conversation's own workspace, or with `workspace_id` on another one (archived ones
-    too), so Claude can go through and tick off the todos of all workspaces; their answers then name that
-    workspace. `add_todo` only adds to the conversation's own workspace. `add_todo` and
-    `set_todo_done` record the conversation and the id of the tool call with the item, as who added or completed
-    it. Claude Code passes that id to MCP tools in the call's `_meta` (`claudecode/toolUseId`).
   - `list_workspaces` lists the workspaces (the archived ones only with `include_archived`): id, link, title, folders,
     number of (unarchived) conversations, and how many drafts for new conversations it has. The conversation's own
     workspace is marked.
@@ -76,21 +68,14 @@ query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessa
     itself (not started by the launcher): Claude then asks you to restart by hand.
 
   `canUseTool` allows all of them without asking: `show_image` only reads a file, like `Read`, `show_page` only shows a
-  page, in which you decide what to do, the todo tools only
-  change the workspace's todo list, which you see and can change right away, `list_workspaces` and
+  page, in which you decide what to do, `list_workspaces` and
   `list_conversations` only read, as does `about_hooivork`, `add_work_location` only lists a checkout, which you can forget again,
   `draft_new_conversation` only adds a draft of its own, which you send or discard yourself, archiving can be
   undone with Unarchive, and `restart_hooivork` only asks: you restart or cancel in its dialog. They are also in the SDK's `allowedTools`:
   in auto mode Claude Code's classifier decides before `canUseTool` would be asked, and it refused eg.
   `restart_hooivork` as destructive. An allow rule comes before the classifier. That such a rule bypasses
   `canUseTool` doesn't matter for these tools, as `canUseTool` allows them anyway. They are always loaded, not deferred behind
-  ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for. The todo list
-  is for the user's own todos and reminders: Claude adds to it when you ask it to remind you of something or to put
-  something on your list, and adds on its own every step its reply leaves for you to do yourself (eg. storing a
-  secret in 1Password, filling in placeholder config values, running a command on a server), in the same turn and
-  without asking first, telling you it did. Both the instructions and the `add_todo` description tie this to the
-  moment Claude ends its turn, so a step it only mentions in its final reply still lands on the list. Its own work
-  steps don't go there.
+  ToolSearch, so Claude knows it has them. The server's instructions tell Claude what they are for.
 - Permission mode `bypassPermissions` also sets the SDK's `allowDangerouslySkipPermissions`, which it requires.
   It is only set when Claude Code starts in that mode, see "Changing a conversation" below.
 - The prompt is a stream of user messages (`messages`, a `MessageQueue`), not text. With text, the SDK closes
@@ -1645,8 +1630,8 @@ Has a question aren't Done.
 - Removing a conversation from a workspace, or deleting the workspace, keeps Claude's transcript (but deletes the log in
   the workspace's folder).
 - A conversation can only move to another workspace while Claude Code doesn't run for it (no turn, no background
-  workspaces). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders
-  and todo list. See "Moving a conversation" in [ui.md](ui.md).
+  workspaces). It keeps its `cwd`, so its next turn resumes the same session; it gets the new workspace's other folders.
+  See "Moving a conversation" in [ui.md](ui.md).
 - The log is only updated at the end of a turn, not while a turn runs.
 - A blocker check is told to only read, but an MCP tool you opted in to for checks that can change something isn't
   stopped from doing that. Whether a tool only reads is what its server says: a server that marks a tool that

@@ -1,5 +1,5 @@
 /* Text areas that grow with what you type: from their `rows` up to 30% of the height of the pane they are in (or of
-   the window), after which they scroll. Used for the message box and the box that adds a todo item */
+   the window), after which they scroll. Used for the message box */
 
 import { useEffect, useLayoutEffect, type RefObject } from "react";
 

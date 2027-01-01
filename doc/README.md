@@ -4,7 +4,7 @@
 |---|---|
 | [architecture.md](architecture.md) | The processes, how the browser and the backend talk, access control |
 | [storage.md](storage.md) | `~/.hooivork/`: the configuration, the workspaces file (`workspaces.yml`) and the workspace folders |
-| [ui.md](ui.md) | The user interface: the layout, how the lists behave, workspaces and their folders and todo lists |
+| [ui.md](ui.md) | The user interface: the layout, how the lists behave, workspaces and their folders |
 | [conversations.md](conversations.md) | How Claude conversations are run and shown |
 | [commands.md](commands.md) | Slash commands: Hooivork's own (`src/hooivork.yaml`, their entrypoints, adding one) and Claude Code's |
 | [settings.md](settings.md) | The global settings, changed in the UI, and what each one does |

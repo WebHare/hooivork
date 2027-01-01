@@ -81,7 +81,6 @@ test("a workspace is archived when all its conversations are done, and it no lon
   //Nothing in it can change, or continue (the same message as an archived conversation's, naming the workspace)
   const refused = /This workspace is archived: unarchive it first/;
   await assert.rejects(api.updateWorkspace({ workspaceId, title: "Changed", folders: [folder(primary)] }), refused);
-  await assert.rejects(api.addTodo({ workspaceId, title: "Todo" }), refused);
   await assert.rejects(api.startConversation({ workspaceId, prompt: "Something new" }), refused);
   await assert.rejects(api.sendMessage({ workspaceId, convId, text: "Hi" }), refused);
   await assert.rejects(api.stopConversation({ workspaceId, convId }), refused);
@@ -103,7 +102,6 @@ test("an archived workspace is listed again once it is unarchived, and its conve
   assert.equal(listed.find(c => c.name === "Unread chat")?.archived, "");
 
   await api.updateWorkspace({ workspaceId, title: "Finished work", folders: [folder(primary)] });
-  await api.addTodo({ workspaceId, title: "Back to work" });
 });
 
 test("a workspace with drafts for new conversations, or with a conversation that isn't done, can't be archived", async () => {

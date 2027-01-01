@@ -1,7 +1,7 @@
 /* The Hooivork UI: the workspaces, the conversations of the selected workspace and the selected
    conversation. The lists are fetched through the API, and fetched again when the backend says
    something changed. The parts that a view of a single workspace shares with it are in conversations.ts,
-   ConversationList, ConversationPane and TodoPane. The URL's hash follows the selection, and the selection the hash
+   ConversationList and ConversationPane. The URL's hash follows the selection, and the selection the hash
    (see "Links to conversations" in doc/ui.md) */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +21,6 @@ import { useNarrowScreen } from "./narrow.ts";
 import { onThisComputer } from "./local.ts";
 import { clearMcpRequest, useMcpRequest } from "./mcp.ts";
 import { WorkspaceDialog, type NewWorkspacePrefill } from "./components/WorkspaceDialog.tsx";
-import { TodoPane } from "./components/TodoPane.tsx";
 import { UpdateIndicator } from "./components/UpdateIndicator.tsx";
 import { askConfirm } from "./confirm.ts";
 import { copyConversationLink, requestChatAnchor } from "./links.ts";
@@ -413,16 +412,11 @@ export function App() {
       key: "status", name: "Status", width: 140, sortValue: t => t.statusLabel, cellClass: t => `status status--${t.status}`,
       title: t => t.statusDetail ? `${t.statusLabel}: ${t.statusDetail}` : t.statusLabel,
       render: t => <>{t.statusLabel}{t.statusDetail && <span className="status__detail">: {t.statusDetail}</span>}</>
-    },
-    {
-      key: "todos", name: "Todos", width: 70, align: "end", sortValue: t => t.todos - t.todosDone,
-      title: t => t.todos ? `${t.todos - t.todosDone} of ${t.todos} todo items still to do` : undefined,
-      render: t => t.todos - t.todosDone || ""
     }
   ], []);
 
   /* The lists render again only when their props change (memo), and selecting a conversation shouldn't change those
-     of the workspaces list and the todo list. So their callbacks are stable (useStableCallback) */
+     of the workspaces list. So their callbacks are stable (useStableCallback) */
   const onWorkspaceSelect = useStableCallback(selectWorkspace);
   const onWorkspaceOpen = useStableCallback(() => setDialog("workspace"));
   const workspaceEmptyMenu = useStableCallback(() => [
@@ -522,7 +516,6 @@ export function App() {
     {narrowLists && !connected && <span className="toolbar__offline">Disconnected…</span>}
   </div>;
 
-  //The conversations, with the workspace's todo list below them
   /** The selected folder, if it is a git checkout: its changed files and the diff of the selected one show above a
       Claude conversation */
   const changesFolder = shownFolders?.find(f => f.id === folderSel.folder)?.checkout ? folderSel.folder : "";
@@ -553,19 +546,16 @@ export function App() {
   const onCommitSelect = useStableCallback((commit: string) => setFolderSel(sel => ({ ...sel, commit, file: "" })));
   const onFileChange = useStableCallback((file: string) => setFolderSel(sel => ({ ...sel, file })));
 
-  const conversationsAndTodos = (
-    <Layout key="conversations" id="columns-conversations-todos" orientation="vertical" sizes={[60, 40]}>{[
-      <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} onRowPress={narrow ? onConversationPress : undefined} showWorkspace={showAll}
-        header={workspaceSelect} hint={workspaceDetails ? workspaceDetails.workFolderError || workspaceDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
-        archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={onShowArchivedChange}
-        onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
-        onNew={workspace && !workspace.archived ? onNewConversation : undefined}
-        onMove={workspaces.length >= 2 ? onMoveConversation : undefined}
-        onArchive={onArchiveConversation} onUnarchive={onUnarchiveConversation} onRemove={onRemoveConversation}
-        onReorder={canOrderConversations ? reorderConversations : undefined}
-        onResetOrder={canOrderConversations && conversations.some(c => c.ordered) ? resetConversationOrder : undefined} run={run} />,
-      <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />
-    ]}</Layout>
+  const conversationsPanel = (
+    <ConversationList key="conversations" rows={listRows} selected={convId} onSelect={onConversationSelect} onRowPress={narrow ? onConversationPress : undefined} showWorkspace={showAll}
+      header={workspaceSelect} hint={workspaceDetails ? workspaceDetails.workFolderError || workspaceDetails.workFolderPath : showAll ? "Select a conversation" : "Select a workspace"}
+      archivedCount={archivedCount} showArchived={Boolean(showArchived)} onShowArchivedChange={onShowArchivedChange}
+      onOpenNewRow={onOpenNewRow} onDiscardNewRow={onDiscardNewRow} onSettings={onConversationSettings}
+      onNew={workspace && !workspace.archived ? onNewConversation : undefined}
+      onMove={workspaces.length >= 2 ? onMoveConversation : undefined}
+      onArchive={onArchiveConversation} onUnarchive={onUnarchiveConversation} onRemove={onRemoveConversation}
+      onReorder={canOrderConversations ? reorderConversations : undefined}
+      onResetOrder={canOrderConversations && conversations.some(c => c.ordered) ? resetConversationOrder : undefined} run={run} />
   );
 
   const chatPanel = workspacesLoaded && !workspaces.length ? (
@@ -616,10 +606,10 @@ export function App() {
       {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
 
       {narrow
-        ? <div className="app__single">{narrowChat || (workspacesLoaded && !workspaces.length) ? chatPanel : conversationsAndTodos}</div>
+        ? <div className="app__single">{narrowChat || (workspacesLoaded && !workspaces.length) ? chatPanel : conversationsPanel}</div>
         : collapsed
-        ? <Layout key="collapsed" id="columns-collapsed" orientation="horizontal" sizes={[30, 70]}>{[conversationsAndTodos, chatPanel]}</Layout>
-        : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[workspacesPanel, conversationsAndTodos, chatPanel]}</Layout>}
+        ? <Layout key="collapsed" id="columns-collapsed" orientation="horizontal" sizes={[30, 70]}>{[conversationsPanel, chatPanel]}</Layout>
+        : <Layout key="columns" id="columns" orientation="horizontal" sizes={[30, 20, 50]}>{[workspacesPanel, conversationsPanel, chatPanel]}</Layout>}
 
       {dialog === "workspace" && workspaceId && <WorkspaceDialog workspaceId={workspaceId} onClose={() => setDialog("")} />}
       {dialog === "newWorkspace" && <WorkspaceDialog workspaceId="" prefill={newWorkspacePrefill} onClose={() => setDialog("")} onAdded={selectWorkspace} />}

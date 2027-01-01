@@ -38,7 +38,7 @@ import { setStopBackend } from "./restart.ts";
 import { AccountUsage } from "./usage.ts";
 import { findAccountOfConfigDir } from "./accounts.ts";
 import { UpdateMonitor } from "./updates.ts";
-import { findConversation, readState, removeTerminalLogs, setLastMessage } from "./state.ts";
+import { findConversation, readState, removeTerminalLogs, removeTodoLists, setLastMessage } from "./state.ts";
 import { trackUnread } from "./unread.ts";
 import { ViteDevServer } from "./vite.ts";
 import { createRequestHandler, createUIHandler } from "./http.ts";
@@ -72,6 +72,7 @@ async function main() {
   setOwnHostsSource(() => auth.getHosts());
   const services: Services = { conversations: new ConversationRunner, usage: new AccountUsage, updates: new UpdateMonitor, blockers: new BlockerRunner, slashCommands: new SlashCommandSource, mcpTools: new McpToolSource, mcpSignIns: new McpSignIns, devices: new Devices };
   await removeTerminalLogs();
+  await removeTodoLists();
   //Keep the readable log in the workspace's folder up to date
   services.conversations.on("turnEnded", (workspaceId: string, convId: string) => {
     writeChatLog(workspaceId, convId).catch((e: Error) => console.error(`Cannot write the log of conversation ${convId}: ${e.message}`));

@@ -330,16 +330,6 @@ test("A conversation's name follows the title Claude gives it", { timeout: 2 * t
   }
 });
 
-test("Claude puts what you ask it to remind you of on the workspace's todo list, without asking", { timeout: 2 * turnTimeout }, async () => {
-  const { api, workspaceId, wait } = await start("Remind me to call Jan about the database migration.");
-  const done = await wait("the end of the turn", l => !l.running);
-  assert.equal(done.error, "");
-  assert.deepEqual(done.requests, []);
-  const todos = await api.listTodos({ workspaceId });
-  assert.equal(todos.length, 1, `expected one todo item, got ${JSON.stringify(todos)}`);
-  assert.match(todos[0].title, /Jan/);
-});
-
 test("Claude drafts a new conversation in another workspace without starting it, and without asking", { timeout: 2 * turnTimeout }, async () => {
   const setupApi = createAPI({ conversations: {} as never });
   const frontendId = await setupApi.addWorkspace({ title: "Frontend redesign", folders: [{ type: "folder", value: home }] });

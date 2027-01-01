@@ -43,12 +43,11 @@ import type { KeepAwake } from "./keepawake.ts";
 import type { PairedDevice, PairingRequest, PairingStart } from "../shared/devices.ts";
 import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
-import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
+import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
 import type { AccountUsage } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
-import { addTodo, listTodos } from "./todos.ts";
 import { addNewConversationDraft, describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
 import { applyListOrder, conversationDefaultOrder, getListOrder, resetListOrder, workspaceDefaultOrder } from "./order.ts";
@@ -492,9 +491,6 @@ export function createAPI(services: Services) {
           started: workspace.started,
           updated: workspace.updated,
           conversations: workspace.conversations.length,
-          /** The number of items on the workspace's todo list, and how many of them are done */
-          todos: workspace.todos?.length ?? 0,
-          todosDone: workspace.todos?.filter(todo => todo.done).length ?? 0,
           working,
           unread,
           /** The number of conversations that wait for you (see isWaiting) */
@@ -761,48 +757,6 @@ export function createAPI(services: Services) {
         touchWorkspace(workspace);
       });
       await notifyWorkspaceChanged(data.workspaceId);
-    },
-
-    /* The workspace's todo list. Changing it doesn't count as updating the workspace: its "Last update" stays */
-
-    /** All items of the workspace's todo list, done or not, in the order they were added */
-    async listTodos({ workspaceId }: { workspaceId: string }) {
-      return await listTodos(workspaceId);
-    },
-
-    /** Add an item to the end of the workspace's todo list. Returns its id */
-    async addTodo({ workspaceId, title }: { workspaceId: string; title: string }) {
-      checkNotArchived(getWorkspace(await readState(), workspaceId));
-      return await addTodo(workspaceId, title, "you");
-    },
-
-    /** Change a todo item's title, or mark it done or not done. What's left out stays as it is */
-    async updateTodo({ workspaceId, todoId, title, done }: { workspaceId: string; todoId: string; title?: string; done?: boolean }) {
-      if (title !== undefined && !title.trim())
-        throw new Error("A todo item needs a title");
-      await updateState(state => {
-        const workspace = getWorkspace(state, workspaceId);
-        checkNotArchived(workspace);
-        const todo = getTodo(workspace, todoId);
-        if (title !== undefined)
-          todo.title = title.trim();
-        if (done && !todo.done) {
-          todo.done = new Date().toISOString();
-          todo.doneBy = "you";
-        } else if (done === false) {
-          delete todo.done;
-          delete todo.doneBy;
-        }
-      });
-    },
-
-    async deleteTodo({ workspaceId, todoId }: { workspaceId: string; todoId: string }) {
-      await updateState(state => {
-        const workspace = getWorkspace(state, workspaceId);
-        checkNotArchived(workspace);
-        getTodo(workspace, todoId);
-        workspace.todos = workspace.todos!.filter(t => t.id !== todoId);
-      });
     },
 
     /* The work locations: the git checkouts Claude listed for a conversation (see worklocations.ts). Changing them
@@ -1187,7 +1141,7 @@ export function createAPI(services: Services) {
     },
 
     /** Archive a workspace that is done with (see getArchiveProblem). It is then read-only, along with everything in it:
-        its todo list and its conversations. The UI hides it unless archived workspaces are shown.
+        its settings and its conversations. The UI hides it unless archived workspaces are shown.
         It no longer counts for the waiting count, and its conversations are marked read */
     async archiveWorkspace({ workspaceId }: { workspaceId: string }) {
       const state = await readState();

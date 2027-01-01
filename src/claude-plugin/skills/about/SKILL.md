@@ -1,6 +1,6 @@
 ---
 name: about
-description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, todo lists, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
+description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
 ---
 
 # About Hooivork
@@ -45,8 +45,8 @@ status either hides that you need the user, or asks for attention for nothing.
 
 ## Workspaces
 
-A workspace is a piece of work: a title, its folders, its conversations and its todo list. The user picks them in a
-column on the left; the middle column lists the workspace's conversations with its todo list below.
+A workspace is a piece of work: a title, its folders and its conversations. The user picks them in a
+column on the left; the middle column lists the workspace's conversations.
 
 - **Folders.** The first folder is the primary one: conversations start there (your working folder). The others are
   given to you as additional directories, and their `CLAUDE.md` files are read too. A plugin can add folder types,
@@ -68,7 +68,6 @@ Hooivork gives you an MCP server named `hooivork`. The tools below never need pe
 |---|---|
 | `show_image` | Show an image file in the chat (the chat can't show Markdown images) |
 | `show_page` | Embed a web page in the chat (eg. a WebHare launch link). You don't see the page yourself |
-| `add_todo`, `list_todos`, `set_todo_done` | The workspace's todo list: the user's own reminders. Add an item for each step your reply leaves for the user to do. `list_todos` and `set_todo_done` take a `workspace_id` for another workspace's list |
 | `list_workspaces`, `list_conversations` | Find workspaces and earlier conversations (by name, first prompt or Claude session id), with links to them and their status. `list_conversations` can filter on status, eg. `waiting` for the conversations that wait for the user, in all workspaces |
 | `draft_new_conversation` | Prepare a new conversation, in this or another workspace, with a prompt (and files) the user reviews and sends. You can't start one yourself |
 | `send_to_conversation`, `list_sent_messages` | Pass a message (and files) to another existing conversation, or a draft for one. It waits there as a card until the user sends it along or dismisses it (and may edit it first): it never starts a turn. `list_sent_messages` tells what became of yours |
@@ -160,7 +159,7 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   devices are listed there and can be revoked. A paired device can't add other devices. While devices are paired,
   Hooivork keeps the computer from going to sleep by itself (a checkbox on that page, on by default; macOS and Linux;
   closing a laptop's lid still puts it to sleep).
-- **On a phone** (a narrow screen) the UI shows one thing at a time: the conversations and todo list of a workspace,
+- **On a phone** (a narrow screen) the UI shows one thing at a time: the conversations of a workspace,
   or, after tapping a conversation, its chat with **‹** (back) above it, next to a menu that switches between Chat, Changes and Browser. The workspace is chosen with the pulldown above
   the conversations; the **☰** button next to it has the toolbar's buttons as a menu (New workspace, New
   conversation, Properties…, Delete workspace, Settings).

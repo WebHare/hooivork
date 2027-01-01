@@ -103,7 +103,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `devices.ts` | The paired devices: pairing with a code and a number, and the session each device gets (see "Paired devices" below) |
 | `listeners.ts` | The extra addresses to listen on (the `listeners` setting, see settings.md): starting and stopping them |
 | `keepawake.ts` | Keeps this computer from going to sleep by itself while devices are paired (the `keepAwake` setting, see settings.md) |
-| `state.ts` | `workspaces.yml` and each workspace's `conversations.yml` and `todos.yml`: reading them (kept in memory), and updating them one update at a time |
+| `state.ts` | `workspaces.yml` and each workspace's `conversations.yml`: reading them (kept in memory), and updating them one update at a time |
 | `settings.ts` | `settings.yml`: the global settings (see settings.md) |
 | `accounts.ts` | Claude accounts: the configuration folder of a workspace and a conversation, and reading transcripts from the right folder (see "Accounts" in settings.md) |
 | `api.ts` | The API for the UI |
@@ -118,7 +118,7 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp`, which can also change them (reconnect, enable, disable, sign out, clear) |
 | `mcpsignin.ts` | Signs in to an MCP server from the MCP servers page of the settings: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `add_todo`, `list_todos`, `set_todo_done`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `about_hooivork`, `restart_hooivork` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `about_hooivork`, `restart_hooivork` |
 | `about.ts` | What runs (version, Node.js, data folder, start time), for the About page and the `about_hooivork` tool |
 | `inbox.ts` | Messages between conversations (`send_to_conversation`): `inbox.yml`, what the user does with them, the blocks Claude gets them in, and what the sender is told (see "Messages between conversations" in conversations.md) |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
@@ -127,7 +127,6 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `imagetool.ts` | `show_image`: loading the image |
 | `pagetool.ts` | `show_page`: checking the address (`src/shared/pages.ts`). The chat draws the page from the call (`src/client/chat/PageFrame.tsx`) |
 | `promptfiles.ts` | The files sent along with a message: checking them, storing them with the conversation and telling Claude their paths (see "Files in a message" in conversations.md) |
-| `todos.ts` | A workspace's todo list, for the API and Claude's todo tools |
 | `chatmodel.ts` | Turns a Claude transcript into chat items with HTML, with the work of its subagents below their Agent calls |
 | `tooldiff.ts` | The diff of an edit tool call (Edit, MultiEdit, Write), from its stored patch or its input, for the chat and the log |
 | `editpatches.ts` | Reads the patches of edit tool calls from a transcript file (also a subagent's), which the SDK leaves out |
@@ -210,7 +209,7 @@ entrypoints (see [commands.md](commands.md)).
 | `chatlog.ts` | Download log: saving a conversation's HTML log, replaceable by the VS Code host (see "The log in the workspace's folder" in conversations.md) |
 | `storedstate.ts`, `legacystorage.ts` | What is remembered in this browser (`localStorage`), and moving what was remembered under the old name UniCoder |
 
-The lists (`Grid`, and `ConversationList`, `TodoPane`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
+The lists (`Grid`, and `ConversationList`, `FolderList`, `CommitList`, `ChangedFiles` around it) are
 wrapped in `memo()`: they only render again when their props change. Selecting another conversation renders `App`
 several times (the selection, then the folders, the chat's first live state), and rendering every list along with it
 made switching slow. So whoever renders a list passes it stable props: callbacks from `useStableCallback`

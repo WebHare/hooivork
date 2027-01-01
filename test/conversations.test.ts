@@ -227,18 +227,6 @@ test("show_image is allowed without asking", async () => {
   assert.deepEqual(live.requests, []);
 });
 
-test("The todo tools are allowed without asking", async () => {
-  const answers: PermissionResult[] = [];
-  const { runner, convId } = await setup(async function* (turn) {
-    answers.push(await turn.ask("mcp__hooivork__add_todo", { title: "Deploy" }));
-    answers.push(await turn.ask("mcp__hooivork__list_todos", {}));
-    yield resultMessage();
-  });
-  const live = await until(runner, convId, ended);
-  assert.deepEqual(answers.map(a => a.behavior), ["allow", "allow"]);
-  assert.deepEqual(live.requests, []);
-});
-
 test("The work location tool is allowed without asking", async () => {
   let answer: PermissionResult | undefined;
   const { runner, convId } = await setup(async function* (turn) {

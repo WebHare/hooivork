@@ -7,7 +7,6 @@ export type { API };
 export type WorkspaceRow = Awaited<ReturnType<API["listWorkspaces"]>>[number];
 export type WorkspaceDetails = Awaited<ReturnType<API["getWorkspace"]>>;
 export type ConversationRow = Awaited<ReturnType<API["listConversations"]>>[number];
-export type TodoRow = Awaited<ReturnType<API["listTodos"]>>[number];
 /** A workspace folder, with what it resolves to or why it can't be resolved */
 export type FolderInfo = WorkspaceDetails["folders"][number];
 export type WorkFolderTypeInfo = Awaited<ReturnType<API["getWorkFolderTypes"]>>[number];

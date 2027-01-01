@@ -4,7 +4,7 @@
 
 /** What a chat item of role "tool" tells about its tool call */
 export interface ToolCallInfo {
-  /** The tool's name, eg. "Bash" or "mcp__hooivork__add_todo" */
+  /** The tool's name, eg. "Bash" or "mcp__hooivork__show_image" */
   name: string;
   /** The file it worked on, for the tools that edit files */
   file?: string;
