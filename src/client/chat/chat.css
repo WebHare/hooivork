@@ -1,5 +1,15 @@
 /* The chat of a Claude conversation (components/ChatPane.tsx). The HTML inside the items is rendered markdown */
 
+/* The find bar, if it is open, above the chat */
+.chatpane,
+.chatpane__view {
+  position: relative; /* for .find__ticks */
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .chat {
   position: relative; /* for the $ of each turn, at its right edge */
   flex: 1;
@@ -1085,4 +1095,155 @@
   outline-offset: 2px;
   border-radius: 6px;
   transition: outline-color 0.5s;
+}
+
+/* The find bar (components/FindBar.tsx) */
+.find {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bar);
+}
+
+.find__field {
+  display: flex;
+  flex: 1 1 200px;
+  align-items: center;
+  min-width: 0;
+  max-width: 460px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--control);
+
+  &:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: inherit;
+  }
+}
+
+.find__count {
+  padding: 0 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.find__count--none {
+  color: var(--error);
+}
+
+.find__case {
+  margin: 2px;
+  padding: 1px 6px;
+
+  &[aria-pressed="false"] {
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+  }
+}
+
+.find__step {
+  flex: none;
+  width: 28px;
+  padding: 3px 0;
+}
+
+.find__tools {
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.find__close {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+}
+
+html.phone {
+  /* Doesn't fit next to the rest: on a row of its own */
+  .find__tools {
+    order: 1;
+  }
+
+  .find__case {
+    padding: 3px 8px;
+  }
+
+  .find__step {
+    width: 36px;
+    padding: 6px 0;
+  }
+
+  .find__close {
+    padding: 6px 8px;
+    font-size: 20px;
+  }
+}
+
+/* The hits: painted over the text, the chat's HTML doesn't change */
+::highlight(find-hit) {
+  background: light-dark(#ffe58a, #6b5714);
+  color: light-dark(#1f1f1f, #fff);
+}
+
+::highlight(find-current) {
+  background: light-dark(#ff9632, #f08c1e);
+  color: #000;
+}
+
+/* How many hits are in something folded */
+summary[data-hits]::after {
+  content: attr(data-hits);
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: light-dark(#ffe58a, #6b5714);
+  color: light-dark(#1f1f1f, #fff);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Where the hits are in the whole conversation */
+.find__ticks {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.find__tick {
+  position: absolute;
+  right: 1px;
+  width: 7px;
+  height: 3px;
+  border-radius: 1px;
+  background: light-dark(#d9a800, #b8952a);
+}
+
+.find__tick--current {
+  z-index: 1;
+  height: 5px;
+  background: light-dark(#f07800, #ff9d3c);
 }

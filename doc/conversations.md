@@ -958,9 +958,39 @@ record of it). While its form is open the question itself isn't repeated in the 
   what you look at: the entry at the top of the view stays where it was. Entries that were drawn stay drawn (until
   you select another conversation), so the inline file viewer, open groups and selected text are never taken away.
   - A link to an item that isn't drawn yet (see "Links to conversations" in [ui.md](ui.md)) draws down to it first.
-  - The browser's find in page only finds what is drawn. So ⌘F (Ctrl+F) first draws all of the chat, keeping what
-    you look at in place, and then the browser opens its find bar. Where the page doesn't get the key (eg. VS Code's
-    webview handles it itself), find only sees what was drawn.
+  - Opening the find bar (below) draws all of the chat, keeping what you look at in place.
+
+### Find in the conversation
+
+The **find bar** (`components/FindBar.tsx`, the searching in `src/client/chat/find.ts`) searches the conversation you
+look at, above its chat.
+
+- **⌘F** (Ctrl+F except on a Mac, where that moves the cursor in a text field) opens it while the chat shows, and so
+  does the magnifying glass: at the right of the tabs, on a phone in the bar above the chat. The VS Code view has no
+  tabs, so only the key there. On the Changes and Browser tabs ⌘F is left to the browser. Pressed again in the bar's
+  field, it opens the browser's own find.
+- **Esc** closes it, in the bar or in the chat, and the focus goes back to where it was. So does ×, and selecting another
+  conversation. It opens again with the text you searched for last, selected (until the page is reloaded).
+- It searches **as you type**, in the whole conversation: all of the chat is drawn while the bar is open, also what
+  subagents did that you didn't open. Upper and lower case are the same, unless **Aa** is on. A hit can run through
+  bold text, links or code, but not from one paragraph, table cell or line break into the next.
+- The **number of hits** is in the field: "3 of 17", or "No hits" in red.
+- Hits in **tool calls** (the calls, their results and diffs, subagents, and the thinking grouped with them) aren't
+  counted in it: there are often so many that they hide the ones in the messages. A button shows their number, eg.
+  "+18 in tool calls", and includes them while it is on.
+- It starts at the last hit above the bottom of what you see, or else at the first one: a chat is mostly read from its
+  end. Typing on starts from the same place, until you scroll or go to another hit. **Enter** and ↑ go to the
+  **earlier** hit, ⇧Enter and ↓ to the later one, and round at the ends.
+- All hits are highlighted, the current one in another colour. It is scrolled into view where it isn't, also inside a
+  long tool result. Something **folded** shows the number of hits in it ("3 hits"). It opens when the current hit is in
+  it, and folds again when you go on to a hit elsewhere. When the bar closes, what is open for the current hit stays open.
+- Marks next to the scrollbar show where in the conversation the hits are.
+- While Claude works, new text is searched too. That doesn't scroll or change which hit is the current one.
+- The hits are painted with the CSS Custom Highlight API, so the chat's HTML (which React and the file viewer
+  replace) doesn't change for them. A browser without it still counts and goes to the hits. To stay fast with thousands
+  of hits (a single letter), only the 2000 around the current one are highlighted, and at most 500 marks are shown.
+- Not found: what isn't part of the conversation's text, such as the file viewer, embedded pages, text in images, and a
+  question or permission request that still waits for your answer.
 
 ### Context and prompt cache
 

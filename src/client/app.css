@@ -2517,6 +2517,23 @@ textarea {
   }
 }
 
+/* Opens the find bar (components/FindBar.tsx): at the right of the tabs, or on a phone in the bar above the chat */
+.find-button {
+  flex: none;
+  color: var(--muted);
+
+  svg {
+    display: block;
+  }
+
+  .conversation__tabs & {
+    margin: 0 0 3px auto;
+    padding: 4px 8px;
+    border: 0;
+    border-radius: 5px;
+  }
+}
+
 .conversation__view {
   display: flex;
   flex: 1;

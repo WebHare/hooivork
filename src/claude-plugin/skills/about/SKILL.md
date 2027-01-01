@@ -129,6 +129,9 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   message above that step too: you then have the context from before the compaction again.
 - **Subagents.** Each `Agent` call is a line in the chat that the user can open to see what the subagent did: its
   prompt, text, tool calls and diffs.
+- **Find in the conversation.** ⌘F (Ctrl+F) or the magnifying glass above the chat searches the whole conversation as
+  the user types, with the number of hits. Enter goes to the earlier hit, ⇧Enter to the later one. Hits in tool calls are
+  counted apart, and included with a button.
 - **Permission mode and model** can be changed per conversation below the message box. Permission requests and your
   `AskUserQuestion` questions show up in the chat.
 - **File links.** Links to files in the workspace's folders (relative path, `#L<line>`) open the file, its changes,

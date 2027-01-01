@@ -18,6 +18,7 @@ import { getConversationLink, hostOpensLinks, openConversationLink, takeChatAnch
 import { useSettings } from "../settings.ts";
 import { socket } from "../socket.ts";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
+import { FindBar } from "./FindBar.tsx";
 import { RequestCard } from "./RequestCard.tsx";
 import { TurnUsageBadge } from "./TurnUsageBadge.tsx";
 import { PageFrame } from "../chat/PageFrame.tsx";
@@ -38,13 +39,14 @@ function describeActivity(activity: string) {
     `onChangeKey` gets a key that changes after each tool use (the transcript changed) and when Claude waits for the
     user (a question or a permission request, or the turn ends): then what changed in the files may have changed.
     `onContext` gets the conversation's context and prompt cache stats whenever they change (null before the first
-    response), and whether a turn runs */
+    response), and whether a turn runs. `findRequest` shows the find bar while it isn't 0; increase it to put the focus
+    in its field. `onFindClose`: the user closed it */
 /** Whether the page comes from a backend on this machine (the browser on localhost, or the Electron app): only then
     can it show a file in the file manager here */
 const backendIsLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const revealLabel = /Mac/.test(navigator.platform) ? "Show in Finder" : /Win/.test(navigator.platform) ? "Show in Explorer" : "Show in folder";
 
-export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { workspaceId: string; convId: string; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
+export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { workspaceId: string; convId: string; findRequest?: number; onFindClose?: () => void; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [context, setContext] = useState<ContextStats | null>(null);
   const [turns, setTurns] = useState<TurnUsage[]>([]);
@@ -70,6 +72,9 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
   const [highlighted, setHighlighted] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  /** The strip next to the scrollbar that shows where the find bar's hits are */
+  const findTicks = useRef<HTMLDivElement>(null);
+  const finding = findRequest > 0;
   const stickToBottom = useRef(true);
   /** Which entries are drawn: from the bottom up, see chat/bottomup.ts */
   const bottomUp = useBottomUp({ count: entries.length, ready: loaded, resetKey: convId, scroller, content, sticksToBottom: () => stickToBottom.current });
@@ -197,6 +202,21 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
     if (stickToBottom.current && scroller.current)
       scroller.current.scrollTop = scroller.current.scrollHeight;
   }, [items, live]);
+
+  //The find bar takes some height: a chat at the bottom stays there
+  useLayoutEffect(() => {
+    if (stickToBottom.current && scroller.current)
+      scroller.current.scrollTop = scroller.current.scrollHeight;
+  }, [finding]);
+
+  /** Find searches what is drawn, so while its bar is there everything is. It starts when that's done, and what you
+      look at is back in its place */
+  const [findReady, setFindReady] = useState(false);
+  useLayoutEffect(() => {
+    if (finding && loaded)
+      bottomUp.showAll();
+    setFindReady(finding && loaded && bottomUp.first === 0);
+  }, [finding, loaded, bottomUp.first, bottomUp.showAll]);
 
   useEffect(() => () => {
     viewer.current?.dispose();
@@ -372,14 +392,14 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
   }
 
   /** An Agent call: its line, that you can expand to what its subagent did. Drawn by React, so it stays open while the
-      subagent works. Its items are only drawn while it is open */
+      subagent works. Its items are only drawn while it is open, or to find text in them */
   function renderSubagent(item: ChatItem, subagent: NonNullable<ChatItem["subagent"]>) {
     const openKey = `agent-${item.key}`;
     const open = openGroups.has(openKey);
     return <details key={item.key} data-key={item.key} className={`chat__item chat__item--tool chat__subagent chat__subagent--${subagent.status}${item.key === highlighted ? " chat__item--highlighted" : ""}`}
       open={open} onToggle={event => toggleGroup(openKey, event.currentTarget.open)}>
       <summary dangerouslySetInnerHTML={{ __html: item.html }} />
-      {open && <div className="chat__subagent-items">
+      {(open || finding) && <div className="chat__subagent-items">
         {toEntries(subagent.items).map(entry => isToolGroup(entry) ? renderGroup(entry) : renderItem(entry))}
       </div>}
     </details>;
@@ -425,24 +445,30 @@ export function ChatPane({ workspaceId, convId, onSuggestion, onFork, onCancelQu
   }
 
   return (
-    <div className="chat" ref={scroller} onScroll={onScroll}>
-      <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
-        {renderEntries()}
-        {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" data-partial="thinking" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
-        {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" data-partial="text" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
-        {live?.requests.map(request => <RequestCard key={request.id} workspaceId={workspaceId} convId={convId} request={request} />)}
-        {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
-        {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
-          {onCancelQueued && <button className="chat__queued-cancel" title="Cancel this message and put it back in the message box" aria-label="Cancel this message" onClick={() => onCancelQueued(message.id)}>✕</button>}
-          {message.text}
-          {message.images + message.files > 0 && <div className="chat__images-note">📎 {[
-            message.images > 0 && (message.images === 1 ? "1 image" : `${message.images} images`),
-            message.files > 0 && (message.files === 1 ? "1 file" : `${message.files} files`)
-          ].filter(Boolean).join(", ")}</div>}
-        </div>)}
-        {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
+    <div className="chatpane">
+      {finding && <FindBar key={convId} content={content} scroller={scroller} ticks={findTicks} ready={findReady} focusRequest={findRequest} onClose={() => onFindClose?.()} />}
+      <div className="chatpane__view">
+        <div className="chat" ref={scroller} onScroll={onScroll}>
+          <div className="chat__content" ref={content} onClick={onContentClick} onContextMenu={onContentContextMenu}>
+            {renderEntries()}
+            {showThinking && live?.partialThinkingHtml && <div className="chat__item chat__item--thinking chat__partial" data-partial="thinking" dangerouslySetInnerHTML={{ __html: live.partialThinkingHtml }} />}
+            {live?.partialHtml && <div className="chat__item chat__item--assistant chat__partial" data-partial="text" dangerouslySetInnerHTML={{ __html: live.partialHtml }} />}
+            {live?.requests.map(request => <RequestCard key={request.id} workspaceId={workspaceId} convId={convId} request={request} />)}
+            {live?.running && !live.requests.length && <div className="chat__status">{describeActivity(live.activity)}</div>}
+            {live?.queued.map(message => <div key={message.id} className="chat__item chat__item--user chat__item--queued" title="Claude reads this when it's done with its current step">
+              {onCancelQueued && <button className="chat__queued-cancel" title="Cancel this message and put it back in the message box" aria-label="Cancel this message" onClick={() => onCancelQueued(message.id)}>✕</button>}
+              {message.text}
+              {message.images + message.files > 0 && <div className="chat__images-note">📎 {[
+                message.images > 0 && (message.images === 1 ? "1 image" : `${message.images} images`),
+                message.files > 0 && (message.files === 1 ? "1 file" : `${message.files} files`)
+              ].filter(Boolean).join(", ")}</div>}
+            </div>)}
+            {(live?.error || error) && <div className="chat__error">{live?.error || error}</div>}
+          </div>
+          {menu && <ContextMenu position={menu.position} onClose={closeMenu} items={menu.items} />}
+        </div>
+        <div className="find__ticks" ref={findTicks} aria-hidden="true" />
       </div>
-      {menu && <ContextMenu position={menu.position} onClose={closeMenu} items={menu.items} />}
     </div>
   );
 }
