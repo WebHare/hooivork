@@ -62,6 +62,7 @@ import { browsers } from "./browser.ts";
 import type { BrowserState } from "../shared/browser.ts";
 import { archivable, archiveConversation, dismissable, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey } from "./convstatus.ts";
 import { getLeftNote, markLeftTold, openLeftItems, setLeftOutcome, splitLeftNote, untellLeft, type LeftOutcome } from "./leftforuser.ts";
+import { deriveTasks, type ClaudeTask } from "./claudetasks.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 
@@ -815,7 +816,7 @@ export function createAPI(services: Services) {
 
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
-    async getChat({ workspaceId, convId }: { workspaceId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null; turns: TurnUsage[] }> {
+    async getChat({ workspaceId, convId }: { workspaceId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null; turns: TurnUsage[]; tasks: ClaudeTask[] }> {
       const state = await readState();
       const conv = getConversation(state, workspaceId, convId);
       const folders = await getConversationFolders(getWorkspace(state, workspaceId), conv);
@@ -845,7 +846,9 @@ export function createAPI(services: Services) {
         if (first && items.findLast(found => found.role === first.role)?.html !== first.html)
           items.push(...pendingItems);
       }
-      return { convId, transcriptVersion: live.transcriptVersion, items, context, turns };
+      //Claude's own task list, as the current session's transcript has it (see claudetasks.ts). A session that
+      //started from a summary has a list of its own
+      return { convId, transcriptVersion: live.transcriptVersion, items, context, turns, tasks: deriveTasks(current) };
     },
 
     /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is

@@ -183,6 +183,25 @@ Whether the message box suggests what you'll send next, as its placeholder (see 
 - It applies when a conversation starts Claude Code: from its next turn on, not to a turn that is running or that
   background tasks keep going. A suggestion that is already shown stays until the next turn.
 
+## Claude's task list (`claudeTasks`)
+
+Whether Claude may keep a task list of its own work in a conversation, which Hooivork shows above the message box
+(see "Claude's task list" in [conversations.md](conversations.md)). It is Claude's progress, to read; the steps that
+are yours to do ("Left for you") don't depend on it.
+
+| Value | Effect |
+|---|---|
+| `false` (default) | Claude Code is started without its task tools: `TaskCreate`, `TaskGet`, `TaskList`, `TaskUpdate` and `TodoWrite` are disallowed, and `CLAUDE_CODE_ENABLE_TODO_TOOLS` isn't passed on, also not when the environment that started Hooivork has it |
+| `true` | Claude Code is started with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, so Claude has the task tools, and the conversation shows a bar "Tasks 3/7" while Claude has tasks |
+
+- It's the fourth checkbox under **Chat** on the General page: "Let Claude keep a task list of its own work, shown
+  above the message box", with a hint that it is Claude's progress to read, that it applies from a conversation's
+  next turn on, and that the steps that are yours are under "Left for you".
+- It applies when a conversation starts Claude Code: from its next turn on, not to a turn that is running or that
+  background tasks keep going.
+- Turning it off doesn't hide a list a conversation already has: the bar follows the transcript. Claude just can't
+  change it anymore.
+
 ## Accounts (`accounts`)
 
 Hooivork can work with more than one Claude account, eg. one of your employer and a personal one. Each account is

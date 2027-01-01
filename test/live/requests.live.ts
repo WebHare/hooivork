@@ -380,6 +380,53 @@ test("Claude leaves a step only the user can do with leave_for_user, and not wha
   assert.deepEqual((await left(nothing)).leftForUser, [], `nothing is left for the user: ${JSON.stringify(nothing.texts)}`);
 });
 
+test("With the setting claudeTasks Claude keeps a task list that the chat reports, and without it Claude Code has no task tools", { timeout: 3 * turnTimeout }, async () => {
+  const { updateSettings } = await import("../../src/server/settings.ts");
+  const { getTaskToolOptions, taskToolNames } = await import("../../src/server/claudetasks.ts");
+  const { getClaudeEnv } = await import("../../src/server/claude.ts");
+  const { findConversation, readState } = await import("../../src/server/state.ts");
+  await updateSettings({ claudeTasks: true });
+  let sessionId = "";
+  let cwd = "";
+  try {
+    //The list is read from the transcript, so the session is kept
+    const keeping = await start(
+      "A test of your task list. Do exactly this and nothing else: call TaskCreate twice, with the subjects 'Alpha' and 'Beta' (load the tool with ToolSearch "
+      + "first if you have to). Then call TaskUpdate to set the status of the first one to in_progress. Then reply with only the word ok.", true);
+    cwd = keeping.cwd;
+    const done = await keeping.wait("the end of the turn", l => !l.running);
+    assert.equal(done.error, "");
+    sessionId = findConversation(await readState(), keeping.convId)?.sessionId ?? "";
+    const { tasks } = await keeping.api.getChat({ workspaceId: keeping.workspaceId, convId: keeping.convId });
+    assert.deepEqual(tasks.map(task => [task.subject, task.status]), [["Alpha", "in_progress"], ["Beta", "pending"]], `Claude did ${JSON.stringify(keeping.texts)}`);
+  } finally {
+    await updateSettings({ claudeTasks: false });
+    if (cwd)
+      removeTranscripts(cwd);
+    if (sessionId) //Claude Code keeps the tasks themselves per session
+      rmSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "tasks", sessionId), { recursive: true, force: true });
+  }
+
+  //Without the setting: a model that has the task tools by itself loses them. Only the tool list is looked at: the
+  //turn is stopped before Claude answers
+  const abort = new AbortController;
+  const options = getTaskToolOptions(false, { ...getClaudeEnv(), CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" });
+  let tools: string[] | null = null;
+  try {
+    for await (const msg of sdkQuery({ prompt: "Reply with only the word hi.", options: { cwd: home, model: "claude-haiku-4-5", persistSession: false, settingSources: [], env: options.env, disallowedTools: options.disallowedTools, abortController: abort } })) {
+      if (msg.type === "system" && msg.subtype === "init") {
+        tools = msg.tools;
+        abort.abort();
+      }
+    }
+  } catch (e) {
+    if (!tools) //stopping it throws
+      throw e;
+  }
+  assert.ok(tools?.includes("Read"), `expected the list of tools, got ${JSON.stringify(tools)}`);
+  assert.deepEqual(tools!.filter(name => taskToolNames.includes(name) || name === "TodoWrite"), []);
+});
+
 test("Claude reports a turn that waits for the user with report_open_question, and still writes its reply", { timeout: 2 * turnTimeout }, async () => {
   //The runner has no classifier here (a query is given): the question can only come from Claude's own report.
   //Haiku often ignores the tool (it just asks in its text), so this test uses Sonnet unless a model is chosen

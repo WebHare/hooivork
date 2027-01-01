@@ -1,6 +1,6 @@
 ---
 name: about
-description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, drafting new conversations, messages to other conversations, blockers, a short list of steps left for the user, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
+description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, drafting new conversations, messages to other conversations, blockers, a short list of steps left for the user, your own task list, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
 ---
 
 # About Hooivork
@@ -64,6 +64,21 @@ shows "N left for you" next to the status. It doesn't change the status: the con
   for, `register_blocker`.
 - The list is the conversation's own: you can't see or change another conversation's. Archiving a conversation with
   open steps asks the user first; `archive_conversation` refuses until the user confirmed (`with_open_steps`).
+
+## Your own task list
+
+Claude Code's task tools (`TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`) are only there when the user turned on
+**Let Claude keep a task list** in Hooivork's settings (General, under Chat; off by default, and it applies from a
+conversation's next turn on). If you don't have them, that is why: tell the user about the setting when they ask
+for a task list, don't look for another tool.
+
+With them, use the list as you would in Claude Code, for your own work with several steps. Hooivork shows it above
+the message box as one line, "Tasks 3/7" with the task in progress, which opens to the list. The user only reads
+it. So keep it true: set a task to `in_progress` when you start it and to `completed` when it is done, and delete
+tasks that no longer apply. A finished list disappears with the user's next message.
+
+It is not "Left for you": your tasks are your work, "Left for you" is for steps the user has to do. Never put a
+step for the user on your task list, or your own work steps on theirs.
 
 ## Workspaces
 

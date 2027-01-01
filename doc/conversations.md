@@ -9,7 +9,7 @@ Each message starts Claude Code through the Agent SDK's `query()` (`src/server/c
 Code still runs for the conversation (see background tasks below):
 
 ```ts
-query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessages: true, promptSuggestions, abortController, canUseTool, env, mcpServers, model?, permissionMode? } })
+query({ prompt: messages, options: { cwd, resume: sessionId, includePartialMessages: true, promptSuggestions, abortController, canUseTool, env, disallowedTools?, mcpServers, model?, permissionMode? } })
 ```
 
 - `ConversationRunner` keeps per conversation: `running`, the `partial` text of the assistant message that is
@@ -852,7 +852,8 @@ record of it). While its form is open the question itself isn't repeated in the 
   Claude's, question, image or notice) is shown as one line you can expand, with a summary of what they did, eg.
   "Read 3 files, searched 2 times, edited App.tsx, chat.css, ran 1 command" (`src/shared/toolgroups.ts`):
   - The kinds are named in the order they were first used. Edits name the files (their base names, at most 3,
-    then "and N more"). Tools without a description of their own (eg. MCP tools) are "used N other tools".
+    then "and N more"). Claude's calls for its own task list are "updated its tasks" (see "Claude's task list").
+    Tools without a description of their own (eg. MCP tools) are "used N other tools".
   - If calls in the group failed, the summary says so in red ("· 1 failed"), so failures stay visible.
   - A single tool call stays a line of its own. Expanded, a group shows its calls, each of which can be expanded
     in turn to show its result.
@@ -1623,11 +1624,80 @@ Moving the conversation to another workspace moves these along; removing it dele
 A conversation with blockers that aren't handled can't be archived (by you or by Claude): Blocked, Unblocked and
 Has a question aren't Done.
 
+## Claude's task list
+
+On longer work Claude Code lets Claude keep a list of what it is doing: tasks it makes (`TaskCreate`), starts and
+finishes (`TaskUpdate`). With the setting `claudeTasks` (off by default, see [settings.md](settings.md)) Claude has
+those tools in Hooivork's conversations, and Hooivork shows the list.
+
+It is **Claude's progress on its own work**: you read it, you can't change it, and nothing in it waits for you. The
+steps that are yours to do are a different list, "Left for you" (below). Neither is a todo list of the workspace.
+
+### The tools
+
+`getTaskToolOptions` in `claudetasks.ts` turns the setting into options for each Claude Code process of a
+conversation (`runProcess`), so a change applies when Claude Code next starts for the conversation: from its next
+turn on, not to a turn that runs or that background tasks keep going.
+
+- **On**: the process gets `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`. Newer models only have `TaskCreate`, `TaskGet`,
+  `TaskList` and `TaskUpdate` with it; older ones (eg. Haiku 4.5) have them anyway.
+- **Off**: those four and `TodoWrite` (the older tool for such a list) are taken away with the SDK's
+  `disallowedTools`, because older models have them without the variable. The variable is also left out of the
+  process' environment, so one in the environment that started Hooivork doesn't turn the list on.
+- `TaskStop`, `TaskOutput` and `Task`/`Agent` are never touched: they are about background tasks and subagents.
+- Blocker checks and the summarizer are other Claude Code processes, with tools of their own: they have no task list.
+
+### Where the list comes from
+
+Hooivork stores nothing. `deriveTasks` (`claudetasks.ts`) works the list out from the calls of those tools in the
+transcript of the conversation's current session, and `getChat` returns it as `tasks` with the chat items. The chat
+fetches again whenever the transcript changes (`transcriptVersion`), so the list follows a turn as it runs, and is
+the same after a reload or a restart of the backend.
+
+- `TaskCreate` adds a task, with the `subject` and `activeForm` of the call and the id from its result ("Task #3
+  created successfully: …", or the id Claude Code stored with the result). New tasks are to do (`pending`).
+- `TaskUpdate` changes a task's status (`pending`, `in_progress`, `completed`), subject or activeForm. The status
+  `deleted` takes it off the list: a **deleted task** isn't shown or counted.
+- `TaskList`'s result is the list as Claude Code has it: the derived list follows it, in case it had drifted.
+- Only calls that **succeeded** count: not one whose result is an error or says the task wasn't found, and not one
+  without a result yet. An update of a task that isn't on the list is ignored.
+- **Subagents** keep a list of their own: their calls (messages with a `parent_tool_use_id`, and their own
+  transcripts) aren't mixed into Claude's.
+- **All done.** When every task is completed the bar says so, and stays for the rest of that turn and after it, so
+  you see that the work was finished. It goes with the next message you send (or a notice that comes in): the list is
+  over. A list with tasks left stays, also over your messages.
+- **Several lists in a row.** After a finished list went, the next `TaskCreate` starts a new one. A new task whose id
+  is on the list already also starts a new one: Claude Code began again at #1.
+- **A fork** has the transcript up to the fork point, so it shows the list as it was there. Claude Code keeps the
+  tasks themselves per session, and the fork is a new session without them: when Claude makes a task in the fork it
+  is #1 again, and the bar starts a new list.
+- **Compaction** changes nothing: the list is derived from the whole transcript of the session, including what was
+  compacted, and Claude Code keeps its tasks.
+- **`/resume-after-summary`** starts a new session, which has no tasks: the bar is gone until Claude makes new ones.
+  The calls of the earlier sessions stay in the chat.
+- Conversations from before this, with `TodoWrite` calls, show no bar.
+
+### Showing it
+
+- **The bar** (`TaskBar.tsx`) is above the message box, above the blockers and "Left for you": one compact line
+  "Tasks 3/7" (completed / all) with the task Claude works on (its `activeForm`, else its subject), cut off with an
+  ellipsis when it doesn't fit. Without a task in progress it shows "next: \<the first task to do\>", or "all
+  done". No tasks, no bar.
+- **Opened** (click the line) it lists the tasks in Claude's order: ✓ done (greyed), ▸ in progress (bold), ○ to do.
+  A long subject wraps, and the list scrolls when it is long (at most 30% of the pane). It is closed again when you
+  select another conversation. There is nothing else to click: the list is read-only.
+- **In the chat** a task call is a tool call like any other, with the task's subject (`TaskCreate`) or its number
+  and new status (`TaskUpdate`). In a group of tool calls they are summarized as "updated its tasks", however many
+  there are (`shared/toolgroups.ts`).
+- The same components show it in the VS Code view and on a phone.
+- It changes no status, count or notification.
+
 ## Left for you
 
 When Claude finishes, some steps are often left that only you can do: store a secret in your password manager,
 rotate a credential, run a command on a server Claude can't reach. They are easy to lose in a long reply. **Left
-for you** is a short list of such steps, per conversation, shown above its message box until you handle them.
+for you** is a short list of such steps, per conversation, shown above its message box until you handle them. It
+is not Claude's own task list (above), which is Claude's progress on its own work.
 
 It replaces the todo lists workspaces had until January 2027. Those failed because Claude added far more items than
 anyone ticked off, so everything here is meant to keep the list short: it belongs to one conversation, strict
@@ -1749,6 +1819,11 @@ The steps are stored with their conversation (`leftForUser` in `conversations.ym
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
   checkpoints of files and its todo list don't carry over to the new
   session, and background tasks can't either: the command is refused while they run.
+- Claude's task list that Claude stopped keeping up (tasks left that it never finishes) stays above the message box
+  as its one line: Hooivork can't tell that it was abandoned. It goes when the conversation goes on in a new session
+  (`/resume-after-summary`) or Claude starts a new list.
+- The task list is worked out from the transcript. If Claude Code changes how it words the results of its task
+  tools, tasks may be missed until `deriveTasks` follows (a live test checks it with the real Claude).
 - Steps left for you are only visible in their own conversation and as a count in its row: there is no list of
   them across conversations or workspaces. That is on purpose, see "Left for you".
 - Stop drops the messages sent while Claude works that it hasn't read yet, instead of putting them back in the

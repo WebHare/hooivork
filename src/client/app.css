@@ -2209,6 +2209,104 @@ textarea {
   background: light-dark(#fff6dc, #3a3220);
 }
 
+/* Claude's own task list in a conversation, above its blockers (components/TaskBar.tsx): one line, until opened */
+.taskbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 3px;
+  padding-bottom: 3px;
+  max-height: 30%;
+  font-size: 12px;
+}
+
+.taskbar__summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* On a phone buttons are padded for a finger: the line keeps its height there, but starts where the list does */
+.taskbar .taskbar__summary {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.taskbar__toggle {
+  flex: none;
+  width: 1.4em;
+  text-align: center;
+  color: var(--muted);
+}
+
+.taskbar__title {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.taskbar__now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.taskbar__now--active {
+  color: inherit;
+}
+
+.taskbar__list {
+  margin: 0;
+  padding: 0 0 2px;
+  list-style: none;
+  overflow: auto;
+}
+
+.taskbar__task {
+  display: flex;
+  gap: 6px;
+  padding: 1px 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.taskbar__mark {
+  flex: none;
+  width: 1.4em;
+  text-align: center;
+  color: var(--muted);
+}
+
+.taskbar__task--completed {
+  color: var(--muted);
+}
+
+.taskbar__task--completed .taskbar__mark {
+  color: light-dark(#2e7d32, #6cc070);
+}
+
+.taskbar__task--in_progress {
+  font-weight: 600;
+}
+
+.taskbar__task--in_progress .taskbar__mark {
+  color: var(--accent);
+}
+
 /* The steps Claude left for you in a conversation, below its blockers (components/LeftForYouBar.tsx) */
 .leftforyou {
   display: flex;

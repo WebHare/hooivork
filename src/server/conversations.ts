@@ -19,6 +19,7 @@ import { findConversation, getConversation, getWorkspace, readState, touchWorksp
 import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests.ts";
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
+import { getTaskToolOptions } from "./claudetasks.ts";
 import { getResultContextWindow } from "./contextstats.ts";
 import { loadModels, recordContextWindows } from "./models.ts";
 import { readSubagentTranscripts, readTranscript, readWholeTranscript } from "./chatmodel.ts";
@@ -846,6 +847,9 @@ export class ConversationRunner extends EventEmitter {
       //register_blocker tells Claude which MCP tools a blocker check may use
       const checkMcpTools = settings?.blockerTools ?? [];
       proc.bypassAllowed = permissionMode === "bypassPermissions";
+      //Claude's own task list, only with the setting claudeTasks (see claudetasks.ts)
+      const taskTools = getTaskToolOptions(settings?.claudeTasks ?? defaultSettings.claudeTasks,
+        { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" });
       const messages = this.query({
         prompt: proc.input,
         options: {
@@ -862,7 +866,8 @@ export class ConversationRunner extends EventEmitter {
           //Hooivork's own skills, eg. hooivork:about (see src/claude-plugin)
           plugins: [hooivorkClaudePlugin],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
-          env: { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          env: taskTools.env,
+          ...(taskTools.disallowedTools.length ? { disallowedTools: taskTools.disallowedTools } : {}),
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), runner: this, checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries

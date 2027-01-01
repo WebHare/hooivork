@@ -147,7 +147,11 @@ export function renderPageCard(page: PageInfo) {
 
 /** One line describing a tool call, eg "Bash: npm test" */
 function describeToolUse(name: string, input: Record<string, unknown> = {}) {
-  const detail = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
+  //Claude's task list: what the task is, or which one changes and how
+  const task = name === "TaskCreate" ? input.subject
+    : name === "TaskUpdate" || name === "TaskGet" ? [`#${String(input.taskId ?? "")}`, input.status, input.subject].filter(part => typeof part === "string" && part).join(" ")
+    : undefined;
+  const detail = task ?? input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
   const text = typeof detail === "string" ? detail : Object.keys(input).length ? JSON.stringify(input) : "";
   const short = text.length > 200 ? text.slice(0, 200) + "…" : text;
   return `<span class="tool__name">${escapeHTML(name)}</span>${short ? ` <code>${escapeHTML(short)}</code>` : ""}`;

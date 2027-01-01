@@ -44,6 +44,8 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
   changes and diffs, including the worktrees Claude makes.
 - **A chat for Claude** with questions and permission requests ("Always allow" included), messages while Claude
   works, model and permission mode, and forking from any of your messages.
+- **Claude's task list**: if you turn it on in the settings, Claude keeps a list of its own work and the conversation
+  shows its progress ("Tasks 3/7") above the message box.
 - **Drafts**: every conversation keeps its unsent message, and Claude can draft a new conversation for you, in any
   workspace, that you send when you like.
 - **A browser per conversation**: Claude opens and drives a real Chrome page (clicks, console, network requests),

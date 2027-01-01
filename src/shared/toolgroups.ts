@@ -92,7 +92,9 @@ const kinds: Array<{ tools: string[]; describe: (count: number, files: string[])
   { tools: ["WebSearch"], describe: count => plural(count, "searched the web", "searched the web # times") },
   { tools: ["WebFetch"], describe: count => plural(count, "fetched 1 page", "fetched # pages") },
   { tools: ["Agent", "Task"], describe: count => plural(count, "started 1 agent", "started # agents") },
-  { tools: ["TodoWrite"], describe: () => "updated its plan" }
+  { tools: ["TodoWrite"], describe: () => "updated its plan" },
+  //Claude's own task list (see server/claudetasks.ts). Not TaskStop and TaskOutput: those are about background tasks
+  { tools: ["TaskCreate", "TaskUpdate", "TaskGet", "TaskList"], describe: () => "updated its tasks" }
 ];
 
 /** A summary of tool calls, in the order the kinds were first used, eg. "Read 3 files, edited App.tsx, ran 1 command" */
