@@ -1015,10 +1015,10 @@ export function createAPI(services: Services) {
       checkNotArchived(getWorkspace(state, workspaceId));
       if (!conv.sessionId)
         throw new Error("Only a conversation that has started can be forked");
-      const { text, previousId } = await findForkPoint(conv.sessionId, conv.cwd, messageId, conv.claudeConfigDir);
+      const { text, sessionId: forkedSession, previousId, summaryResumes } = await findForkPoint(conv, messageId);
       const name = `${conv.name} (fork)`;
       //Forking from the first message: there is no history to copy, the fork starts a new session when you send
-      const sessionId = previousId ? (await forkSession(conv.sessionId, { dir: conv.cwd, upToMessageId: previousId, title: name }, conv.claudeConfigDir)).sessionId : "";
+      const sessionId = previousId ? (await forkSession(forkedSession, { dir: conv.cwd, upToMessageId: previousId, title: name }, conv.claudeConfigDir)).sessionId : "";
 
       const newConvId = newConversationId();
       await updateState(state => {
@@ -1035,7 +1035,9 @@ export function createAPI(services: Services) {
           //The fork's transcript is a copy in the same account's folder
           ...(conv.claudeConfigDir ? { claudeConfigDir: conv.claudeConfigDir } : {}),
           ...(conv.permissionMode ? { permissionMode: conv.permissionMode } : {}),
-          ...(conv.model ? { model: conv.model } : {})
+          ...(conv.model ? { model: conv.model } : {}),
+          //The sessions before it aren't copied: both conversations only read them
+          ...(sessionId && summaryResumes.length ? { summaryResumes } : {})
         });
         touchWorkspace(workspace);
       });

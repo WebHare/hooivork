@@ -9,7 +9,7 @@ import { openQuestionToolName, showImageToolName, showPageToolName } from "./too
 import { getOwnHosts } from "./config.ts";
 import { getPageInfo, type PageInfo } from "../shared/pages.ts";
 import { loadModels } from "./models.ts";
-import { getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
+import { getAppliedResumes, getConversationSessions, parseResumePrompt, type ConversationSession, type StoredUsage, type SummaryResume } from "./summaryresume.ts";
 import { getContextStats } from "./contextstats.ts";
 import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
 import { readEditPatches, type EditPatches } from "./editpatches.ts";
@@ -348,9 +348,8 @@ export async function getChatItems(sessionId: string, cwd: string, pending: Read
 
 /** The chat items of a whole conversation, from the transcripts of its sessions (oldest first, see
     getConversationSessions): of the sessions that were summarized (/resume-after-summary), then of its current one,
-    each starting with the step of the summary it started from. The messages of the earlier sessions are only shown:
-    they can't be forked from. Each session's `subagents` are its subagent transcripts (see readSubagentTranscripts).
-    `active`: whether Claude Code runs for the conversation, so its current session's subagents can still be working.
+    each starting with the step of the summary it started from. Each session's `subagents` are its subagent
+    transcripts (see readSubagentTranscripts). `active`: whether Claude Code runs for the conversation, so its current session's subagents can still be working.
     Call loadModels() first, for the context in the steps */
 export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession & { messages: readonly TranscriptMessage[]; subagents?: ReadonlyArray<readonly TranscriptMessage[]> }>, pending: ReadonlySet<string> = new Set, folders: readonly string[] = [], active = false): ChatItem[] {
   return sessions.flatMap((session, idx) => {
@@ -359,8 +358,7 @@ export function sessionsToChatItems(sessions: ReadonlyArray<ConversationSession 
       contextBefore: getContextTokens(sessions[idx - 1].messages),
       contextAfter: getFirstTurnContextTokens(session.messages)
     };
-    const items = messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step, getSubagents(session.subagents ?? [], active && session.current));
-    return session.current ? items : items.map(({ messageId, ...item }) => item);
+    return messagesToChatItems(session.messages, session.current ? pending : new Set, folders, step, getSubagents(session.subagents ?? [], active && session.current));
   });
 }
 
@@ -613,18 +611,27 @@ function getUserText(msg: TranscriptMessage) {
   return (content ?? []).filter(block => block.type === "text" && block.text?.trim()).map(block => block.text!.trim()).join("\n\n");
 }
 
-/** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`,
-    and the id of the transcript entry just before it (`previousId`, null if it is the first message: the fork then
-    starts without history). Also a message from before a compaction: the fork then has the context Claude had at that
-    point. Throws if it isn't a message you typed in the session */
-export async function findForkPoint(sessionId: string, cwd: string, messageId: string, configDir?: string): Promise<{ text: string; previousId: string | null }> {
-  const messages = (await readWholeTranscript(sessionId, cwd, configDir)).filter(msg => !msg.parent_tool_use_id);
-  const idx = messages.findIndex(msg => msg.uuid === messageId);
-  const msg = messages[idx];
-  if (!msg || msg.type !== "user" || msg.compaction || isNotFromUser(msg))
-    throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
-  const text = getUserText(msg);
-  if (!text)
-    throw new Error("This message has no text to send again");
-  return { text, previousId: messages[idx - 1]?.uuid ?? null };
+/** Where to fork a conversation to send one of your messages again: the text of the message with id `messageId`, the
+    session it is in (`sessionId`: the current one, or one that /resume-after-summary summarized), and the id of the
+    transcript entry just before it (`previousId`, null if it is the first message: the fork then starts without
+    history). `summaryResumes`: the summaries the conversation went on from before that session, for the fork to have
+    the same history. Also a message from before a compaction: the fork then has the context Claude had at that point.
+    Throws if it isn't a message you typed in the conversation */
+export async function findForkPoint(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, messageId: string): Promise<{ text: string; sessionId: string; previousId: string | null; summaryResumes: SummaryResume[] }> {
+  const sessions = getConversationSessions(conv);
+  for (let sessionIdx = sessions.length - 1; sessionIdx >= 0; --sessionIdx) { //most likely a recent message
+    const { sessionId } = sessions[sessionIdx];
+    const messages = (await readWholeTranscript(sessionId, conv.cwd, conv.claudeConfigDir)).filter(msg => !msg.parent_tool_use_id);
+    const idx = messages.findIndex(msg => msg.uuid === messageId);
+    if (idx < 0)
+      continue;
+    const msg = messages[idx];
+    const text = getUserText(msg);
+    if (msg.type !== "user" || msg.compaction || isNotFromUser(msg) || parseResumePrompt(text) !== null)
+      break;
+    if (!text)
+      throw new Error("This message has no text to send again");
+    return { text, sessionId, previousId: messages[idx - 1]?.uuid ?? null, summaryResumes: getAppliedResumes(conv).slice(0, sessionIdx) };
+  }
+  throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
 }

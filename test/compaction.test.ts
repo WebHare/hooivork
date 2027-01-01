@@ -106,7 +106,7 @@ test("a message from before a compaction can be forked from, with the context Cl
   transcript.compact("All done", [], "manual");
   transcript.user("q4", "fourth question");
   const fork = async (id: string) => {
-    const point = await findForkPoint(transcript.sessionId, cwd, transcript.ids.get(id)!);
+    const point = await findForkPoint({ sessionId: transcript.sessionId, cwd }, transcript.ids.get(id)!);
     const { sessionId } = await forkSession(transcript.sessionId, { dir: cwd, upToMessageId: point.previousId! }, undefined);
     return { text: point.text, roles: (await getChatItems(sessionId, cwd)).map(item => item.role), context: (await readTranscript(sessionId, cwd)).length };
   };
@@ -116,9 +116,9 @@ test("a message from before a compaction can be forked from, with the context Cl
   assert.deepEqual(await fork("q3"), { text: "third question", roles: q3, context: 4 }, "between: the first summary, the kept messages and the answer");
   assert.deepEqual(await fork("q4"), { text: "fourth question", roles: [...q3, "user", "assistant", "summary"], context: 1 }, "right after the second: its summary");
 
-  assert.equal((await findForkPoint(transcript.sessionId, cwd, transcript.ids.get("q1")!)).previousId, null);
+  assert.equal((await findForkPoint({ sessionId: transcript.sessionId, cwd }, transcript.ids.get("q1")!)).previousId, null);
   const step = (await readWholeTranscript(transcript.sessionId, cwd)).find(msg => msg.compaction)!;
-  await assert.rejects(findForkPoint(transcript.sessionId, cwd, step.uuid!), /can't be forked from/);
+  await assert.rejects(findForkPoint({ sessionId: transcript.sessionId, cwd }, step.uuid!), /can't be forked from/);
 });
 
 test("a compaction doesn't end the turn or restart its usage", async () => {

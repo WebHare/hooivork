@@ -626,6 +626,10 @@ one of your messages: right click the message (your bubble in the chat) and choo
   SDK's `forkSession()` copies the transcript up to and including that entry into a new session (new ids, in the same
   project folder, so the next turn resumes it in the same working folder). The API call is `forkConversation`, with
   the transcript id of the message, which the chat items of your messages carry (`messageId`).
+- Messages from before a `/resume-after-summary` can be forked from too: the fork is then made from the session the
+  message is in, so Claude has the original messages again instead of the summary. A fork also gets the
+  `summaryResumes` from before that session: its chat shows the same history above the message, with the same steps.
+  Those earlier sessions aren't copied, both conversations read the same transcripts.
 - Forking at the first message copies nothing: the fork has no session yet, and its first message starts a new one.
 - Only messages you typed can be forked from, not Claude's, notices (eg. background task notifications) or the
   prompt of a turn that Claude hasn't written to its transcript yet. An archived conversation can be forked too.
@@ -716,8 +720,7 @@ the transcripts, like the context meter's. The costs aren't on the line, only in
 The chat shows the sessions of the conversation one after the other (`getConversationSessions` in
 `summaryresume.ts`): the ones that were summarized, oldest first, each read from its own transcript, then the
 current one. Used more than once, the command gives one step per time, each where it happened. The step isn't a
-message of yours: it can't be forked from, and neither can the messages above the last step (a fork copies the
-current session's transcript, which doesn't have them). Links to a spot in the chat (a tool call) still find the
+message of yours: it can't be forked from, but your messages above it can (see "Forking a conversation"). Links to a spot in the chat (a tool call) still find the
 ones before a summary. The readable log (see "The log in the workspace's folder") has the whole conversation too, with
 the same steps.
 
@@ -1619,7 +1622,7 @@ Has a question aren't Done.
   stopped from doing that. Whether a tool only reads is what its server says: a server that marks a tool that
   changes something read-only lets a check use it without opting in.
 - After `/resume-after-summary` Claude knows only what the summary says: details the summary left out are gone
-  for it, though you still see them in the chat. The messages from before it can't be forked from, and they are
+  for it, though you still see them in the chat (fork from a message above the step to get them back). They are
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
   checkpoints of files and its todo list don't carry over to the new
   session, and background tasks can't either: the command is refused while they run.

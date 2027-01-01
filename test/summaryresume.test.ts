@@ -208,7 +208,7 @@ test("/resume-after-summary summarizes the conversation and goes on in a new ses
   chat = await api.getChat({ workspaceId, convId });
   assert.deepEqual(chat.items.map(item => item.role), ["user", "assistant", "user", "assistant", "summary", "assistant"], "the conversation so far stays in the chat, then the summary as one step");
   assert.deepEqual(chat.items.slice(0, 4).map(item => item.html), ["Fix the bug", "<p>Fixed it.</p>\n", "Now the docs", "<p>Documented.</p>\n"]);
-  assert.deepEqual(chat.items.map(item => Boolean(item.messageId)), [false, false, false, false, false, false], "what came before the summary can't be forked from");
+  assert.deepEqual(chat.items.map(item => Boolean(item.messageId)), [true, false, true, false, false, false], "your messages before the summary can be forked from, the step can't");
   assert.equal(new Set(chat.items.map(item => item.key)).size, 6);
   const step = chat.items[4];
   assert.match(step.html, /<summary><span class="tool__name">Resumed after a summary<\/span> <span class="chat-summary__context">context 6\.5k → 6\.5k tokens<\/span><\/summary>/, "the context before and after, the costs only inside");

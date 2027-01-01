@@ -56,7 +56,8 @@ column on the left; the middle column lists the workspace's conversations with i
 - **Accounts.** A workspace can use another Claude account (another Claude Code configuration folder), eg. a
   personal one next to the employer's.
 - The user can move conversations between workspaces, archive conversations and workspaces, and fork a
-  conversation from one of their messages to try a different direction.
+  conversation from one of their messages to try a different direction. That also works for messages from before a
+  compaction or `/resume-after-summary`: you then have the original messages again.
 
 ## Hooivork's tools for you
 
