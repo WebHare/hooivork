@@ -7,7 +7,7 @@
    process.env.CLAUDE_CONFIG_DIR. So they're only called through the functions below, which set it for the account
    while they run (inConfigDir). */
 
-import { forkSession as sdkForkSession, getSessionInfo as sdkGetSessionInfo, getSessionMessages as sdkGetSessionMessages, getSubagentMessages as sdkGetSubagentMessages, listSubagents as sdkListSubagents } from "@anthropic-ai/claude-agent-sdk";
+import { forkSession as sdkForkSession, getSessionInfo as sdkGetSessionInfo, getSessionMessages as sdkGetSessionMessages, getSubagentMessages as sdkGetSubagentMessages, listSubagents as sdkListSubagents, type SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import path from "node:path";
 import { defaultAccountId, defaultAccountTitle, type ClaudeAccount, type Settings } from "../shared/settings.ts";
 import { getDefaultConfigDir, startupConfigDir } from "./claude.ts";
@@ -99,6 +99,12 @@ function admitNext() {
 
 export function getSessionMessages(sessionId: string, options: { dir: string }, configDir: string | undefined) {
   return inConfigDir(configDir, () => sdkGetSessionMessages(sessionId, options));
+}
+
+/** The messages getSessionMessages gives for a transcript with these entries (the parsed lines of its file). It reads
+    no files, so it needs no configuration folder */
+export function getMessagesOfEntries(sessionId: string, entries: SessionStoreEntry[]) {
+  return sdkGetSessionMessages(sessionId, { sessionStore: { append: async () => {}, load: async () => entries } });
 }
 
 export function getSessionInfo(sessionId: string, options: { dir: string }, configDir: string | undefined) {

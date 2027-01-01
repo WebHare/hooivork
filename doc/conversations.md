@@ -634,6 +634,34 @@ one of your messages: right click the message (your bubble in the chat) and choo
   files (Claude Code's checkpoints) isn't copied, and the files in the folder aren't reset: the fork goes on with them
   as they are now.
 
+## Compacted conversations
+
+When a conversation's context gets nearly full, Claude Code **compacts** it by itself (and you can ask for it with
+`/compact`): it replaces the context by a summary, and Claude goes on from that in the same session. **The chat keeps
+everything**, as with `/resume-after-summary` (below): you can scroll back through the whole conversation.
+
+- Each compaction is one collapsed step where it happened: **Compacted by Claude Code**, with on the same line how
+  much the context shrank ("context 375k → 29k tokens", as Claude Code reported it). Opening it shows the summary
+  Claude went on with, rendered as Markdown, without Claude Code's instructions for Claude around it.
+- Claude Code keeps the last few messages in the context along with the summary. They are shown once, above the step.
+- Your messages above a step can be forked from too (see "Forking a conversation"). Claude in the fork then has the
+  context it had at that point: the original messages, or the summary of an earlier compaction and what came after
+  it. So forking is also a way to go back to before a compaction. The context is then as full as it was: just before
+  a compaction the first message is expensive, and Claude Code may soon compact again. The step itself can't be
+  forked from.
+- The readable log (see "The log in the workspace's folder") has the whole conversation with the same steps.
+- The $ of the turns (see "Usage per turn") goes on counting over a compaction, and a compaction during a turn
+  doesn't end that turn. What writing the summary cost isn't in it: Claude Code doesn't write that response into the
+  transcript. The context meter only looks at what came after the last compaction.
+
+How: the transcript file keeps all entries, but the SDK's `getSessionMessages()` only returns what is in the context
+now. `readCompactedHistory` (`compaction.ts`) reads the file, and lets the SDK work out the messages just before each
+compaction by giving it only the entries up to there (through its `sessionStore` option, which is still alpha).
+`readWholeTranscript` (`chatmodel.ts`) puts these parts and the current messages together. If that fails, the chat
+shows what is in Claude's context. What was compacted doesn't change anymore, so it is kept in memory for the
+last few conversations. What only needs Claude's context (eg. the summary for `/resume-after-summary`) uses
+`readTranscript`.
+
 ## Resuming after a summary
 
 A long conversation makes every message expensive: the whole context is sent (or read from the cache) again each
@@ -967,7 +995,7 @@ so they are fetched again whenever the transcript changes and survive a restart:
 
 - Only the main conversation's responses count: not those of subagents (they have contexts of their own), nor
   Claude Code's own `<synthetic>` messages. A response written as several messages (one per content block, with the
-  same message id) counts once. The transcript starts again after a compaction, and so do the totals.
+  same message id) counts once. The totals start again after a compaction.
 - The context in use is what the next request sends again: the last response's input, cache read, cache write and
   output tokens.
 - The cache's lifetime (5 minutes or 1 hour, eg. with a subscription) is that of the last response that wrote to the
@@ -1013,7 +1041,7 @@ the context meter's, so they survive a restart:
   `<synthetic>` messages don't count.
 - Subagents count too: their transcripts (`listSubagents`, `getSubagentMessages`) are read along, and each of their
   responses counts for the last turn that had started when it came in.
-- The chat starts again after a compaction, and so does "so far".
+- After a compaction "so far" goes on counting (see "Compacted conversations").
 - It starts again after `/resume-after-summary` too: the conversation is in a new session then. The turns before it
   keep their $, and what the conversation used until then is shown in the step of the summary (see "Resuming after
   a summary").

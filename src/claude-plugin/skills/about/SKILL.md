@@ -123,6 +123,9 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   - `/mcp`: open the settings on MCP servers: a list of the conversation's servers with their status and tools, to sign
     in to or out of one, reconnect, enable or disable it, or clear its stored sign-in data.
   - `/restart`: restart Hooivork's backend.
+- **Full history after a compaction.** When Claude Code compacts the conversation (by itself or with `/compact`), the
+  chat keeps the messages from before it, with the summary you went on with as a collapsed step. The user can fork from a
+  message above that step too: you then have the context from before the compaction again.
 - **Subagents.** Each `Agent` call is a line in the chat that the user can open to see what the subagent did: its
   prompt, text, tool calls and diffs.
 - **Permission mode and model** can be changed per conversation below the message box. Permission requests and your

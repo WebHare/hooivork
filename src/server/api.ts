@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { permissionModes } from "../shared/conversations.ts";
 import { removeChatLog, writeChatLog } from "./chatlog.ts";
-import { findForkPoint, getContextTokens, readSubagentTranscripts, readTranscript, renderSummaryStep, sessionsToChatItems, userTextItems, type ChatItem } from "./chatmodel.ts";
+import { findForkPoint, getContextTokens, readSubagentTranscripts, readWholeTranscript, renderSummaryStep, sessionsToChatItems, userTextItems, type ChatItem } from "./chatmodel.ts";
 import { getConversationSessions, parseResumePrompt, type SummaryResume } from "./summaryresume.ts";
 import { findCommand } from "./commands.ts";
 import type { SlashCommandSource } from "./slashcommands.ts";
@@ -20,6 +20,7 @@ import type { SummaryStep, TranscriptMessage } from "./chatmodel.ts";
 import { getContextStats, type ContextStats } from "./contextstats.ts";
 import { loadModels } from "./models.ts";
 import { getTurnUsage, type TurnUsage } from "./turnusage.ts";
+import { sinceCompaction } from "./compaction.ts";
 import { checkClaude, findClaudeExecutable, getAuthStatus, getDefaultConfigDir, openInTerminal, shellQuote, type AuthStatus } from "./claude.ts";
 import { findAccountOfConfigDir, forkSession, getAccountConfigDir, getWorkspaceConfigDir, resolveConfigDir } from "./accounts.ts";
 import { randomBytes } from "node:crypto";
@@ -855,13 +856,15 @@ export function createAPI(services: Services) {
       //All sessions the conversation was in: the ones summarized by /resume-after-summary stay in the chat, to scroll back to
       const sessions = await Promise.all(getConversationSessions(conv).map(async session => ({
         ...session,
-        messages: await readTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir),
+        messages: await readWholeTranscript(session.sessionId, conv.cwd, conv.claudeConfigDir),
         subagents: await readSubagentTranscripts(session.sessionId, conv.cwd, conv.claudeConfigDir)
       })));
       await loadModels();
       const items = sessionsToChatItems(sessions, new Set(live.requests.map(request => request.id)), folders, conversations.isActive(convId));
-      //The context is the current session's. The usage of each session's turns counts up from its own start
-      const context = getContextStats(sessions.at(-1)!.messages, conv.contextWindow);
+      //The context is the current session's, since it was compacted (if it was, and Claude responded since). The usage
+      //of each session's turns counts up from its own start
+      const current = sessions.at(-1)!.messages;
+      const context = getContextStats(sinceCompaction(current), conv.contextWindow) ?? getContextStats(current, conv.contextWindow);
       const turns = sessions.flatMap(session => getTurnUsage(session.messages, session.subagents));
       //Show the prompt of a running turn until Claude has written it to the transcript
       const pending = live.running ? live.prompt : !items.length ? conv.prompt : "";
