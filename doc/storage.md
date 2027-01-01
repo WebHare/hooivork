@@ -227,6 +227,14 @@ conversations:
         lastFinding: No reply yet.  # what the last check found
         ended: ...                  # optional: when it was resolved or stopped
         handled: ...                # optional: when you continued or dismissed it; then it's only history
+    leftForUser:                    # optional: the steps Claude left for you, see "Left for you" in conversations.md
+      - id: 9a3e51c07b22            # random hex
+        text: Store the API token in 1Password   # one line, at most 200 characters
+        added: 2026-12-02T10:00:00.000Z
+        outcome: done               # optional: done (you did it) or dismissed (you won't). Not set: it is open
+        handled: 2026-12-02T11:00:00.000Z  # optional: when you did that
+        told: done                  # optional: what Claude was last told you did with it (done, dismissed), or
+                                    # unknown (tell it again). Not set: nothing, to Claude it is open
     summaryResumes:                 # optional: each /resume-after-summary, see "Resuming after a summary" in conversations.md
       - at: 2026-12-04T09:12:00.000Z
         sessionId: 7c1d02aa-91f3-...  # the Claude session that was summarized (sessionId above: the one after it)

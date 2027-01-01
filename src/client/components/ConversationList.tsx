@@ -2,13 +2,16 @@
 
 import { memo, useMemo, type KeyboardEvent, type ReactNode } from "react";
 import { api } from "../api.ts";
-import { conversationDragType, Age, formatDate, isNewRow, type ConversationItem, type Run } from "../conversations.ts";
+import { conversationDragType, Age, formatDate, isNewRow, openLeftForUser, type ConversationItem, type Run } from "../conversations.ts";
 import type { MenuItem } from "./ContextMenu.tsx";
 import { Grid, type GridColumn } from "./Grid.tsx";
 import { useStableCallback } from "../stablecallback.ts";
 import { copyConversationLink } from "../links.ts";
 import { downloadChatLog } from "../chatlog.ts";
 import { conversationIdOfDraft } from "../../shared/links.ts";
+
+/** How many steps are left for you in a conversation, for its status. None for an archived one: it is done with */
+const leftCount = (c: ConversationItem) => c.archived ? 0 : openLeftForUser(c).length;
 
 export interface ConversationListProps {
   rows: ConversationItem[];
@@ -63,8 +66,8 @@ function ConversationListImpl(props: ConversationListProps) {
     ...showWorkspace ? [{ key: "workspace", name: "Workspace", width: compact ? 110 : 140, render: (c: ConversationItem) => c.workspaceTitle, title: (c: ConversationItem) => c.workspaceTitle, sortValue: (c: ConversationItem) => c.workspaceTitle }] : [],
     {
       key: "status", name: "Status", width: compact ? 130 : 160, sortValue: c => c.statusLabel, cellClass: c => `status status--${c.status}`,
-      title: c => c.statusDetail ? `${c.statusLabel}: ${c.statusDetail}` : c.statusLabel,
-      render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}</>
+      title: c => [c.statusDetail ? `${c.statusLabel}: ${c.statusDetail}` : c.statusLabel, ...leftCount(c) ? [`Left for you: ${openLeftForUser(c).map(item => item.text).join("; ")}`] : []].join("\n"),
+      render: c => <>{c.statusLabel}{c.statusDetail && <span className="status__detail">: {c.statusDetail}</span>}{c.unread && <span className="status__unread" title="A turn ended since you last looked"> · Unread</span>}{leftCount(c) > 0 && <span className="status__left"> · {leftCount(c)} left for you</span>}</>
     },
     { key: "last", name: "Last", width: 50, align: "end", render: c => isNewRow(c) ? "" : <Age iso={c.lastMessage} />, sortValue: c => c.lastMessage, title: c => isNewRow(c) ? undefined : `Last message: ${new Date(c.lastMessage).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}\nStarted: ${formatDate(c.started)}` }
   ], [showWorkspace, compact]);

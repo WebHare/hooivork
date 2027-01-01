@@ -71,6 +71,9 @@ export interface Conversation {
   /** What the conversation waits for (see blockers.ts), in the order they were added. Also the ones that are over
       (`handled`), for their history */
   blockers?: Blocker[];
+  /** The steps Claude left for you ("Left for you", see leftforuser.ts), in the order they were added. Also the ones
+      you marked done or dismissed, so Claude can be told and doesn't add them again */
+  leftForUser?: LeftItem[];
   /** The git checkouts Claude listed for the conversation, in the order they were listed (see worklocations.ts) */
   workLocations?: WorkLocation[];
   /** Each time the conversation went on in a new Claude session after a summary (/resume-after-summary, see
@@ -133,6 +136,25 @@ export interface Blocker {
   /** When you handled a resolved or stopped blocker: you continued the conversation or dismissed it. It's then only
       kept for its history */
   handled?: string;
+}
+
+/** A step only you can do, that Claude left for you when it finished. See leftforuser.ts and "Left for you" in
+    doc/conversations.md */
+export interface LeftItem {
+  /** 12 hex digits */
+  id: string;
+  /** One line */
+  text: string;
+  /** When Claude added it (ISO date) */
+  added: string;
+  /** What you did with it: you did it, or you won't do it. Not set: it is open */
+  outcome?: "done" | "dismissed";
+  /** When you did that (ISO date) */
+  handled?: string;
+  /** What Claude was last told you did with it, in a note with one of your messages. Not set: nothing, to Claude it
+      is open. "unknown": the message with the note was taken back before Claude read it, so it is told again. Claude
+      gets a note while this differs from `outcome` */
+  told?: "done" | "dismissed" | "unknown";
 }
 
 /** A git checkout that Claude made for a conversation's work, eg. a git worktree (see worklocations.ts) */

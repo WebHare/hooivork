@@ -61,6 +61,7 @@ import type { RequestAnswer } from "./toolrequests.ts";
 import { browsers } from "./browser.ts";
 import type { BrowserState } from "../shared/browser.ts";
 import { archivable, archiveConversation, dismissable, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey } from "./convstatus.ts";
+import { getLeftNote, markLeftTold, openLeftItems, setLeftOutcome, splitLeftNote, untellLeft, type LeftOutcome } from "./leftforuser.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 
@@ -366,10 +367,11 @@ function withOutgoingFiles(files: CheckedFile[], outgoing: OutgoingInboxMessage[
 }
 
 /** The text Claude gets: the user's own `text`, then each message from another conversation that goes along with it
-    (in a block that says where it comes from, see formatConversationMessage), then `note` (see formatSenderNote).
+    (in a block that says where it comes from, see formatConversationMessage), then the notes (see formatSenderNote
+    and getLeftNote).
     `stored`: the files as storePromptFiles stored them, the user's own first (`ownFiles` of them), then those of the
     messages in their order: the names they got */
-function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingInboxMessage[], stored: SentFile[], ownFiles: number, note = "") {
+function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingInboxMessage[], stored: SentFile[], ownFiles: number, ...notes: string[]) {
   let next = ownFiles;
   const blocks = outgoing.map(({ message, edited, text: messageText, files }) => {
     const fileNames = stored.slice(next, next += files.length).map(file => file.name);
@@ -382,7 +384,12 @@ function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingIn
       text: messageText, edited, fileNames
     });
   });
-  return [text.trim() ? text : "", ...blocks, note].filter(Boolean).join("\n\n");
+  return [text.trim() ? text : "", ...blocks, ...notes].filter(Boolean).join("\n\n");
+}
+
+/** Whether Claude Code takes a message as a command: `/<name>`, maybe with arguments. Not a path, eg. /etc/hosts */
+function isSlashCommand(text: string) {
+  return /^\s*\/[\w:.-]+(\s|$)/.test(text);
 }
 
 /** Starts of conversations (see startConversation) run one after another. Two starts from the same draft would otherwise
@@ -451,7 +458,10 @@ export function createAPI(services: Services) {
         /** You put the workspace's conversations in an order of your own (see setConversationOrder) */
         ordered: conv.position !== undefined,
         /** What it waits for (see blockers.ts), also those that are over (`handled`) */
-        blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers))
+        blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers)),
+        /** The steps Claude left for you (see leftforuser.ts), also those you did or dismissed (`outcome`). They
+            don't change the status */
+        leftForUser: (conv.leftForUser ?? []).map(item => ({ id: item.id, text: item.text, added: item.added, outcome: item.outcome ?? "" as const, handled: item.handled ?? "" }))
       };
     }));
   }
@@ -495,6 +505,9 @@ export function createAPI(services: Services) {
           unread,
           /** The number of conversations that wait for you (see isWaiting) */
           waiting,
+          /** The number of open steps Claude left for you in its conversations (see leftforuser.ts). They don't
+              count as waiting */
+          leftForUser: active.reduce((sum, conv) => sum + openLeftItems(conv).length, 0),
           /** The most urgent status of its conversations, "" if it has none */
           status,
           statusLabel: status ? workspaceStatusLabels[status] ?? statusLabels[status] : "",
@@ -1044,7 +1057,10 @@ export function createAPI(services: Services) {
       const additional = await getAdditionalFolders(workspaceId, convId, conv.cwd);
       //What became of the messages this conversation sent to others, that it wasn't told yet (see takeSenderNotes)
       const notes = command ? [] : await takeSenderNotes(convId);
-      const prompt = command ? text : composeMessage(await readState(), text, outgoing, files, checkedFiles.length, notes.length ? formatSenderNote(notes) : "");
+      //What you did with the steps Claude left for you, that it wasn't told yet. It only counts as told once the
+      //message was sent. Not with a command of Claude Code (eg. /compact, or a skill): the note would be its arguments
+      const leftNote = command || isSlashCommand(text) ? null : await getLeftNote(convId);
+      const prompt = command ? text : composeMessage(await readState(), text, outgoing, files, checkedFiles.length, notes.length ? formatSenderNote(notes) : "", leftNote?.note ?? "");
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
@@ -1059,6 +1075,8 @@ export function createAPI(services: Services) {
         throw e;
       }
       await markInboxMessagesSent(outgoing);
+      if (leftNote)
+        await markLeftTold(convId, leftNote.items);
     },
 
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
@@ -1109,7 +1127,10 @@ export function createAPI(services: Services) {
         stored with the conversation are deleted. Fails once Claude has read it */
     async cancelQueuedMessage({ workspaceId, convId, messageId }: { workspaceId: string; convId: string; messageId: string }) {
       getChangeableConversation(await readState(), workspaceId, convId); //also checks that it exists in this workspace
-      const { text, images, files } = await conversations.cancelQueued(convId, String(messageId));
+      const { text: sent, images, files } = await conversations.cancelQueued(convId, String(messageId));
+      //Without the note about the steps left for you, which Hooivork added: Claude didn't read it, so it is told again
+      const { text, ids } = splitLeftNote(sent);
+      await untellLeft(convId, ids);
       return { text, images, files: await takeBackSentFiles(files) };
     },
 
@@ -1268,6 +1289,15 @@ export function createAPI(services: Services) {
         else
           resetListOrder(workspace.conversations);
       });
+    },
+
+    /* "Left for you" (see leftforuser.ts). The conversation's steps come with listConversations */
+
+    /** Mark a step Claude left for you as done ("done") or dismiss it ("dismissed": you won't do it), or put it back
+        on the list (null). It never starts a turn: Claude is told with your next message in the conversation */
+    async setLeftForUser({ workspaceId, convId, itemId, outcome }: { workspaceId: string; convId: string; itemId: string; outcome: LeftOutcome | null }) {
+      getChangeableConversation(await readState(), workspaceId, convId);
+      await setLeftOutcome(workspaceId, convId, itemId, outcome);
     },
 
     /* Blockers (see blockers.ts). The conversation's blockers come with listConversations */

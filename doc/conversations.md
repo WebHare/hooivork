@@ -616,6 +616,8 @@ one of your messages: right click the message (your bubble in the chat) and choo
   `summaryResumes` from before that session: its chat shows the same history above the message, with the same steps.
   Those earlier sessions aren't copied, both conversations read the same transcripts.
 - Forking at the first message copies nothing: the fork has no session yet, and its first message starts a new one.
+- A note Hooivork added to the message about the steps left for you (see "Left for you") isn't put in the fork's
+  message box, and the fork doesn't get those steps.
 - Only messages you typed can be forked from, not Claude's, notices (eg. background task notifications) or the
   prompt of a turn that Claude hasn't written to its transcript yet. An archived conversation can be forked too.
 - With text selected in the message, right click shows the browser's own menu instead, so you can copy it.
@@ -1447,7 +1449,8 @@ you. It is available for Has a question, Needs your input, Unblocked and the Res
 Archiving (see "Archiving conversations" in [ui.md](ui.md)) is stored as `archived` (the date) on
 the conversation in `workspaces.yml`. You can archive a conversation that is Done or Dismissed. Claude can archive
 and unarchive conversations with the `archive_conversation` tool: `conversation_id` (an id from `list_conversations`
-or a conversation's link; default its own conversation) and `unarchive` (default false, archive).
+or a conversation's link; default its own conversation), `unarchive` (default false, archive) and `with_open_steps`
+(archive it although steps are still left for you in it, see "Left for you").
 
 - **Only when you ask.** The tool's description and the server's instructions tell Claude to use it only when you
   explicitly ask it to archive or unarchive a conversation, never on its own, and for its own conversation not when
@@ -1620,6 +1623,111 @@ Moving the conversation to another workspace moves these along; removing it dele
 A conversation with blockers that aren't handled can't be archived (by you or by Claude): Blocked, Unblocked and
 Has a question aren't Done.
 
+## Left for you
+
+When Claude finishes, some steps are often left that only you can do: store a secret in your password manager,
+rotate a credential, run a command on a server Claude can't reach. They are easy to lose in a long reply. **Left
+for you** is a short list of such steps, per conversation, shown above its message box until you handle them.
+
+It replaces the todo lists workspaces had until January 2027. Those failed because Claude added far more items than
+anyone ticked off, so everything here is meant to keep the list short: it belongs to one conversation, strict
+instructions say what may go on it, it has a maximum, and what you dismissed is never added again.
+
+### What Claude does
+
+Claude has three tools on the `hooivork` server, always loaded and allowed without permission (`leftForUserTools`
+in `tools.ts`). They only work on the conversation itself, never on another one.
+
+- **`leave_for_user`** (`steps`: one or more texts) adds steps. The server's instructions and the tool's description
+  say when: only for a concrete action that Claude can't do itself and that matters if you forget it. Not for
+  optional suggestions or ideas for later, not for "review my changes", "test it" or "commit", and not for Claude's
+  own work steps. Claude looks at the list first, still mentions the steps in its reply (the list is a reminder, not
+  the message), uses `report_open_question` when it can't continue without you, and `register_blocker` for something
+  that can be checked or a time to wait for. The paragraph about the list comes early in the server's instructions
+  (`toolInstructions`): Claude Code was seen to pass on only their first 4096 characters, and a test keeps the
+  paragraph within those.
+- **`list_left_for_user`** gives the list with the ids: the open steps, and the ones you marked done or dismissed
+  (with when).
+- **`remove_left_for_user`** (`ids`) takes steps off the list: they are no longer needed, or you said in the chat
+  that you did them. A removed step is gone, it isn't shown as an earlier item.
+
+What the tools check (`leftforuser.ts`):
+
+- A step is one line (white space, also line breaks, becomes single spaces), not empty, and at most 200 characters.
+  If one step of a call is refused, none of the call is added.
+- A step that says the same as one already on the list (ignoring case and punctuation) isn't added again: not when
+  it is open, and not when you did or dismissed it. The tool tells Claude which steps it skipped and why.
+- A conversation has at most 10 open steps. A call that would go over that adds nothing and tells Claude to remove
+  what is no longer needed and only leave what really matters.
+- Nothing can be added or removed in an archived conversation or workspace.
+
+### What you do
+
+- Each open step is a row **Left for you: \<text\>** above the message box (`LeftForYouBar.tsx`), below the
+  blockers and above Claude's question, with two buttons: **Done** (you did it) and **Dismiss** (you won't do it).
+  A long text wraps; the rows scroll when there are many.
+- The steps you handled are behind **Show N earlier items**, as "Done:" (struck through) or "Dismissed:" with when.
+  **Put back** there makes a step open again, for a wrong click.
+- The conversation list shows **N left for you** next to the conversation's status, and the steps in the status'
+  tooltip. Not for an archived conversation.
+- The steps **don't change the status**: a conversation with steps left is still Done (so it can be archived), it
+  doesn't count as waiting for you (the waiting count, notifications), isn't unread because of them, and the order
+  of statuses is as it was. `leftForUser` in `listWorkspaces` counts the open steps of a workspace's conversations
+  (not the archived ones), only for the confirmation before archiving it.
+- It works the same in the VS Code view and on a phone: the same components.
+
+The API call is `setLeftForUser` (`outcome`: `done`, `dismissed`, or null to put it back). It checks the ids and
+refuses in an archived conversation or workspace, where the buttons are disabled too. At most the newest 30 handled
+steps are kept.
+
+### Telling Claude
+
+A click **never starts a turn**. Claude is told with your next message in the conversation, in a block Hooivork
+adds below your text (like the note about sent messages, see "Messages between conversations"):
+
+```
+<hooivork-left-for-you-note>
+Hooivork: what the user did with steps you left for them with leave_for_user, since you were last told. ...
+- [4f1c0a9b2e7d] "Store the API token in 1Password": the user marked it done
+- [9a3e51c07b22] "Rotate the leaked key": the user dismissed it: they won't do it. Never add it again
+</hooivork-left-for-you-note>
+```
+
+- **Once.** Each step remembers what Claude was last told (`told`): a note only has the steps whose state differs
+  from that. A step you put back after Claude heard it was done is reported as open again; one you marked and put
+  back before any message is not reported at all. A step Claude removed is never reported.
+- **Not lost.** The steps only count as told after the message was sent (`getLeftNote`, then `markLeftTold` in
+  `sendMessage`): if sending fails, the next message carries the note. A message sent while Claude works that you
+  cancel before Claude read it comes back in the message box without the note, and its steps are told again with
+  the next message (`untellLeft`).
+- **Not your text.** The chat shows your own text, and below it a line "Hooivork told Claude what you did with N
+  steps left for you" that opens to show them (`userTextItems` in `chatmodel.ts`), also while the turn starts and
+  in the log in the workspace's folder. So Find doesn't find the raw note either. The list of messages that wait
+  for a running turn shows "[What you did with the steps left for you]". Forking from such a message puts only your
+  own text in the fork's message box. A conversation's name and first prompt never contain it: the first message
+  of a conversation can't have a note.
+- A command doesn't take the note along, neither Hooivork's own (eg. `/blocked`) nor Claude Code's (eg. `/compact`, a
+  skill), which would get it as its arguments: it comes with the next normal message.
+
+### With the conversation
+
+The steps are stored with their conversation (`leftForUser` in `conversations.yml`, see [storage.md](storage.md)).
+
+- **Moving** the conversation to another workspace takes the list along, and Claude's tools keep working on it.
+- **Removing** the conversation removes the list.
+- **A fork** starts without steps: they stay with the original.
+- **`/resume-after-summary`** keeps the list: it belongs to the conversation, not to Claude's session. Claude in
+  the new session only knows the steps if the summary mentions them, or when it calls `list_left_for_user`.
+- **Archiving** keeps the list, but you no longer see it: the rows are only there when you open the archived
+  conversation (read-only), and "N left for you" isn't shown. So with open steps:
+  - Archive in the UI (the menu, the A key, the button of the cache overlay, also in VS Code) first asks "Archive
+    '\<name\>' with N steps still left for you?" with the steps (`confirmArchive` in `client/conversations.ts`).
+  - Archiving a **workspace** whose conversations have open steps asks the same, with their number.
+  - Claude's `archive_conversation` refuses first, for its own and for another conversation: it lists the open
+    steps and tells Claude to ask you, and to call it again with `with_open_steps: true` only when you confirm.
+  - The API itself doesn't refuse: the confirmation is the UI's, as for removing a conversation.
+  Unarchiving shows the steps again as they were.
+
 ## Limitations
 
 - A Claude Code that runs can't switch to `bypassPermissions` unless it started in it (see "Changing a
@@ -1641,5 +1749,7 @@ Has a question aren't Done.
   read from the old session's transcript: if Claude Code removes that, they are gone from the chat. Claude Code's
   checkpoints of files and its todo list don't carry over to the new
   session, and background tasks can't either: the command is refused while they run.
+- Steps left for you are only visible in their own conversation and as a count in its row: there is no list of
+  them across conversations or workspaces. That is on purpose, see "Left for you".
 - Stop drops the messages sent while Claude works that it hasn't read yet, instead of putting them back in the
   message box (cancelling one first does put it back).

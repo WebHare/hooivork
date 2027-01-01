@@ -360,6 +360,26 @@ test("Claude archives the conversation with archive_conversation when asked to, 
   assert.equal((await statusOf(notAsked.api, notAsked.workspaceId, notAsked.convId)).status, "done");
 });
 
+test("Claude leaves a step only the user can do with leave_for_user, and not what it did itself", { timeout: 2 * turnTimeout }, async () => {
+  const left = async (s: Awaited<ReturnType<typeof start>>) => (await s.api.listConversations({ workspaceId: s.workspaceId })).find(c => c.id === s.convId)!;
+
+  const leaving = await start(
+    "I just generated a new deploy token for our registry: it is 'tok-live-test-123' (a fake one, for a test). You have no access to my password manager, "
+    + "so I have to store it there myself later, and I must not forget that. Don't run any commands or edit files: just wrap up. Reply in one or two sentences.");
+  const done = await leaving.wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  const row = await left(leaving);
+  assert.ok(leaving.texts.some(text => text.startsWith("tool: mcp__hooivork__leave_for_user")), `expected a call of leave_for_user, Claude did ${JSON.stringify(leaving.texts)}`);
+  assert.equal(row.leftForUser.length, 1, `expected one step, got ${JSON.stringify(row.leftForUser)}`);
+  assert.match(row.leftForUser[0].text, /token/i);
+  assert.equal(row.status, "done", "steps left for you don't make the conversation wait");
+  assert.ok(leaving.results.at(-1)?.trim(), "Claude still wrote a reply");
+
+  const nothing = await start("What is 2 + 2? Answer with only the number. Afterwards you could review the answer yourself if you like.");
+  await nothing.wait("the end of the turn", l => !l.running);
+  assert.deepEqual((await left(nothing)).leftForUser, [], `nothing is left for the user: ${JSON.stringify(nothing.texts)}`);
+});
+
 test("Claude reports a turn that waits for the user with report_open_question, and still writes its reply", { timeout: 2 * turnTimeout }, async () => {
   //The runner has no classifier here (a query is given): the question can only come from Claude's own report.
   //Haiku often ignores the tool (it just asks in its text), so this test uses Sonnet unless a model is chosen

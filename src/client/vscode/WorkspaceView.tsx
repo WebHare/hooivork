@@ -10,7 +10,7 @@ import { clearMcpRequest, useMcpRequest } from "../mcp.ts";
 import { ConversationList } from "../components/ConversationList.tsx";
 import { ConversationPane } from "../components/ConversationPane.tsx";
 import { Layout } from "../components/Layout.tsx";
-import { makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
+import { confirmArchive, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useNewDraftRows } from "../drafts.ts";
 import { askConfirm } from "../confirm.ts";
 import { useStoredState } from "../storedstate.ts";
@@ -144,6 +144,8 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   });
 
   const archiveConversation = (c: ConversationItem) => run(async () => {
+    if (!await confirmArchive(c))
+      return;
     await api.archiveConversation({ workspaceId, convId: c.id });
     if (!showArchived && c.id === convId)
       setConvId("");

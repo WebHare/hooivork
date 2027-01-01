@@ -15,6 +15,7 @@ import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./too
 import { readEditPatches, type EditPatches } from "./editpatches.ts";
 import { getCompactionSummary, joinHistory, readCompactedHistory, type Compaction } from "./compaction.ts";
 import { parseConversationMessages, type MessagePart } from "./inbox.ts";
+import { splitLeftNote } from "./leftforuser.ts";
 
 export interface ChatItem {
   key: string;
@@ -238,8 +239,16 @@ function renderSentMessageNote(text: string) {
     + `${lines.map(line => `<div>${escapeHTML(line.slice(2))}</div>`).join("")}</details>`;
 }
 
+/** The note that told Claude what the user did with steps it left for them (see leftforuser.ts) */
+function renderLeftNote(text: string) {
+  const lines = text.split("\n").filter(line => line.startsWith("- "));
+  return `<details><summary><span class="tool__name">Hooivork</span> told Claude what you did with ${lines.length === 1 ? "a step" : `${lines.length} steps`} left for you</summary>`
+    + `${lines.map(line => `<div>${escapeHTML(line.slice(2).replace(/^\[[0-9a-f]+\] /, ""))}</div>`).join("")}</details>`;
+}
+
 /** The items of a text the user sent (`messageId`: its transcript entry, to fork from): their own text, and the
-    messages from other conversations and the note about sent messages that Hooivork added to it (see inbox.ts) */
+    messages from other conversations and the notes (about sent messages, and about the steps left for the user) that
+    Hooivork added to it (see inbox.ts) */
 export function userTextItems(text: string, key: string, messageId: string | undefined, folders: readonly string[] = []): ChatItem[] {
   const parts = parseConversationMessages(text);
   if (!parts)
@@ -251,6 +260,8 @@ export function userTextItems(text: string, key: string, messageId: string | und
       return { key: partKey, role: "message", html: renderConversationMessage(part, folders) };
     if (part.kind === "note")
       return { key: partKey, role: "notice", html: renderSentMessageNote(part.text) };
+    if (part.kind === "left-note")
+      return { key: partKey, role: "notice", html: renderLeftNote(part.text) };
     const first = !ownText;
     ownText = true;
     return { key: partKey, role: "user", html: renderUserText(part.text), ...first && messageId && { messageId } };
@@ -626,7 +637,8 @@ export async function findForkPoint(conv: { sessionId: string; cwd: string; clau
     if (idx < 0)
       continue;
     const msg = messages[idx];
-    const text = getUserText(msg);
+    //Without the note about the steps left for the user: Hooivork added it, and adds one again when there is news
+    const text = splitLeftNote(getUserText(msg)).text;
     if (msg.type !== "user" || msg.compaction || isNotFromUser(msg) || parseResumePrompt(text) !== null)
       break;
     if (!text)

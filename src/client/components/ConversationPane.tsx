@@ -12,6 +12,7 @@ import { api, type ContextStats, type FolderRow } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { restoreToDraft } from "../drafts.ts";
 import { BlockerBar } from "./BlockerBar.tsx";
+import { LeftForYouBar } from "./LeftForYouBar.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import { ChangedFiles } from "./ChangedFiles.tsx";
 import { CommitList, shownEntryKey, useCommitEntries } from "./CommitList.tsx";
@@ -218,6 +219,7 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
         ? conversationView
         : <div className="empty">{!workspaceId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
       {conversation && <BlockerBar conversation={conversation} run={run} />}
+      {conversation && <LeftForYouBar conversation={conversation} run={run} />}
       {conversation && <QuestionBar conversation={conversation} run={run} />}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">

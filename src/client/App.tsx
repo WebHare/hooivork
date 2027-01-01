@@ -28,7 +28,7 @@ import { listenForNotifications } from "./notifications.ts";
 import { showWaitingCount } from "./attentionbadge.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, loadDrafts, moveDraft, useNewDraftRows } from "./drafts.ts";
 import { reuseRows } from "./reuserows.ts";
-import { applyOrder, conversationDragType, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
+import { applyOrder, confirmArchive, conversationDragType, countSteps, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "./conversations.ts";
 import { usePlugins } from "./plugins.ts";
 import { readStored, readStoredJSON, storeJSON, useStoredState } from "./storedstate.ts";
 import { conversationHash, conversationIdOfDraft, parseConversationHash, type ConversationLink } from "../shared/links.ts";
@@ -377,6 +377,8 @@ export function App() {
   /** Archive a conversation. If archived ones aren't shown it disappears from the list, and so does the
       selection */
   const archiveConversation = (c: ConversationItem) => run(async () => {
+    if (!await confirmArchive(c))
+      return;
     await api.archiveConversation({ workspaceId: c.workspaceId, convId: c.id });
     if (!showArchived && c.id === convId)
       setConvId("");
@@ -386,6 +388,8 @@ export function App() {
 
   /** Archive a workspace. If archived ones aren't shown it disappears from the list, and so does the selection */
   const archiveWorkspace = (t: WorkspaceRow) => run(async () => {
+    if (t.leftForUser && !await askConfirm(`Archive workspace '${t.title}' with ${countSteps(t.leftForUser)} still left for you in its conversations?\n\nOpen steps stay on the conversations' lists, but you won't see them while the workspace is archived.`, "Archive"))
+      return;
     await api.archiveWorkspace({ workspaceId: t.id });
     if (!showArchivedWorkspaces && t.id === workspaceId)
       selectWorkspace("");

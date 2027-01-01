@@ -21,6 +21,7 @@ import { getInboxFilesDir, isValidInboxMessageId, paths } from "./config.ts";
 import { checkAttachments, copyAttachments } from "./drafts.ts";
 import type { CheckedFile } from "./promptfiles.ts";
 import type { DraftFile } from "../shared/protocol.ts";
+import { leftNoteTag } from "./leftforuser.ts";
 
 /** A file attached to a message: its name in the message's folder, and its size */
 export type InboxFile = DraftFile;
@@ -517,13 +518,15 @@ export function formatSenderNote(records: InboxRecord[]) {
   return `<${noteTag}>\nHooivork: what became of messages this conversation sent to other conversations. For your information only: don't send them again unless the user asks for it.\n${escapeBody(lines.join("\n"), noteTag)}\n</${noteTag}>`;
 }
 
-/** A part of a user's message: their own text, a message from another conversation, or a note about sent messages */
+/** A part of a user's message: their own text, a message from another conversation, a note about sent messages, or
+    a note about the steps left for the user (see getLeftNote in leftforuser.ts) */
 export type MessagePart =
   | { kind: "text"; text: string }
   | { kind: "message"; from: string; convId: string; workspace: string; link: string; edited: boolean; text: string }
-  | { kind: "note"; text: string };
+  | { kind: "note"; text: string }
+  | { kind: "left-note"; text: string };
 
-const blockPattern = new RegExp(`<(${messageTag}|${noteTag})((?: [a-z-]+="[^"]*")*)>\\n([\\s\\S]*?)\\n</\\1>`, "g");
+const blockPattern = new RegExp(`<(${messageTag}|${noteTag}|${leftNoteTag})((?: [a-z-]+="[^"]*")*)>\\n([\\s\\S]*?)\\n</\\1>`, "g");
 
 /** Split a message the user sent into their own text and the blocks Hooivork added to it. Null if it has no blocks */
 export function parseConversationMessages(text: string): MessagePart[] | null {
@@ -537,6 +540,10 @@ export function parseConversationMessages(text: string): MessagePart[] | null {
     const [, tag, rawAttributes, body] = match;
     if (tag === noteTag) {
       parts.push({ kind: "note", text: unescapeBody(body, noteTag) });
+      continue;
+    }
+    if (tag === leftNoteTag) {
+      parts.push({ kind: "left-note", text: unescapeBody(body, leftNoteTag) });
       continue;
     }
     const attributes = Object.fromEntries([...rawAttributes.matchAll(/ ([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => [name, unescapeAttribute(value)]));
@@ -560,5 +567,6 @@ export function describeQueuedText(text: string) {
     return text;
   return parts.map(part => part.kind === "text" ? part.text
     : part.kind === "message" ? `[Message from ${part.from}${part.edited ? ", edited by you" : ""}]`
+    : part.kind === "left-note" ? "[What you did with the steps left for you]"
     : "[What became of the messages this conversation sent]").join("\n\n");
 }

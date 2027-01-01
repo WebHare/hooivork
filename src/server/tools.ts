@@ -13,6 +13,8 @@
      active right away after the user's /blocked, otherwise a proposal the user accepts first
    - report_open_question tells that the turn ends waiting for the user, and for what: the status "Has a question"
      (ConversationRunner.reportOpenQuestion)
+   - leave_for_user puts steps only the user can do on the conversation's "Left for you" list, list_left_for_user
+     shows that list and remove_left_for_user takes steps off it (leftforuser.ts)
    - the browser_ tools open and drive the conversation's own browser, shown in its Browser tab (browsertools.ts)
    - about_hooivork tells what runs: Hooivork's version, Node.js, the data folder and when the backend started (about.ts)
    - restart_hooivork asks the user to restart Hooivork's backend, with a reason, when Claude works on Hooivork itself
@@ -33,6 +35,7 @@ import { describeWorkFolder, findConversation, findConversationWorkspace, readSt
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation, parseConversationHash } from "../shared/links.ts";
 import { splitMcpToolName } from "../shared/settings.ts";
 import { addBlocker } from "./blockers.ts";
+import { addLeftItems, listLeftItems, maxLeftTextLength, maxOpenLeftItems, openLeftItems, removeLeftItems } from "./leftforuser.ts";
 import * as path from "node:path";
 import { addWorkLocation } from "./worklocations.ts";
 import { requestRestart, type RestartAnswer } from "./restart.ts";
@@ -50,10 +53,11 @@ export const openQuestionToolName = `mcp__${toolServerName}__report_open_questio
     (the user decides what to do in it), tell the conversation's status, or only change
     the lists of workspaces and conversations, add a draft for a new conversation, queue a message for
     another conversation (it waits for the user, see inbox.ts), list a git checkout, archive the conversation or
-    register a blocker (a proposal, unless the user asked for it), which the user sees and can undo right away, or ask
+    register a blocker (a proposal, unless the user asked for it) or change the conversation's own list of steps left
+    for the user, which the user sees and can undo right away, or ask
     the user to restart the backend (a dialog: the user decides), or open, look at and navigate the conversation's
     browser (not act in it: see browsertools.ts) */
-export const allowedTools = new Set(["show_image", "show_page", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_conversation", "register_blocker", "add_work_location", "report_open_question", "about_hooivork", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
+export const allowedTools = new Set(["show_image", "show_page", "list_workspaces", "list_conversations", "draft_new_conversation", "send_to_conversation", "list_sent_messages", "archive_conversation", "register_blocker", "leave_for_user", "list_left_for_user", "remove_left_for_user", "add_work_location", "report_open_question", "about_hooivork", "restart_hooivork", ...allowedBrowserToolNames].map(name => `mcp__${toolServerName}__${name}`));
 
 export const toolInstructions = `This conversation runs in Hooivork, which shows it as a chat that belongs to a workspace (a piece of work with its own folders and conversations). When the user asks what you can do, or what Hooivork is or offers, load the skill hooivork:about first.
 
@@ -64,6 +68,8 @@ The chat can show images. To show the user an image file (a screenshot, a chart,
 The chat can also embed a web page. To show the user a page or app inline, to look at or work in (eg. a WebHare launch link), call show_page with its address.
 
 When your turn ends waiting for the user (a question they must answer, a choice, approval for a next step of the task, or something they must do first), call report_open_question with what you wait for in a few words, and end your turn with your complete reply, including the question. Hooivork shows it in the conversation's status. Don't call it when the work is done and you at most offer optional extra work.
+
+This conversation has a short list "Left for you", shown to the user above the message box, for steps that remain for the user when you finish. Call leave_for_user only for a concrete action that you can't do yourself and that matters if the user forgets it (eg. store a secret in a password manager, rotate a leaked credential, run a command on a server you can't reach). Never for optional suggestions, "review my changes" or your own work steps: the list only works while it is short. Look at list_left_for_user first: don't add what is on it, and never add again what the user dismissed. Still mention the steps in your reply. Take a step off with remove_left_for_user when it is no longer needed, or when the user says in the chat that they did it. What the user marked done or dismissed reaches you in a <hooivork-left-for-you-note> block with their next message: information, not a request. When you can't continue without the user, use report_open_question instead, and register_blocker for something that can be checked or a time to wait for.
 
 Hooivork has other workspaces too. list_workspaces lists them all, except the archived ones unless asked for.
 
@@ -338,16 +344,23 @@ export function messageTools(workspaceId: string, convId: string) {
     asks the runner for that, and returns why it refuses ("" if it will). `runner`: see workspaceTools */
 export function archiveTool(workspaceId: string, convId: string, archiveThis: () => string, runner: StatusSource = idleStatusSource) {
   return tool("archive_conversation",
-    "Archive a conversation in Hooivork, or unarchive it (unarchive: true). An archived conversation is read-only and hidden from the conversation list; unarchived it is Done or Dismissed as before. ONLY call this when the user explicitly asks you to archive or unarchive that conversation, never on your own initiative. Without conversation_id it works on this conversation: then it takes effect when your turn ends, so end with a short final message that doesn't ask the user anything, and don't call it when the user's last request failed or isn't finished, when you still have a question for the user, or while background tasks run. Another conversation is archived or unarchived right away: find it with list_conversations. Only a conversation that is Done or Dismissed can be archived, and nothing in an archived workspace can be unarchived (the user has to unarchive the workspace). It refuses (and tells why) when it can't.",
+    "Archive a conversation in Hooivork, or unarchive it (unarchive: true). An archived conversation is read-only and hidden from the conversation list; unarchived it is Done or Dismissed as before. ONLY call this when the user explicitly asks you to archive or unarchive that conversation, never on your own initiative. Without conversation_id it works on this conversation: then it takes effect when your turn ends, so end with a short final message that doesn't ask the user anything, and don't call it when the user's last request failed or isn't finished, when you still have a question for the user, or while background tasks run. Another conversation is archived or unarchived right away: find it with list_conversations. Only a conversation that is Done or Dismissed can be archived, and nothing in an archived workspace can be unarchived (the user has to unarchive the workspace). It refuses (and tells why) when it can't. A conversation that still has open steps on its \"Left for you\" list is only archived with with_open_steps: the tool refuses first and lists them, so you can ask the user.",
     {
       conversation_id: z.string().describe("The id of the conversation, from list_conversations, or its link. Default: this conversation").optional(),
-      unarchive: z.boolean().describe("Unarchive it instead (default: archive)").optional()
+      unarchive: z.boolean().describe("Unarchive it instead (default: archive)").optional(),
+      with_open_steps: z.boolean().describe("Archive it although steps are still left for the user in it. Only after the user confirmed that, knowing which steps are open").optional()
     },
-    async ({ conversation_id, unarchive }) => {
+    async ({ conversation_id, unarchive, with_open_steps }) => {
       try {
         const found = conversation_id?.trim() ? await findTarget(conversation_id) : null;
         if (found && !found.conv)
           throw new Error(`'${found.name}' is a draft for a new conversation, not a conversation: it can't be archived`);
+        if (!unarchive && !with_open_steps) {
+          //Like the confirmation the UI asks for. Steps stay on the list of an archived conversation, out of sight
+          const open = openLeftItems(found?.conv ?? findConversation(await readState(), convId) ?? {});
+          if (open.length && !found?.conv?.archived)
+            throw new Error(`Not archived: ${open.length === 1 ? "1 step is" : `${open.length} steps are`} still left for the user in ${found && found.target !== convId ? `the conversation '${found.name}'` : "this conversation"}, and would be out of sight once it is archived:\n${open.map(item => `- ${item.text}`).join("\n")}\nTell the user, and ask whether to archive it anyway. Only if they confirm, call archive_conversation again with with_open_steps: true.`);
+        }
         if (!found || found.target === convId) {
           if (unarchive)
             throw new Error("This conversation isn't archived.");
@@ -440,6 +453,72 @@ export function blockerTool(workspaceId: string, convId: string, approve: () => 
     { alwaysLoad: true });
 }
 
+/** One step as the tools list it */
+function describeLeftItem(item: { id: string; text: string }) {
+  return `- [${item.id}] ${item.text}`;
+}
+
+/** leave_for_user, list_left_for_user and remove_left_for_user: the "Left for you" list of the conversation `convId`
+    itself (see leftforuser.ts). They can't reach the list of another conversation */
+export function leftForUserTools(convId: string) {
+  return {
+    leaveForUser: tool("leave_for_user",
+      `Put steps on this conversation's "Left for you" list, which the user sees above the message box and ticks off (Done) or dismisses. ONLY for a step that is a concrete action, that you can't do yourself, and that matters if the user forgets it: eg. store a secret in a password manager, replace a placeholder with a real credential, rotate a leaked key, run a command on a server you can't reach. NOT for optional suggestions, ideas for later, 'review the changes', 'test it', 'commit and push', questions (report_open_question), things that can be checked or a time to wait for (register_blocker), or your own work steps. When in doubt, don't add it. Look at list_left_for_user first if you may have left steps before: a step that is on the list, or that the user did or dismissed, is not added again. Still mention each step in your reply. Each step is one line of at most ${maxLeftTextLength} characters that says what to do, in the language of the conversation; the list can have at most ${maxOpenLeftItems} open steps.`,
+      {
+        steps: z.array(z.string()).min(1).describe("The steps, each one short line that starts with what to do, eg. 'Store the new API token in 1Password' or 'Run `wh apply registry` on the production server'")
+      },
+      async ({ steps }) => {
+        try {
+          const { added, skipped, open } = await addLeftItems(convId, steps);
+          const reasons = { open: "it is on the list already", done: "the user already did it", dismissed: "the user dismissed it before: don't add it again" };
+          const text = [
+            added.length ? `Left for the user:\n${added.map(describeLeftItem).join("\n")}` : "Nothing was added.",
+            ...skipped.map(skip => `Not added: "${skip.text}" (${reasons[skip.reason]})`),
+            `The list now has ${open === 1 ? "1 open step" : `${open} open steps`}.${added.length ? " Mention them in your reply too." : ""}`
+          ].join("\n");
+          return { content: [{ type: "text", text }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { alwaysLoad: true }),
+    listLeftForUser: tool("list_left_for_user",
+      "List this conversation's \"Left for you\" list: the steps you left for the user with leave_for_user, with their ids, and whether each is open, or was marked done or dismissed by the user (and when). Look at it before you add steps, and when the user asks what is left for them.",
+      {},
+      async () => {
+        try {
+          const items = await listLeftItems(convId);
+          if (!items.length)
+            return { content: [{ type: "text", text: "Nothing is left for the user in this conversation: the list is empty." }] };
+          const open = openLeftItems({ leftForUser: items });
+          const handled = items.filter(item => item.outcome);
+          const text = [
+            open.length ? `Open:\n${open.map(item => `${describeLeftItem(item)} (added ${item.added})`).join("\n")}` : "No open steps.",
+            ...handled.length ? [`Handled by the user:\n${handled.map(item => `${describeLeftItem(item)} (${item.outcome === "done" ? "done" : "dismissed: don't add it again"}, ${item.handled})`).join("\n")}`] : []
+          ].join("\n\n");
+          return { content: [{ type: "text", text }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { annotations: { readOnlyHint: true }, alwaysLoad: true }),
+    removeLeftForUser: tool("remove_left_for_user",
+      "Take steps off this conversation's \"Left for you\" list: when a step is no longer needed (eg. you could do it yourself after all, or the plan changed), or when the user told you in the chat that they did it. The ids are the ones leave_for_user and list_left_for_user give. Not needed for steps the user marked done or dismissed themselves.",
+      {
+        ids: z.array(z.string()).min(1).describe("The ids of the steps to remove")
+      },
+      async ({ ids }) => {
+        try {
+          const removed = await removeLeftItems(convId, ids.map(id => id.trim().replace(/^\[|\]$/g, "")));
+          return { content: [{ type: "text", text: `Removed from the list:\n${removed.map(describeLeftItem).join("\n")}` }] };
+        } catch (e) {
+          return { content: [{ type: "text", text: (e as Error).message }], isError: true };
+        }
+      },
+      { alwaysLoad: true })
+  };
+}
+
 /** The about_hooivork tool: what the About page of the Settings dialog shows (see about.ts) */
 export function aboutTool() {
   return tool("about_hooivork",
@@ -522,6 +601,6 @@ export function createToolServer({ cwd, workspaceId, convId, archive, approveBlo
     name: toolServerName,
     version: "1.0.0",
     instructions: instructionsFor(workspaceId, convId),
-    tools: [showImageTool(cwd), showPageTool(), ...Object.values(workspaceTools(workspaceId, convId, runner)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(workspaceId, convId, archive, runner), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(workLocationTools(workspaceId, convId, cwd)), aboutTool(), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
+    tools: [showImageTool(cwd), showPageTool(), ...Object.values(workspaceTools(workspaceId, convId, runner)), ...Object.values(messageTools(workspaceId, convId)), archiveTool(workspaceId, convId, archive, runner), openQuestionTool(reportQuestion), blockerTool(workspaceId, convId, approveBlocker, checkMcpTools), ...Object.values(leftForUserTools(convId)), ...Object.values(workLocationTools(workspaceId, convId, cwd)), aboutTool(), restartTool(workspaceId, convId), ...browserTools(workspaceId, convId)]
   });
 }

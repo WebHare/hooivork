@@ -98,6 +98,8 @@ text (buttons, icons) isn't copied. The plain text is what the browser makes of 
 The browser tab shows how many conversations, across all workspaces, wait for you. So you can see that
 something needs you while you work in another tab.
 
+- **What doesn't count.** Steps Claude left for you in a conversation ("N left for you" next to its status, see
+  "Left for you" in [conversations.md](conversations.md)): they are reminders, the conversation is Done.
 - **What counts.** A conversation that has to be resumed, needs your input (a permission request), has a question
   or is Unblocked (a blocker was resolved or stopped, see "Blockers" in [conversations.md](conversations.md)), and
   an unread one (its turn or command ended since you last looked) unless it is working again. Archived ones
@@ -684,6 +686,9 @@ stays, and you can get it back.
 
 - **Archive** in the conversation's menu (or **A** in the conversation list) archives it. Only a conversation that is Done or Dismissed can be
   archived. For others the item is greyed out, and the API refuses.
+- **Steps left for you.** When the conversation still has open steps that Claude left for you, archiving it asks
+  first, naming them: you won't see them while it is archived. See "Left for you" in
+  [conversations.md](conversations.md).
 - **Claude** can archive or unarchive a conversation, in any workspace, with its `archive_conversation` tool, but
   only when you explicitly ask it to. Its own conversation is archived only once the turn ends well (see
   "Archiving" in [conversations.md](conversations.md)).
@@ -709,15 +714,17 @@ workspace in `workspaces.yml`.
 
 - **Archive** in the workspace's menu archives it. That needs each of its conversations to be Done or Dismissed
   (conversations archived on their own don't count), and no drafts for new
-  conversations waiting. Otherwise the item is greyed out, and the API refuses and says why.
+  conversations waiting. Otherwise the item is greyed out, and the API refuses and says why. When its conversations
+  still have open steps left for you (see "Left for you" in [conversations.md](conversations.md)), it asks first,
+  with how many.
 - **Hidden.** Archived workspaces are left out of the workspaces list, unless **Show archived workspaces** below the
   list is ticked (its label tells how many there are). Ticked, they are listed greyed out, with the status Archived.
   The choice is remembered in the browser. It applies to the All workspaces list and to the workspace pulldown of a
   collapsed list too, where an archived workspace is marked "(archived)". A selected archived workspace (opened through
   a link) stays listed. Archiving the selected one while archived ones are hidden clears the selection.
 - **Read-only.** Nothing in an archived workspace can change: not its title or folders, no new
-  conversation, nothing sent to its conversations, and their settings, stop, dismiss, fork and blockers
-  are refused as well. Its conversations show as archived, and their banner says the workspace is
+  conversation, nothing sent to its conversations, and their settings, stop, dismiss, fork, blockers and steps left
+  for you are refused as well. Its conversations show as archived, and their banner says the workspace is
   archived, with an **Unarchive workspace** button. Conversations can't be moved into or out of it, nor removed from it;
   Claude can't add a draft to it or register a blocker there. Deleting it is still possible.
 - **Unarchive** (in the menu, or the banner of a conversation in it) makes it normal again. Its conversations are as they

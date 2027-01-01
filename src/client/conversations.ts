@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type ConversationRow, type WorkspaceDetails, type WorkspaceRow } from "./api.ts";
 import { isNewDraftId, type NewDraftRow } from "./drafts.ts";
+import { askConfirm } from "./confirm.ts";
 import { closeNotification } from "./notifications.ts";
 import { reuseRows } from "./reuserows.ts";
 import { socket } from "./socket.ts";
@@ -26,8 +27,28 @@ export function makeNewRow(workspace: Pick<WorkspaceRow, "id" | "title">, draft:
   return {
     id: draft.id, workspaceId: workspace.id, workspaceTitle: workspace.title, name: draft.name || `Draft #${draft.number}`, status: "draft", statusLabel: "Draft", statusDetail: "",
     cwd: "", started: startedAt, lastMessage: startedAt, canStop: false, canMove: false, canDismiss: false, canSend: true, question: "", archived: "", workspaceArchived: false,
-    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", account: null, unread: false, blockers: [], ordered: false
+    canArchive: false, nameFromClaude: true, permissionMode: "", model: "", account: null, unread: false, blockers: [], leftForUser: [], ordered: false
   };
+}
+
+/** "1 step" or "3 steps" */
+export function countSteps(count: number) {
+  return count === 1 ? "1 step" : `${count} steps`;
+}
+
+/** The steps Claude left for you in a conversation that you haven't done or dismissed (see "Left for you" in
+    doc/conversations.md) */
+export function openLeftForUser(c: Pick<ConversationItem, "leftForUser">) {
+  return c.leftForUser.filter(item => !item.outcome);
+}
+
+/** Before a conversation is archived: if steps are still left for you in it, ask whether to archive it anyway, as
+    they are out of sight then. Resolves with whether to go on */
+export async function confirmArchive(c: ConversationItem): Promise<boolean> {
+  const open = openLeftForUser(c);
+  if (!open.length)
+    return true;
+  return await askConfirm(`Archive '${c.name}' with ${countSteps(open.length)} still left for you?\n\n${open.map(item => `• ${item.text}`).join("\n")}\n\nOpen steps stay on its list, but you won't see them while it is archived.`, "Archive");
 }
 
 export function formatDate(iso: string) {

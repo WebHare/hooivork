@@ -151,7 +151,7 @@ async function setup(script: Script, summarize: Summarizer | null) {
   const sessionId = writeTranscript([user("Fix the bug"), assistant("Fixed it."), user("Now the docs"), assistant("Documented.")]);
   const convId = newConversationId();
   await updateState(state => {
-    getWorkspace(state, workspaceId).conversations.push({ id: convId, sessionId, name: "Long", prompt: "Fix the bug", started: new Date().toISOString(), startFolder: cwd, cwd, model: "opus" });
+    getWorkspace(state, workspaceId).conversations.push({ id: convId, sessionId, name: "Long", prompt: "Fix the bug", started: new Date().toISOString(), startFolder: cwd, cwd, model: "opus", leftForUser: [{ id: "aaaaaaaaaaaa", text: "Store the token", added: new Date().toISOString() }] });
   });
   const conv = async () => getConversation(await readState(), workspaceId, convId);
   const status = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
@@ -199,6 +199,7 @@ test("/resume-after-summary summarizes the conversation and goes on in a new ses
   const stored = await conv();
   assert.equal(stored.sessionId, newSession);
   assert.equal(stored.summaryResumes?.length, 1);
+  assert.deepEqual(stored.leftForUser?.map(item => item.text), ["Store the token"], "the steps left for you stay");
   const resume = stored.summaryResumes![0];
   assert.equal(resume.sessionId, sessionId);
   assert.deepEqual({ ...resume.before, costUsd: 0 }, { responses: 2, input: 2000, output: 400, cacheRead: 10000, cacheWrite: 600, costUsd: 0 }, "what the summarized session used");

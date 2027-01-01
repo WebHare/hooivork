@@ -118,8 +118,9 @@ and a reason (see [conversations.md](conversations.md)). The restart is always u
 | `readonlycommands.ts` | The shell commands a blocker check may run: git, gh, glab and curl commands that only read (see "Blockers" in conversations.md) |
 | `mcptools.ts` | Lists MCP servers and their tools: those of the Claude Code settings, to opt in to tools for blocker checks in the settings, and those of a conversation, for `/mcp`, which can also change them (reconnect, enable, disable, sign out, clear) |
 | `mcpsignin.ts` | Signs in to an MCP server from the MCP servers page of the settings: has a Claude Code do the OAuth flow, and hands it the address the provider sends the browser back to |
-| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `add_work_location`, `about_hooivork`, `restart_hooivork` |
+| `tools.ts` | Hooivork's own tools for Claude (an in-process MCP server): `show_image`, `show_page`, `list_workspaces`, `list_conversations`, `draft_new_conversation`, `send_to_conversation`, `list_sent_messages`, `archive_conversation`, `report_open_question`, `register_blocker`, `leave_for_user`, `list_left_for_user`, `remove_left_for_user`, `add_work_location`, `about_hooivork`, `restart_hooivork` |
 | `about.ts` | What runs (version, Node.js, data folder, start time), for the About page and the `about_hooivork` tool |
+| `leftforuser.ts` | "Left for you": the steps only the user can do that Claude leaves in a conversation, what the user does with them, and the note that tells Claude (see "Left for you" in conversations.md) |
 | `inbox.ts` | Messages between conversations (`send_to_conversation`): `inbox.yml`, what the user does with them, the blocks Claude gets them in, and what the sender is told (see "Messages between conversations" in conversations.md) |
 | `worklocations.ts` | A conversation's work locations: the git checkouts Claude listed for its work (see ui.md) |
 | `folders.ts` | The folders of a workspace as the folder list shows them: its folders and the work locations of a conversation, and whether each is a git checkout |
@@ -193,6 +194,7 @@ entrypoints (see [commands.md](commands.md)).
 | `transport.ts` | How `api.ts` and `socket.ts` reach the backend: `fetch` and a WebSocket in the browser, replaceable by a host that embeds the UI elsewhere |
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
+| `components/LeftForYouBar.tsx` | The steps Claude left for you in the selected conversation, above its message box: Done, Dismiss, and the earlier ones (see "Left for you" in conversations.md) |
 | `chat/bottomup.ts` | Which entries of a chat are drawn: from the bottom up, more as you scroll up (see "Showing it" in conversations.md) |
 | `chat/PageFrame.tsx` | A web page Claude embedded with `show_page`: the frame, its title bar, resizing and the page's messages (see "Web pages in the chat" in conversations.md) |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |

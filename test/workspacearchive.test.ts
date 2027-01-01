@@ -131,7 +131,7 @@ test("Claude's archive_conversation archives and unarchives other conversations,
   const finished = await addConversation(elsewhere, "Finished elsewhere", { unread: true });
   let ownRequests = 0;
   const tool = archiveTool(own, current, () => { ++ownRequests; return ""; }, conversations as never);
-  const call = (params: { conversation_id?: string; unarchive?: boolean }) => tool.handler({ conversation_id: undefined, unarchive: undefined, ...params }, undefined);
+  const call = (params: { conversation_id?: string; unarchive?: boolean }) => tool.handler({ conversation_id: undefined, unarchive: undefined, with_open_steps: undefined, ...params }, undefined);
   const archivedOf = async (workspaceId: string, convId: string) => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!.archived;
 
   //Another conversation: right away, by its id or link
@@ -163,7 +163,7 @@ test("Claude's archive_conversation archives and unarchives other conversations,
   assert.match(text(await call({ conversation_id: current })), /will be archived when this turn ends/);
   assert.equal(ownRequests, 2);
   assert.match(text(await call({ unarchive: true })), /isn't archived/);
-  const ownRefused = await archiveTool(own, current, () => "Not archived: because.").handler({ conversation_id: undefined, unarchive: undefined }, undefined);
+  const ownRefused = await archiveTool(own, current, () => "Not archived: because.").handler({ conversation_id: undefined, unarchive: undefined, with_open_steps: undefined }, undefined);
   assert.deepEqual([ownRefused.isError, text(ownRefused)], [true, "Not archived: because."]);
 
   //Unknown ones and drafts for new conversations
