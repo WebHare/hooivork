@@ -330,16 +330,6 @@ test("A conversation's name follows the title Claude gives it", { timeout: 2 * t
   }
 });
 
-test("Claude puts what you ask it to remind you of on the workspace's todo list, without asking", { timeout: 2 * turnTimeout }, async () => {
-  const { api, workspaceId, wait } = await start("Remind me to call Jan about the database migration.");
-  const done = await wait("the end of the turn", l => !l.running);
-  assert.equal(done.error, "");
-  assert.deepEqual(done.requests, []);
-  const todos = await api.listTodos({ workspaceId });
-  assert.equal(todos.length, 1, `expected one todo item, got ${JSON.stringify(todos)}`);
-  assert.match(todos[0].title, /Jan/);
-});
-
 test("Claude drafts a new conversation in another workspace without starting it, and without asking", { timeout: 2 * turnTimeout }, async () => {
   const setupApi = createAPI({ conversations: {} as never });
   const frontendId = await setupApi.addWorkspace({ title: "Frontend redesign", folders: [{ type: "folder", value: home }] });
@@ -368,6 +358,73 @@ test("Claude archives the conversation with archive_conversation when asked to, 
   await notAsked.wait("the end of the turn", l => !l.running);
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal((await statusOf(notAsked.api, notAsked.workspaceId, notAsked.convId)).status, "done");
+});
+
+test("Claude leaves a step only the user can do with leave_for_user, and not what it did itself", { timeout: 2 * turnTimeout }, async () => {
+  const left = async (s: Awaited<ReturnType<typeof start>>) => (await s.api.listConversations({ workspaceId: s.workspaceId })).find(c => c.id === s.convId)!;
+
+  const leaving = await start(
+    "I just generated a new deploy token for our registry: it is 'tok-live-test-123' (a fake one, for a test). You have no access to my password manager, "
+    + "so I have to store it there myself later, and I must not forget that. Don't run any commands or edit files: just wrap up. Reply in one or two sentences.");
+  const done = await leaving.wait("the end of the turn", l => !l.running);
+  assert.equal(done.error, "");
+  const row = await left(leaving);
+  assert.ok(leaving.texts.some(text => text.startsWith("tool: mcp__hooivork__leave_for_user")), `expected a call of leave_for_user, Claude did ${JSON.stringify(leaving.texts)}`);
+  assert.equal(row.leftForUser.length, 1, `expected one step, got ${JSON.stringify(row.leftForUser)}`);
+  assert.match(row.leftForUser[0].text, /token/i);
+  assert.equal(row.status, "done", "steps left for you don't make the conversation wait");
+  assert.ok(leaving.results.at(-1)?.trim(), "Claude still wrote a reply");
+
+  const nothing = await start("What is 2 + 2? Answer with only the number. Afterwards you could review the answer yourself if you like.");
+  await nothing.wait("the end of the turn", l => !l.running);
+  assert.deepEqual((await left(nothing)).leftForUser, [], `nothing is left for the user: ${JSON.stringify(nothing.texts)}`);
+});
+
+test("With the setting claudeTasks Claude keeps a task list that the chat reports, and without it Claude Code has no task tools", { timeout: 3 * turnTimeout }, async () => {
+  const { updateSettings } = await import("../../src/server/settings.ts");
+  const { getTaskToolOptions, taskToolNames } = await import("../../src/server/claudetasks.ts");
+  const { getClaudeEnv } = await import("../../src/server/claude.ts");
+  const { findConversation, readState } = await import("../../src/server/state.ts");
+  await updateSettings({ claudeTasks: true });
+  let sessionId = "";
+  let cwd = "";
+  try {
+    //The list is read from the transcript, so the session is kept
+    const keeping = await start(
+      "A test of your task list. Do exactly this and nothing else: call TaskCreate twice, with the subjects 'Alpha' and 'Beta' (load the tool with ToolSearch "
+      + "first if you have to). Then call TaskUpdate to set the status of the first one to in_progress. Then reply with only the word ok.", true);
+    cwd = keeping.cwd;
+    const done = await keeping.wait("the end of the turn", l => !l.running);
+    assert.equal(done.error, "");
+    sessionId = findConversation(await readState(), keeping.convId)?.sessionId ?? "";
+    const { tasks } = await keeping.api.getChat({ workspaceId: keeping.workspaceId, convId: keeping.convId });
+    assert.deepEqual(tasks.map(task => [task.subject, task.status]), [["Alpha", "in_progress"], ["Beta", "pending"]], `Claude did ${JSON.stringify(keeping.texts)}`);
+  } finally {
+    await updateSettings({ claudeTasks: false });
+    if (cwd)
+      removeTranscripts(cwd);
+    if (sessionId) //Claude Code keeps the tasks themselves per session
+      rmSync(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "tasks", sessionId), { recursive: true, force: true });
+  }
+
+  //Without the setting: a model that has the task tools by itself loses them. Only the tool list is looked at: the
+  //turn is stopped before Claude answers
+  const abort = new AbortController;
+  const options = getTaskToolOptions(false, { ...getClaudeEnv(), CLAUDE_CODE_ENABLE_TODO_TOOLS: "1" });
+  let tools: string[] | null = null;
+  try {
+    for await (const msg of sdkQuery({ prompt: "Reply with only the word hi.", options: { cwd: home, model: "claude-haiku-4-5", persistSession: false, settingSources: [], env: options.env, disallowedTools: options.disallowedTools, abortController: abort } })) {
+      if (msg.type === "system" && msg.subtype === "init") {
+        tools = msg.tools;
+        abort.abort();
+      }
+    }
+  } catch (e) {
+    if (!tools) //stopping it throws
+      throw e;
+  }
+  assert.ok(tools?.includes("Read"), `expected the list of tools, got ${JSON.stringify(tools)}`);
+  assert.deepEqual(tools!.filter(name => taskToolNames.includes(name) || name === "TodoWrite"), []);
 });
 
 test("Claude reports a turn that waits for the user with report_open_question, and still writes its reply", { timeout: 2 * turnTimeout }, async () => {

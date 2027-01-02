@@ -29,7 +29,6 @@ happens in `HOOIVORK_HOME` too. Stop the old backend before starting the new one
   workspaces/
     <workspace id>/                       everything else of one workspace
       conversations.yml              its conversations, see "workspaces.yml" below
-      todos.yml                      its todo list, see "workspaces.yml" below
       conversations/
         <conversation id>.html       the readable log of one Claude conversation
         <conversation id>.files/     the files handed over with it: sent along with its messages, or from the draft it was started from (see below)
@@ -159,7 +158,7 @@ vscode:
 
 ## workspaces.yml
 
-`workspaces.yml` lists the workspaces. Their conversations and todo lists are in their own
+`workspaces.yml` lists the workspaces. Their conversations are in their own
 folders, so an update only rewrites the files it changes, and switching workspaces doesn't mean reading everything.
 
 ```yaml
@@ -176,20 +175,6 @@ workspaces:
                                         # account), see "Accounts" in settings.md
     position: 3                         # optional: its place in the list once you dragged the workspaces into an order
                                         # of your own, lower first (see "Lists" in ui.md and src/server/order.ts)
-```
-
-`workspaces/<workspace id>/todos.yml`, the workspace's todo list (see ui.md):
-
-```yaml
-todos:
-  - id: 9f2c1a7e04b3                # random hex
-    title: Write the tests
-    created: 2026-11-27T11:02:13.000Z
-    done: 2026-11-27T15:40:00.000Z  # only once it's completed
-    createdBy: you                  # who added it: you (in the UI), or Claude:
-    doneBy:                         # who completed it (only once it's completed)
-      convId: 28e9e2cd1569          # Claude in this conversation
-      toolUseId: toolu_01AbC...     # with this tool call (if Claude Code passed its id)
 ```
 
 `workspaces/<workspace id>/conversations.yml`, the workspace's conversations:
@@ -242,6 +227,14 @@ conversations:
         lastFinding: No reply yet.  # what the last check found
         ended: ...                  # optional: when it was resolved or stopped
         handled: ...                # optional: when you continued or dismissed it; then it's only history
+    leftForUser:                    # optional: the steps Claude left for you, see "Left for you" in conversations.md
+      - id: 9a3e51c07b22            # random hex
+        text: Store the API token in 1Password   # one line, at most 200 characters
+        added: 2026-12-02T10:00:00.000Z
+        outcome: done               # optional: done (you did it) or ignored. Not set: it is open
+        handled: 2026-12-02T11:00:00.000Z  # optional: when you did that
+        told: done                  # optional: what Claude was last told you did with it (done), or
+                                    # unknown (tell it again). Not set: nothing, to Claude it is open
     summaryResumes:                 # optional: each /resume-after-summary, see "Resuming after a summary" in conversations.md
       - at: 2026-12-04T09:12:00.000Z
         sessionId: 7c1d02aa-91f3-...  # the Claude session that was summarized (sessionId above: the one after it)
@@ -254,10 +247,10 @@ conversations:
 
 Older versions of the file are converted when they are read:
 
-- Until December 2026 the file held everything, under `tasks` (each with its `conversations` and `todos`). A file
-  with `tasks` is read that way; when the backend first writes it, it writes the conversations and todos to the
+- Until December 2026 the file held everything, under `tasks` (each with its `conversations`). A file
+  with `tasks` is read that way; when the backend first writes it, it writes the conversations to the
   workspaces' folders first, then copies the old file to `workspaces.yml.pre-split` (unless that file already exists) and
-  writes the new one. A workspace whose id isn't a UUID (it can't have a folder) keeps its conversations and todos in
+  writes the new one. A workspace whose id isn't a UUID (it can't have a folder) keeps its conversations in
   `workspaces.yml`.
 
 - Workspaces (then called tasks) used to pick one of a list of shared `workspaces:` (`workspace: <its id>`). Each
@@ -270,6 +263,8 @@ Older versions of the file are converted when they are read:
 - Hooivork used to have terminals (bash shells in the browser), stored among the conversations with `type: terminal`.
   They are dropped when `conversations.yml` is read (and so from the file the next time it is written), along with
   `type` itself, and the backend deletes their logs (`workspaces/<workspace id>/terminals/`) when it starts.
+- Until January 2027 workspaces had a todo list, in `workspaces/<workspace id>/todos.yml` (before the split: `todos` in the
+  workspace). The backend deletes those files when it starts, without a backup, and drops `todos` from `workspaces.yml`.
 
 - A working folder is stored as a type and a value, and resolved to a path when a conversation starts.
   So `webhare:module` keeps working when the module moves. The types are described in [plugins.md](plugins.md).
@@ -283,6 +278,6 @@ Older versions of the file are converted when they are read:
   `stringifyConversations` keeps the text of each conversation, and only makes it again for the ones that changed.
 - The backend keeps the state in memory: it reads the files once, and every read gets its own copy of what it has.
   It only reads them again when `workspaces.yml` was changed by someone else (another inode, size or modification
-  time). Changes to `conversations.yml` and `todos.yml` by anyone else aren't noticed. The backend is the only
+  time). Changes to `conversations.yml` by anyone else aren't noticed. The backend is the only
   writer; don't edit the files while it runs, your change can be overwritten (or ignored) by it.
 - Ids end up in paths and arrive from the browser, so `config.ts` checks their format wherever a path is made.

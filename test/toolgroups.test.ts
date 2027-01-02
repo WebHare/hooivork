@@ -26,6 +26,9 @@ test("Summaries name the kinds of calls in the order they were first made", () =
   assert.equal(summarizeToolCalls([{ name: "mcp__x__y" }, { name: "Skill" }]), "Used 2 tools");
   assert.equal(summarizeToolCalls([{ name: "Bash" }, { name: "mcp__x__y" }]), "Ran 1 command, used 1 other tool");
   assert.equal(summarizeToolCalls([{ name: "WebSearch" }, { name: "WebFetch" }, { name: "WebFetch" }, { name: "Agent" }, { name: "TodoWrite" }]), "Searched the web, fetched 2 pages, started 1 agent, updated its plan");
+  //Claude's own task list is one kind, however many calls; stopping a background task isn't part of it
+  assert.equal(summarizeToolCalls([{ name: "TaskCreate" }, { name: "TaskCreate" }, { name: "TaskUpdate" }, { name: "TaskList" }, { name: "Read" }, { name: "TaskGet" }]), "Updated its tasks, read 1 file");
+  assert.equal(summarizeToolCalls([{ name: "TaskUpdate" }, { name: "TaskStop" }]), "Updated its tasks, used 1 other tool");
 });
 
 test("The log groups tool calls as a <details>, unless collapsing is off", () => {

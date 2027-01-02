@@ -28,7 +28,7 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
-import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
+import { copyInboxMessages, dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, returnInboxMessages, setInboxMessageAttached, setInboxMessageEditing, splitAddedBlocks, takeSenderNotes, untellSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
 import { getBaseUrl, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, revealFile, type FileDiff, type FileView } from "./filelinks.ts";
@@ -43,12 +43,11 @@ import type { KeepAwake } from "./keepawake.ts";
 import type { PairedDevice, PairingRequest, PairingStart } from "../shared/devices.ts";
 import { expectedExtension, prepareExtension } from "./vscodeextension.ts";
 import { conversationIdOfDraft, conversationUrl, draftIdOfConversation } from "../shared/links.ts";
-import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, getTodo, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
+import { describeWorkFolder, findConversation, findConversationWorkspace, getConversation, getWorkspace, newConversationId, newWorkspaceId, readState, resolveWorkspaceFolders, resolveWorkFolder, touchWorkspace, updateState, type Blocker, type Conversation, type HooivorkState, type Workspace, type WorkFolder } from "./state.ts";
 import type { AccountUsage } from "./usage.ts";
 import type { UsageReport } from "../shared/usage.ts";
 import type { UpdateMonitor } from "./updates.ts";
 import type { UpdateStatus } from "../shared/updates.ts";
-import { addTodo, listTodos } from "./todos.ts";
 import { addNewConversationDraft, describeHandedOverFiles, discardDraft, getDrafts, getDraftSummary, moveDraft, removeDraft, removeDraftFile, saveDraft, setConversationDraft, takeDraft, type Draft, type Drafts } from "./drafts.ts";
 import { existsSync } from "node:fs";
 import { applyListOrder, conversationDefaultOrder, getListOrder, resetListOrder, workspaceDefaultOrder } from "./order.ts";
@@ -62,6 +61,8 @@ import type { RequestAnswer } from "./toolrequests.ts";
 import { browsers } from "./browser.ts";
 import type { BrowserState } from "../shared/browser.ts";
 import { archivable, archiveConversation, dismissable, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey } from "./convstatus.ts";
+import { getLeftNote, markLeftTold, openLeftItems, setLeftOutcome, untellLeft, type LeftOutcome } from "./leftforuser.ts";
+import { deriveTasks, type ClaudeTask } from "./claudetasks.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
 
@@ -367,10 +368,11 @@ function withOutgoingFiles(files: CheckedFile[], outgoing: OutgoingInboxMessage[
 }
 
 /** The text Claude gets: the user's own `text`, then each message from another conversation that goes along with it
-    (in a block that says where it comes from, see formatConversationMessage), then `note` (see formatSenderNote).
+    (in a block that says where it comes from, see formatConversationMessage), then the notes (see formatSenderNote
+    and getLeftNote).
     `stored`: the files as storePromptFiles stored them, the user's own first (`ownFiles` of them), then those of the
     messages in their order: the names they got */
-function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingInboxMessage[], stored: SentFile[], ownFiles: number, note = "") {
+function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingInboxMessage[], stored: SentFile[], ownFiles: number, ...notes: string[]) {
   let next = ownFiles;
   const blocks = outgoing.map(({ message, edited, text: messageText, files }) => {
     const fileNames = stored.slice(next, next += files.length).map(file => file.name);
@@ -383,7 +385,12 @@ function composeMessage(state: HooivorkState, text: string, outgoing: OutgoingIn
       text: messageText, edited, fileNames
     });
   });
-  return [text.trim() ? text : "", ...blocks, note].filter(Boolean).join("\n\n");
+  return [text.trim() ? text : "", ...blocks, ...notes].filter(Boolean).join("\n\n");
+}
+
+/** Whether Claude Code takes a message as a command: `/<name>`, maybe with arguments. Not a path, eg. /etc/hosts */
+function isSlashCommand(text: string) {
+  return /^\s*\/[\w:.-]+(\s|$)/.test(text);
 }
 
 /** Starts of conversations (see startConversation) run one after another. Two starts from the same draft would otherwise
@@ -452,7 +459,10 @@ export function createAPI(services: Services) {
         /** You put the workspace's conversations in an order of your own (see setConversationOrder) */
         ordered: conv.position !== undefined,
         /** What it waits for (see blockers.ts), also those that are over (`handled`) */
-        blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers))
+        blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers)),
+        /** The steps Claude left for you (see leftforuser.ts), also those you did or ignored (`outcome`). They
+            don't change the status */
+        leftForUser: (conv.leftForUser ?? []).map(item => ({ id: item.id, text: item.text, added: item.added, outcome: item.outcome ?? "" as const, handled: item.handled ?? "" }))
       };
     }));
   }
@@ -492,13 +502,13 @@ export function createAPI(services: Services) {
           started: workspace.started,
           updated: workspace.updated,
           conversations: workspace.conversations.length,
-          /** The number of items on the workspace's todo list, and how many of them are done */
-          todos: workspace.todos?.length ?? 0,
-          todosDone: workspace.todos?.filter(todo => todo.done).length ?? 0,
           working,
           unread,
           /** The number of conversations that wait for you (see isWaiting) */
           waiting,
+          /** The number of open steps Claude left for you in its conversations (see leftforuser.ts). They don't
+              count as waiting */
+          leftForUser: active.reduce((sum, conv) => sum + openLeftItems(conv).length, 0),
           /** The most urgent status of its conversations, "" if it has none */
           status,
           statusLabel: status ? workspaceStatusLabels[status] ?? statusLabels[status] : "",
@@ -763,48 +773,6 @@ export function createAPI(services: Services) {
       await notifyWorkspaceChanged(data.workspaceId);
     },
 
-    /* The workspace's todo list. Changing it doesn't count as updating the workspace: its "Last update" stays */
-
-    /** All items of the workspace's todo list, done or not, in the order they were added */
-    async listTodos({ workspaceId }: { workspaceId: string }) {
-      return await listTodos(workspaceId);
-    },
-
-    /** Add an item to the end of the workspace's todo list. Returns its id */
-    async addTodo({ workspaceId, title }: { workspaceId: string; title: string }) {
-      checkNotArchived(getWorkspace(await readState(), workspaceId));
-      return await addTodo(workspaceId, title, "you");
-    },
-
-    /** Change a todo item's title, or mark it done or not done. What's left out stays as it is */
-    async updateTodo({ workspaceId, todoId, title, done }: { workspaceId: string; todoId: string; title?: string; done?: boolean }) {
-      if (title !== undefined && !title.trim())
-        throw new Error("A todo item needs a title");
-      await updateState(state => {
-        const workspace = getWorkspace(state, workspaceId);
-        checkNotArchived(workspace);
-        const todo = getTodo(workspace, todoId);
-        if (title !== undefined)
-          todo.title = title.trim();
-        if (done && !todo.done) {
-          todo.done = new Date().toISOString();
-          todo.doneBy = "you";
-        } else if (done === false) {
-          delete todo.done;
-          delete todo.doneBy;
-        }
-      });
-    },
-
-    async deleteTodo({ workspaceId, todoId }: { workspaceId: string; todoId: string }) {
-      await updateState(state => {
-        const workspace = getWorkspace(state, workspaceId);
-        checkNotArchived(workspace);
-        getTodo(workspace, todoId);
-        workspace.todos = workspace.todos!.filter(t => t.id !== todoId);
-      });
-    },
-
     /* The work locations: the git checkouts Claude listed for a conversation (see worklocations.ts). Changing them
        doesn't count as updating the workspace either */
 
@@ -848,7 +816,7 @@ export function createAPI(services: Services) {
 
     /** The chat items of a Claude conversation. What is streaming in is pushed separately (see push.ts), with the
         transcriptVersion that tells when to call this again */
-    async getChat({ workspaceId, convId }: { workspaceId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null; turns: TurnUsage[] }> {
+    async getChat({ workspaceId, convId }: { workspaceId: string; convId: string }): Promise<{ convId: string; transcriptVersion: number; items: ChatItem[]; context: ContextStats | null; turns: TurnUsage[]; tasks: ClaudeTask[] }> {
       const state = await readState();
       const conv = getConversation(state, workspaceId, convId);
       const folders = await getConversationFolders(getWorkspace(state, workspaceId), conv);
@@ -878,7 +846,9 @@ export function createAPI(services: Services) {
         if (first && items.findLast(found => found.role === first.role)?.html !== first.html)
           items.push(...pendingItems);
       }
-      return { convId, transcriptVersion: live.transcriptVersion, items, context, turns };
+      //Claude's own task list, as the current session's transcript has it (see claudetasks.ts). A session that
+      //started from a summary has a list of its own
+      return { convId, transcriptVersion: live.transcriptVersion, items, context, turns, tasks: deriveTasks(current) };
     },
 
     /** A file a chat message links to (see filelinks.ts), for the inline viewer: its lines, around `line` if it is
@@ -1015,7 +985,7 @@ export function createAPI(services: Services) {
       checkNotArchived(getWorkspace(state, workspaceId));
       if (!conv.sessionId)
         throw new Error("Only a conversation that has started can be forked");
-      const { text, sessionId: forkedSession, previousId, summaryResumes } = await findForkPoint(conv, messageId);
+      const { text, inbox, sessionId: forkedSession, previousId, summaryResumes } = await findForkPoint(conv, messageId);
       const name = `${conv.name} (fork)`;
       //Forking from the first message: there is no history to copy, the fork starts a new session when you send
       const sessionId = previousId ? (await forkSession(forkedSession, { dir: conv.cwd, upToMessageId: previousId, title: name }, conv.claudeConfigDir)).sessionId : "";
@@ -1042,6 +1012,7 @@ export function createAPI(services: Services) {
         touchWorkspace(workspace);
       });
       await setConversationDraft(workspaceId, newConvId, text);
+      await copyInboxMessages(workspaceId, newConvId, inbox);
       return newConvId;
     },
 
@@ -1088,13 +1059,17 @@ export function createAPI(services: Services) {
       //Before the additional folders are determined: the folder with the files is one of them once it exists
       const files = await savePromptFiles(workspaceId, convId, withOutgoingFiles(checkedFiles, outgoing));
       const additional = await getAdditionalFolders(workspaceId, convId, conv.cwd);
-      //What became of the messages this conversation sent to others, that it wasn't told yet (see takeSenderNotes)
-      const notes = command ? [] : await takeSenderNotes(convId);
-      const prompt = command ? text : composeMessage(await readState(), text, outgoing, files, checkedFiles.length, notes.length ? formatSenderNote(notes) : "");
+      //What became of the messages this conversation sent to others, that it wasn't told yet (see takeSenderNotes).
+      //Not with a command of Claude Code (eg. /compact, or a skill): the note would be its arguments
+      const notes = command || isSlashCommand(text) ? [] : await takeSenderNotes(convId);
+      //What you did with the steps Claude left for you, that it wasn't told yet. It only counts as told once the
+      //message was sent. Not with a command of Claude Code either
+      const leftNote = command || isSlashCommand(text) ? null : await getLeftNote(convId);
+      const prompt = command ? text : composeMessage(await readState(), text, outgoing, files, checkedFiles.length, notes.length ? formatSenderNote(notes) : "", leftNote?.note ?? "");
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
+      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt, images, files, inbox: outgoing, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
       try {
         if (command)
           await command.run(turn);
@@ -1105,6 +1080,8 @@ export function createAPI(services: Services) {
         throw e;
       }
       await markInboxMessagesSent(outgoing);
+      if (leftNote)
+        await markLeftTold(convId, leftNote.items);
     },
 
     /** Change a conversation's name, or a Claude conversation's permission mode or model. A Claude Code that runs
@@ -1152,11 +1129,21 @@ export function createAPI(services: Services) {
 
     /** Cancel a message sent while Claude works, that Claude hasn't read yet (one of `queued` in the live state).
         Returns its text, images and files, to put them back in the message box: the copies of the files that were
-        stored with the conversation are deleted. Fails once Claude has read it */
+        stored with the conversation are deleted. Messages from other conversations that went along with it wait again,
+        attached to your next message. Fails once Claude has read it */
     async cancelQueuedMessage({ workspaceId, convId, messageId }: { workspaceId: string; convId: string; messageId: string }) {
       getChangeableConversation(await readState(), workspaceId, convId); //also checks that it exists in this workspace
-      const { text, images, files } = await conversations.cancelQueued(convId, String(messageId));
-      return { text, images, files: await takeBackSentFiles(files) };
+      const { text: sent, images, files, inbox } = await conversations.cancelQueued(convId, String(messageId));
+      //Without the notes Hooivork added: Claude didn't read them, so it is told again
+      const { text, leftIds, noteIds } = splitAddedBlocks(sent);
+      await untellLeft(convId, leftIds);
+      await untellSenderNotes(convId, noteIds);
+      //Your own files come first (see withOutgoingFiles). The others go back with the message they belong to
+      const ownFiles = files.length - inbox.reduce((count, message) => count + message.files.length, 0);
+      await returnInboxMessages(workspaceId, convId, inbox);
+      const back = await takeBackSentFiles(files.slice(0, ownFiles));
+      await removeSentFiles(files.slice(ownFiles));
+      return { text, images, files: back };
     },
 
     /** Interrupt Claude's turn */
@@ -1187,7 +1174,7 @@ export function createAPI(services: Services) {
     },
 
     /** Archive a workspace that is done with (see getArchiveProblem). It is then read-only, along with everything in it:
-        its todo list and its conversations. The UI hides it unless archived workspaces are shown.
+        its settings and its conversations. The UI hides it unless archived workspaces are shown.
         It no longer counts for the waiting count, and its conversations are marked read */
     async archiveWorkspace({ workspaceId }: { workspaceId: string }) {
       const state = await readState();
@@ -1314,6 +1301,16 @@ export function createAPI(services: Services) {
         else
           resetListOrder(workspace.conversations);
       });
+    },
+
+    /* "Left for you" (see leftforuser.ts). The conversation's steps come with listConversations */
+
+    /** Mark a step Claude left for you as done ("done") or ignore it ("ignored"), or put it back
+        on the list (null). It never starts a turn: Claude is told what is done with your next message in the
+        conversation, and nothing about what you ignored */
+    async setLeftForUser({ workspaceId, convId, itemId, outcome }: { workspaceId: string; convId: string; itemId: string; outcome: LeftOutcome | null }) {
+      getChangeableConversation(await readState(), workspaceId, convId);
+      await setLeftOutcome(workspaceId, convId, itemId, outcome);
     },
 
     /* Blockers (see blockers.ts). The conversation's blockers come with listConversations */

@@ -8,6 +8,7 @@ import { EventEmitter } from "node:events";
 import type { PromptImage } from "../shared/images.ts";
 import type { SentFile } from "../shared/files.ts";
 import { withSentFiles } from "./promptfiles.ts";
+import type { OutgoingInboxMessage } from "./inbox.ts";
 import { readSettings } from "./settings.ts";
 import { defaultSettings } from "../shared/settings.ts";
 import { getClaudeEnv, getPromptSuggestionEnv, hooivorkClaudePlugin, hooivorkSkillRules } from "./claude.ts";
@@ -19,6 +20,7 @@ import { findConversation, getConversation, getWorkspace, readState, touchWorksp
 import { buildResult, describeRequest, type RequestAnswer } from "./toolrequests.ts";
 import { createClassifier, type Classifier } from "./turnoutcome.ts";
 import { openBlockers } from "./blockers.ts";
+import { getTaskToolOptions } from "./claudetasks.ts";
 import { getResultContextWindow } from "./contextstats.ts";
 import { loadModels, recordContextWindows } from "./models.ts";
 import { readSubagentTranscripts, readTranscript, readWholeTranscript } from "./chatmodel.ts";
@@ -82,6 +84,9 @@ export interface StartTurnOptions {
   /** Other files sent along with the message, as stored for the conversation (savePromptFiles()): Claude gets their
       paths in a paragraph below the text */
   files?: SentFile[];
+  /** The messages from other conversations that go along with the message (their text is in `prompt`, and their files
+      are the last ones of `files`): to let them wait again when it is cancelled */
+  inbox?: OutgoingInboxMessage[];
   model: string;
   permissionMode: string;
   /** The message is the user's /blocked (expanded, see blockers.ts): the blocker Claude registers in this turn is
@@ -252,6 +257,8 @@ interface LiveConversation extends Omit<LiveState, "background"> {
   queuedImages: Map<string, PromptImage[]>;
   /** The files sent along with the queued messages, by their id, likewise */
   queuedFiles: Map<string, SentFile[]>;
+  /** The messages from other conversations that went along with the queued messages, by their id, likewise */
+  queuedInbox: Map<string, OutgoingInboxMessage[]>;
   /** Looks for Claude Code's title again, while the turn runs and the session has none yet (see pollTitle) */
   titleTimer?: ReturnType<typeof setTimeout>;
   /** Claude asked to archive the conversation (archive_conversation): done when the turn ends well, see
@@ -319,7 +326,7 @@ export class ConversationRunner extends EventEmitter {
   }
 
   /** Whether Claude Code runs for the conversation: a turn, or a process kept for background tasks or still exiting.
-      It works for the workspace it was started for (its todo tools, the log after the turn), so the conversation can't
+      It works for the workspace it was started for (its tools, the log after the turn), so the conversation can't
       move to another workspace meanwhile */
   isActive(convId: string) {
     return Boolean(this.conversations.get(convId)?.running || this.processes.has(convId));
@@ -462,7 +469,7 @@ export class ConversationRunner extends EventEmitter {
     if (existing?.running) {
       if (existing.summarizing)
         throw new Error("The conversation is being summarized: send your message once Claude has answered");
-      this.queueMessage(existing, options.prompt, options.images ?? [], options.files ?? []);
+      this.queueMessage(existing, options.prompt, options.images ?? [], options.files ?? [], options.inbox ?? []);
       if (options.blockerCommand)
         existing.blockerApproved = true;
       return;
@@ -488,6 +495,7 @@ export class ConversationRunner extends EventEmitter {
       finalText: "",
       queuedImages: new Map,
       queuedFiles: new Map,
+      queuedInbox: new Map,
       blockerApproved: Boolean(options.blockerCommand)
     };
 
@@ -551,6 +559,7 @@ export class ConversationRunner extends EventEmitter {
       finalText: "",
       queuedImages: new Map,
       queuedFiles: new Map,
+      queuedInbox: new Map,
       summarizing: true
     };
     this.conversations.set(options.convId, live);
@@ -603,7 +612,7 @@ export class ConversationRunner extends EventEmitter {
       this.attention(live, "error", `Error: ${live.error}`);
   }
 
-  private queueMessage(live: LiveConversation, text: string, images: PromptImage[], files: SentFile[]) {
+  private queueMessage(live: LiveConversation, text: string, images: PromptImage[], files: SentFile[], inbox: OutgoingInboxMessage[]) {
     const proc = this.processes.get(live.convId);
     if (live.stopped || !proc || proc.input.closed || proc.abort !== live.abort)
       throw new Error("Claude is stopping, try again when it has stopped");
@@ -616,12 +625,15 @@ export class ConversationRunner extends EventEmitter {
       live.queuedImages.set(id, images);
     if (files.length)
       live.queuedFiles.set(id, files);
+    if (inbox.length)
+      live.queuedInbox.set(id, inbox);
     this.changed(live, { queued: [...live.queued, { id, text, images: images.length, files: files.length }] });
   }
 
   /** Cancel a message sent while the turn runs, that Claude Code hasn't taken in yet. Returns its text, images and
-      stored files, to put them back in the message box. Throws if it's too late */
-  async cancelQueued(convId: string, messageId: string): Promise<{ text: string; images: PromptImage[]; files: SentFile[] }> {
+      stored files, to put them back in the message box, and the messages from other conversations that went along with
+      it. Throws if it's too late */
+  async cancelQueued(convId: string, messageId: string): Promise<{ text: string; images: PromptImage[]; files: SentFile[]; inbox: OutgoingInboxMessage[] }> {
     const live = this.conversations.get(convId);
     const message = live?.running ? live.queued.find(queued => queued.id === messageId) : undefined;
     const proc = this.processes.get(convId);
@@ -631,10 +643,11 @@ export class ConversationRunner extends EventEmitter {
       throw new Error("This version of Claude Code can't cancel a message");
     const images = live.queuedImages.get(messageId) ?? [];
     const files = live.queuedFiles.get(messageId) ?? [];
+    const inbox = live.queuedInbox.get(messageId) ?? [];
     if (!await proc.controls.cancelAsyncMessage(messageId))
       throw new Error("Claude has already read this message");
     this.dropQueued(proc, messageId);
-    return { text: message.text, images, files };
+    return { text: message.text, images, files, inbox };
   }
 
   /** A queued message was cancelled: Claude Code won't run it */
@@ -644,6 +657,7 @@ export class ConversationRunner extends EventEmitter {
       return;
     live.queuedImages.delete(messageId);
     live.queuedFiles.delete(messageId);
+    live.queuedInbox.delete(messageId);
     this.changed(live, { queued: live.queued.filter(queued => queued.id !== messageId) });
     //The last result only waited for the messages that are now cancelled: no other result comes
     if (!proc.unanswered.size && proc.resultLeftUnanswered) {
@@ -846,6 +860,9 @@ export class ConversationRunner extends EventEmitter {
       //register_blocker tells Claude which MCP tools a blocker check may use
       const checkMcpTools = settings?.blockerTools ?? [];
       proc.bypassAllowed = permissionMode === "bypassPermissions";
+      //Claude's own task list, only with the setting claudeTasks (see claudetasks.ts)
+      const taskTools = getTaskToolOptions(settings?.claudeTasks ?? defaultSettings.claudeTasks,
+        { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" });
       const messages = this.query({
         prompt: proc.input,
         options: {
@@ -862,7 +879,8 @@ export class ConversationRunner extends EventEmitter {
           //Hooivork's own skills, eg. hooivork:about (see src/claude-plugin)
           plugins: [hooivorkClaudePlugin],
           //Also read the CLAUDE.md files in the additional directories, as Claude Code does for the folder it runs in
-          env: { ...getClaudeEnv(options.claudeConfigDir), ...(settings?.promptSuggestions ?? defaultSettings.promptSuggestions ? getPromptSuggestionEnv(options.claudeConfigDir) : {}), CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+          env: taskTools.env,
+          ...(taskTools.disallowedTools.length ? { disallowedTools: taskTools.disallowedTools } : {}),
           mcpServers: { [toolServerName]: createToolServer({ cwd: options.cwd, workspaceId: options.workspaceId, convId: proc.convId, archive: () => this.requestArchive(proc.convId), approveBlocker: () => this.approveBlocker(proc.convId), reportQuestion: question => this.reportOpenQuestion(proc.convId, question), runner: this, checkMcpTools }) },
           ...(model ? { model } : {}),
           /* Without it the thinking blocks have only a signature. Claude Code's own setting showThinkingSummaries
@@ -975,6 +993,7 @@ export class ConversationRunner extends EventEmitter {
       return;
     live.queuedImages.delete(uuid);
     live.queuedFiles.delete(uuid);
+    live.queuedInbox.delete(uuid);
     //An error or suggestion of the turn before it no longer applies
     this.changed(live, { queued: live.queued.filter(queued => queued !== message), prompt: message.text, error: "", suggestion: "" }, true);
   }
@@ -1003,7 +1022,8 @@ export class ConversationRunner extends EventEmitter {
       stopped: false,
       finalText: "",
       queuedImages: new Map,
-      queuedFiles: new Map
+      queuedFiles: new Map,
+      queuedInbox: new Map
     };
     this.conversations.set(proc.convId, live);
     this.emit("live", live.convId);
@@ -1027,6 +1047,7 @@ export class ConversationRunner extends EventEmitter {
     //Messages sent while the turn ran that Claude Code didn't take in (it was stopped or failed) are dropped
     live.queuedImages.clear();
     live.queuedFiles.clear();
+    live.queuedInbox.clear();
     this.changed(live, { running: false, partial: "", partialThinking: "", activity: "", queued: [], requests: [], abort: null }, true);
     this.emit("status");
     this.storeTurnState(live.convId);

@@ -159,7 +159,7 @@ export const settingFields: PluginSettingField[] = [
     title: "Install the Hooivork extension in VS Code",
     type: "checkbox",
     default: true,
-    hint: "Open in VS Code first installs Hooivork's extension into VS Code (once per Hooivork version). It shows the workspace's conversations, todo list and chat in a view of the window"
+    hint: "Open in VS Code first installs Hooivork's extension into VS Code (once per Hooivork version). It shows the workspace's conversations and chat in a view of the window"
   },
   {
     key: "cli",

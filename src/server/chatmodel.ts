@@ -14,7 +14,7 @@ import { getContextStats } from "./contextstats.ts";
 import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
 import { readEditPatches, type EditPatches } from "./editpatches.ts";
 import { getCompactionSummary, joinHistory, readCompactedHistory, type Compaction } from "./compaction.ts";
-import { parseConversationMessages, type MessagePart } from "./inbox.ts";
+import { parseConversationMessages, splitAddedBlocks, type MessagePart, type SentConversationMessage } from "./inbox.ts";
 
 export interface ChatItem {
   key: string;
@@ -146,7 +146,11 @@ export function renderPageCard(page: PageInfo) {
 
 /** One line describing a tool call, eg "Bash: npm test" */
 function describeToolUse(name: string, input: Record<string, unknown> = {}) {
-  const detail = input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
+  //Claude's task list: what the task is, or which one changes and how
+  const task = name === "TaskCreate" ? input.subject
+    : name === "TaskUpdate" || name === "TaskGet" ? [`#${String(input.taskId ?? "")}`, input.status, input.subject].filter(part => typeof part === "string" && part).join(" ")
+    : undefined;
+  const detail = task ?? input.command ?? input.file_path ?? input.path ?? input.pattern ?? input.url ?? input.query ?? input.description ?? input.prompt;
   const text = typeof detail === "string" ? detail : Object.keys(input).length ? JSON.stringify(input) : "";
   const short = text.length > 200 ? text.slice(0, 200) + "…" : text;
   return `<span class="tool__name">${escapeHTML(name)}</span>${short ? ` <code>${escapeHTML(short)}</code>` : ""}`;
@@ -238,8 +242,16 @@ function renderSentMessageNote(text: string) {
     + `${lines.map(line => `<div>${escapeHTML(line.slice(2))}</div>`).join("")}</details>`;
 }
 
+/** The note that told Claude what the user did with steps it left for them (see leftforuser.ts) */
+function renderLeftNote(text: string) {
+  const lines = text.split("\n").filter(line => line.startsWith("- "));
+  return `<details><summary><span class="tool__name">Hooivork</span> told Claude what you did with ${lines.length === 1 ? "a step" : `${lines.length} steps`} left for you</summary>`
+    + `${lines.map(line => `<div>${escapeHTML(line.slice(2).replace(/^\[[0-9a-f]+\] /, ""))}</div>`).join("")}</details>`;
+}
+
 /** The items of a text the user sent (`messageId`: its transcript entry, to fork from): their own text, and the
-    messages from other conversations and the note about sent messages that Hooivork added to it (see inbox.ts) */
+    messages from other conversations and the notes (about sent messages, and about the steps left for the user) that
+    Hooivork added to it (see inbox.ts) */
 export function userTextItems(text: string, key: string, messageId: string | undefined, folders: readonly string[] = []): ChatItem[] {
   const parts = parseConversationMessages(text);
   if (!parts)
@@ -251,6 +263,8 @@ export function userTextItems(text: string, key: string, messageId: string | und
       return { key: partKey, role: "message", html: renderConversationMessage(part, folders) };
     if (part.kind === "note")
       return { key: partKey, role: "notice", html: renderSentMessageNote(part.text) };
+    if (part.kind === "left-note")
+      return { key: partKey, role: "notice", html: renderLeftNote(part.text) };
     const first = !ownText;
     ownText = true;
     return { key: partKey, role: "user", html: renderUserText(part.text), ...first && messageId && { messageId } };
@@ -616,8 +630,9 @@ function getUserText(msg: TranscriptMessage) {
     transcript entry just before it (`previousId`, null if it is the first message: the fork then starts without
     history). `summaryResumes`: the summaries the conversation went on from before that session, for the fork to have
     the same history. Also a message from before a compaction: the fork then has the context Claude had at that point.
-    Throws if it isn't a message you typed in the conversation */
-export async function findForkPoint(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, messageId: string): Promise<{ text: string; sessionId: string; previousId: string | null; summaryResumes: SummaryResume[] }> {
+    `inbox`: the messages from other conversations that went along with it. Throws if it isn't a message you typed in
+    the conversation */
+export async function findForkPoint(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, messageId: string): Promise<{ text: string; inbox: SentConversationMessage[]; sessionId: string; previousId: string | null; summaryResumes: SummaryResume[] }> {
   const sessions = getConversationSessions(conv);
   for (let sessionIdx = sessions.length - 1; sessionIdx >= 0; --sessionIdx) { //most likely a recent message
     const { sessionId } = sessions[sessionIdx];
@@ -626,12 +641,13 @@ export async function findForkPoint(conv: { sessionId: string; cwd: string; clau
     if (idx < 0)
       continue;
     const msg = messages[idx];
-    const text = getUserText(msg);
+    //Without what Hooivork added. The notes aren't needed again, the messages from other conversations are
+    const { text, messages: inbox } = splitAddedBlocks(getUserText(msg));
     if (msg.type !== "user" || msg.compaction || isNotFromUser(msg) || parseResumePrompt(text) !== null)
       break;
-    if (!text)
+    if (!text && !inbox.length)
       throw new Error("This message has no text to send again");
-    return { text, sessionId, previousId: messages[idx - 1]?.uuid ?? null, summaryResumes: getAppliedResumes(conv).slice(0, sessionIdx) };
+    return { text, inbox, sessionId, previousId: messages[idx - 1]?.uuid ?? null, summaryResumes: getAppliedResumes(conv).slice(0, sessionIdx) };
   }
   throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
 }

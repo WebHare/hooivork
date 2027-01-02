@@ -8,10 +8,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ContextMenu, type MenuItem, type MenuPosition } from "./ContextMenu.tsx";
-import { api, type ContextStats, type FolderRow } from "../api.ts";
+import { api, type ClaudeTask, type ContextStats, type FolderRow } from "../api.ts";
 import type { ConversationItem, Run } from "../conversations.ts";
 import { restoreToDraft } from "../drafts.ts";
 import { BlockerBar } from "./BlockerBar.tsx";
+import { TaskBar } from "./TaskBar.tsx";
+import { LeftForYouBar } from "./LeftForYouBar.tsx";
 import { ChatPane } from "./ChatPane.tsx";
 import { ChangedFiles } from "./ChangedFiles.tsx";
 import { CommitList, shownEntryKey, useCommitEntries } from "./CommitList.tsx";
@@ -84,6 +86,8 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
   const [suggestion, setSuggestion] = useState("");
   const [context, setContext] = useState<{ stats: ContextStats | null; running: boolean } | null>(null);
   const onContext = useCallback((stats: ContextStats | null, running: boolean) => setContext({ stats, running }), []);
+  /** Claude's own task list in the conversation, as the chat last got it */
+  const [tasks, setTasks] = useState<ClaudeTask[]>([]);
   const handledFocusRequest = useRef(0);
   /** The commit list of the selected git checkout, and the entry shown in it */
   const commitEntries = useCommitEntries(workspaceId, diffFolder, changesRefreshKey);
@@ -143,7 +147,7 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.6" /><path d="M10.5 10.5 14 14" /></svg>
   </button>;
 
-  const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} findRequest={finding ? find.request : 0} onFindClose={closeFind} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext}
+  const chat = conversation && <ChatPane workspaceId={workspaceId} convId={conversation.id} findRequest={finding ? find.request : 0} onFindClose={closeFind} onSuggestion={setSuggestion} onChangeKey={onChangeKey} onContext={onContext} onTasks={setTasks}
     onFork={messageId => void run(async () => onForked(await api.forkConversation({ workspaceId, convId: conversation.id, messageId })))}
     onCancelQueued={messageId => void run(async () => {
       //Claude hasn't read it yet: it goes back in the message box, to change it or send it later
@@ -217,7 +221,9 @@ export function ConversationPane({ workspaceId, workspaceAccount = "", hasWorksp
       {conversation
         ? conversationView
         : <div className="empty">{!workspaceId ? "Select a workspace" : draftId ? "Type the first message of the new conversation below" : "Select a conversation, or type a message to start one"}</div>}
+      {conversation && <TaskBar key={conversation.id} tasks={tasks} />}
       {conversation && <BlockerBar conversation={conversation} run={run} />}
+      {conversation && <LeftForYouBar conversation={conversation} run={run} />}
       {conversation && <QuestionBar conversation={conversation} run={run} />}
       {conversation?.archived
         ? <div className="pane__bar pane__bar--bottom archived">

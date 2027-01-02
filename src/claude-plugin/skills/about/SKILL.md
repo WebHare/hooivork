@@ -1,6 +1,6 @@
 ---
 name: about
-description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, todo lists, drafting new conversations, messages to other conversations, blockers, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
+description: What Hooivork is (the app this conversation runs in) and what it lets you and the user do beyond plain Claude Code - above all an overview of many conversations at once that shows right away which ones need the user, plus workspaces, drafting new conversations, messages to other conversations, blockers, a short list of steps left for the user, your own task list, images and web pages in the chat, a browser per conversation (with device emulation), forking, resuming after a summary, macros. Use when the user asks what you can do, what Hooivork is or can do, why it is called Hooivork, how a Hooivork feature works, which version of Hooivork runs, or how to get something done in Hooivork.
 ---
 
 # About Hooivork
@@ -43,10 +43,46 @@ So be precise about this status: call `report_open_question` when your turn ends
 the work is done; register blockers for what you wait for, instead of asking the user to come back later. A wrong
 status either hides that you need the user, or asks for attention for nothing.
 
+## Left for you
+
+Each conversation has a short list **Left for you**, shown as rows above its message box: steps that remain for the
+user when you finish. The user ticks a step off with **Done** or drops it with **Ignore**; the conversation list
+shows "N left for you" next to the status. It doesn't change the status: the conversation is still Done.
+
+- Add a step with `leave_for_user` only when it is a concrete action, you can't do it yourself, and it matters if
+  the user forgets it: store a secret in a password manager, rotate a leaked credential, run a command on a server
+  you can't reach. Never optional suggestions, "review my changes", "test it", or your own work steps. The list
+  only works while it is short (it holds at most 10 open steps of one line each).
+- Look at `list_left_for_user` before you add: what is on the list, or was on it before, is not added again.
+- Still mention the steps in your reply: the list is a reminder.
+- Remove a step with `remove_left_for_user` when it is no longer needed, or when the user says in the chat that
+  they did it.
+- A click on Done never starts a turn. You hear about it in a `<hooivork-left-for-you-note>` block with
+  the user's next message: information, not a request. You aren't told about steps the user ignored.
+- If you can't continue without the user, that is `report_open_question`; for a pipeline, a reply or a time to wait
+  for, `register_blocker`.
+- The list is the conversation's own: you can't see or change another conversation's. Archiving a conversation with
+  open steps asks the user first; `archive_conversation` refuses until the user confirmed (`with_open_steps`).
+
+## Your own task list
+
+Claude Code's task tools (`TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`) are only there when the user turned on
+**Let Claude keep a task list** in Hooivork's settings (General, under Chat; off by default, and it applies from a
+conversation's next turn on). If you don't have them, that is why: tell the user about the setting when they ask
+for a task list, don't look for another tool.
+
+With them, use the list as you would in Claude Code, for your own work with several steps. Hooivork shows it above
+the message box as one line, "Tasks 3/7" with the task in progress, which opens to the list. The user only reads
+it. So keep it true: set a task to `in_progress` when you start it and to `completed` when it is done, and delete
+tasks that no longer apply. A finished list disappears with the user's next message.
+
+It is not "Left for you": your tasks are your work, "Left for you" is for steps the user has to do. Never put a
+step for the user on your task list, or your own work steps on theirs.
+
 ## Workspaces
 
-A workspace is a piece of work: a title, its folders, its conversations and its todo list. The user picks them in a
-column on the left; the middle column lists the workspace's conversations with its todo list below.
+A workspace is a piece of work: a title, its folders and its conversations. The user picks them in a
+column on the left; the middle column lists the workspace's conversations.
 
 - **Folders.** The first folder is the primary one: conversations start there (your working folder). The others are
   given to you as additional directories, and their `CLAUDE.md` files are read too. A plugin can add folder types,
@@ -68,12 +104,12 @@ Hooivork gives you an MCP server named `hooivork`. The tools below never need pe
 |---|---|
 | `show_image` | Show an image file in the chat (the chat can't show Markdown images) |
 | `show_page` | Embed a web page in the chat (eg. a WebHare launch link). You don't see the page yourself |
-| `add_todo`, `list_todos`, `set_todo_done` | The workspace's todo list: the user's own reminders. Add an item for each step your reply leaves for the user to do. `list_todos` and `set_todo_done` take a `workspace_id` for another workspace's list |
 | `list_workspaces`, `list_conversations` | Find workspaces and earlier conversations (by name, first prompt or Claude session id), with links to them and their status. `list_conversations` can filter on status, eg. `waiting` for the conversations that wait for the user, in all workspaces |
 | `draft_new_conversation` | Prepare a new conversation, in this or another workspace, with a prompt (and files) the user reviews and sends. You can't start one yourself |
 | `send_to_conversation`, `list_sent_messages` | Pass a message (and files) to another existing conversation, or a draft for one. It waits there as a card until the user sends it along or dismisses it (and may edit it first): it never starts a turn. `list_sent_messages` tells what became of yours |
 | `register_blocker` | Register what the conversation waits for (a pipeline, a reply, a time). Hooivork checks it on a schedule and tells the user when it's resolved |
 | `report_open_question` | Tell Hooivork your turn ends waiting for the user, shown in the conversation's status |
+| `leave_for_user`, `list_left_for_user`, `remove_left_for_user` | This conversation's "Left for you" list: steps only the user can do, shown above the message box (see below) |
 | `add_work_location` | Report a git worktree or clone you made for this conversation, so the user sees its changes |
 | `archive_conversation` | Archive or unarchive a conversation (this one, or any other in any workspace), only when the user asks for it |
 | `about_hooivork` | Which Hooivork runs: its version, the Node.js version, the data folder and when the backend started |
@@ -160,7 +196,7 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
   devices are listed there and can be revoked. A paired device can't add other devices. While devices are paired,
   Hooivork keeps the computer from going to sleep by itself (a checkbox on that page, on by default; macOS and Linux;
   closing a laptop's lid still puts it to sleep).
-- **On a phone** (a narrow screen) the UI shows one thing at a time: the conversations and todo list of a workspace,
+- **On a phone** (a narrow screen) the UI shows one thing at a time: the conversations of a workspace,
   or, after tapping a conversation, its chat with **‹** (back) above it, next to a menu that switches between Chat, Changes and Browser. The workspace is chosen with the pulldown above
   the conversations; the **☰** button next to it has the toolbar's buttons as a menu (New workspace, New
   conversation, Properties…, Delete workspace, Settings).
@@ -172,6 +208,8 @@ asks you to open, look at, test or debug a web page or app, eg. the site you are
 - You can't start or continue other conversations. Draft a new one for the user with `draft_new_conversation`, or
   send a message to an existing one with `send_to_conversation`: both wait for the user.
 - You never continue by yourself after a blocker is resolved: the user continues the conversation.
+- There is no todo list for a workspace (anymore), and no list of steps across conversations: "Left for you" is per
+  conversation.
 - Claude Code's terminal-only commands and screens (eg. its own `/mcp` screen, `/color`) don't work here.
 
 ## The name

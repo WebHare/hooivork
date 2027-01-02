@@ -10,7 +10,6 @@
      inbox/<message id>/              the files attached to such a message, see inbox.ts
      workspaces/<workspace id>/            everything else of one workspace
        conversations.yml              its conversations, see state.ts
-       todos.yml                      its todo list, see state.ts
        conversations/<conversation id>.html   the readable log of one Claude conversation, see chatlog.ts
        conversations/<conversation id>.files/ the files handed over with it (from its draft), see drafts.ts
        drafts.json                    the unsent texts in the message box, see drafts.ts

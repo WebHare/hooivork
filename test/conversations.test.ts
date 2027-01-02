@@ -227,18 +227,6 @@ test("show_image is allowed without asking", async () => {
   assert.deepEqual(live.requests, []);
 });
 
-test("The todo tools are allowed without asking", async () => {
-  const answers: PermissionResult[] = [];
-  const { runner, convId } = await setup(async function* (turn) {
-    answers.push(await turn.ask("mcp__hooivork__add_todo", { title: "Deploy" }));
-    answers.push(await turn.ask("mcp__hooivork__list_todos", {}));
-    yield resultMessage();
-  });
-  const live = await until(runner, convId, ended);
-  assert.deepEqual(answers.map(a => a.behavior), ["allow", "allow"]);
-  assert.deepEqual(live.requests, []);
-});
-
 test("The work location tool is allowed without asking", async () => {
   let answer: PermissionResult | undefined;
   const { runner, convId } = await setup(async function* (turn) {
@@ -1429,7 +1417,7 @@ test("Claude's archive_conversation archives its own conversation after the turn
   //The tool tells Claude what happens, or why it refused
   const { archiveTool, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
   const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
-  const noParams = { conversation_id: undefined, unarchive: undefined };
+  const noParams = { conversation_id: undefined, unarchive: undefined, with_open_steps: undefined };
   const accepted = await archiveTool(workspaceId, fine, () => "").handler(noParams, undefined);
   assert.equal(accepted.isError, undefined);
   assert.match(text(accepted), /will be archived when this turn ends/);

@@ -1,4 +1,4 @@
-/* The lists of the UI (workspaces, conversations, todo items), on React Aria's Table. It adds what all our lists share:
+/* The lists of the UI (workspaces, conversations, changed files), on React Aria's Table. It adds what all our lists share:
    - one selected row, which follows the keyboard and the mouse
    - columns you can resize, remembered in this browser per list
    - one column (the first with an "fr" width, otherwise the first) stretches so the list fills its width; the width
@@ -7,7 +7,7 @@
    - sorting by clicking a column header, remembered per list
    - the selection is dimmed while the list doesn't have the focus (in app.css)
    - a context menu: right click, the context menu key or Shift+F10
-   - double click or Enter opens the row; in a list with a cell you can edit, Enter, F2 or a click edits it
+   - double click or Enter opens the row
    - with touch, a tap selects the row and a double tap opens it, like the mouse
    - optionally, dragging rows (`drag`) and dropping them on the rows of another list (`drop`)
    - optionally, dragging rows to another place in the list (`reorder`), while it isn't sorted on a column
@@ -43,9 +43,6 @@ export interface GridColumn<R> {
   title?: (row: R) => string | undefined;
   /** Makes clicking the column's header sort the list on this value */
   sortValue?: (row: R) => string | number;
-  /** Edit the cell's text in place. `save` gets the new text when you're done (Enter, Tab or clicking elsewhere).
-      Enter or F2 start editing, or a single click with `onClick` */
-  edit?: { value: (row: R) => string; save: (row: R, value: string) => void; onClick?: boolean };
 }
 
 export interface GridSort {
@@ -74,17 +71,16 @@ interface GridProps<R extends object> {
   /** The key of the selected row ("" for none) */
   selected: string;
   onSelect: (key: string) => void;
-  /** Double click, or Enter in a list without cells to edit */
+  /** Double click, or Enter */
   onOpen?: (row: R) => void;
   /** A click or tap on a row, also the selected one (onSelect is only called for another row). With it, a double tap
       doesn't open the row: the first tap has done its work already */
   onRowPress?: (row: R) => void;
-  /** The context menu of a row. Its actions should use the row they get, not the selection. `edit` starts editing
-      one of the row's cells */
-  menu?: (row: R, actions: { edit: (columnKey: string) => void }) => MenuItem[];
+  /** The context menu of a row. Its actions should use the row they get, not the selection */
+  menu?: (row: R) => MenuItem[];
   /** The context menu of the white space of the list, below the rows (not in the header). No menu if absent or empty */
   emptyMenu?: () => MenuItem[];
-  /** Keys for the selected row (eg. Space to tick it). Call event.preventDefault() for keys you handle */
+  /** Keys for the selected row (eg. A to archive it). Call event.preventDefault() for keys you handle */
   onKeyDown?: (row: R, event: KeyboardEvent) => void;
   /** Shown when there are no rows */
   empty?: ReactNode;
@@ -133,8 +129,6 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
   const [widths, setWidths] = useState<Map<Key, ColumnSize>>(() =>
     new Map(Object.entries(layout.widths ?? {}).filter(([, width]) => isColumnSize(width)) as Array<[string, ColumnSize]>));
   const [contextMenu, setContextMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
-  /** The cell being edited */
-  const [editing, setEditing] = useState<{ row: string; column: string } | null>(null);
   /** The column whose edge you're dragging (or resizing with the keyboard). For the stretching column also its
       width and the one of the column after it when you started, how far the list was wider than its container, and
       the width you're dragging it to.
@@ -265,9 +259,7 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
   }), [sortedRows]);
 
   function openMenu(row: R, position: MenuPosition) {
-    //After the menu has closed: it gives the focus back to the list, which would end the editing right away
-    const edit = (columnKey: string) => setTimeout(() => setEditing({ row: rowKey(row), column: columnKey }));
-    const items = menu?.(row, { edit });
+    const items = menu?.(row);
     if (items?.length)
       setContextMenu({ items, position });
   }
@@ -281,16 +273,6 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
     openMenu(row, { x: event.clientX, y: event.clientY });
   });
 
-  //Give the focus back to the selected row after editing, once the editor is gone
-  const refocus = useRef(false);
-  useEffect(() => {
-    if (!editing && refocus.current) {
-      refocus.current = false;
-      container.current?.querySelector<HTMLElement>(".grid__row[aria-selected=true]")?.focus();
-    }
-  }, [editing]);
-
-  const editColumn = columns.find(c => c.edit);
   const findRow = (key: Key) => sortedRows.find(r => rowKey(r) === String(key));
 
   /* Opening a row: Enter, a double click, or with touch (or a pen) a double tap. We don't use React Aria's
@@ -301,7 +283,7 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
 
   function openRow(key: string) {
     const row = findRow(key);
-    if (row && !editColumn)
+    if (row)
       onOpen?.(row);
   }
 
@@ -393,7 +375,7 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
   function onKeyDownCapture(event: KeyboardEvent) {
     lastPointerType.current = "keyboard";
     const target = event.target as HTMLElement;
-    if (editing || !selectedRow || !target.closest(".grid__row") || target.closest("input, textarea, select, button"))
+    if (!selectedRow || !target.closest(".grid__row") || target.closest("input, textarea, select, button"))
       return;
     const handled = () => {
       event.preventDefault();
@@ -408,9 +390,6 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
       handled();
       const rect = (target.closest(".grid__row") ?? target).getBoundingClientRect();
       openMenu(selectedRow, { x: rect.left + 10, y: rect.bottom });
-    } else if ((event.key === "Enter" || event.key === "F2") && editColumn) {
-      handled();
-      setEditing({ row: selected, column: editColumn.key });
     } else if (event.key === "Enter" && onOpen && !event.repeat) {
       handled();
       onOpen(selectedRow);
@@ -454,27 +433,14 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
           </Column>
         ))}
       </TableHeader>
-      <TableBody items={items} dependencies={[columns, editing, rowClass]}
+      <TableBody items={items} dependencies={[columns, rowClass]}
         renderEmptyState={() => empty && <div className="grid__empty">{empty}</div>}>
         {({ id: key, row }) => (
           <Row id={key} className={["grid__row", rowClass?.(row) ?? ""].join(" ").trim()} columns={columns}
             onContextMenu={event => onRowContextMenu(row, event)}>
             {c => (
-              <Cell className={["grid__cell", c.align === "end" ? "grid__cell--end" : "", c.cellClass?.(row) ?? ""].join(" ").trim()} textValue={c.edit?.value(row)}>
-                {editing?.row === key && editing.column === c.key && c.edit
-                  ? <TextEditor value={c.edit.value(row)} onDone={(value, giveFocusBack) => {
-                    refocus.current = giveFocusBack;
-                    setEditing(null);
-                    if (value !== null && value !== c.edit!.value(row))
-                      c.edit!.save(row, value);
-                  }} />
-                  : <div className="grid__content" title={c.title?.(row)}
-                    onClick={event => {
-                      if (c.edit?.onClick && event.button === 0 && !event.shiftKey && !event.metaKey && !event.ctrlKey)
-                        setEditing({ row: key, column: c.key });
-                    }}>
-                    {c.render(row)}
-                  </div>}
+              <Cell className={["grid__cell", c.align === "end" ? "grid__cell--end" : "", c.cellClass?.(row) ?? ""].join(" ").trim()}>
+                <div className="grid__content" title={c.title?.(row)}>{c.render(row)}</div>
               </Cell>
             )}
           </Row>
@@ -507,35 +473,6 @@ function GridImpl<R extends object>({ virtualized, id, columns, rows, rowKey, de
       </ResizableTableContainer>
       {contextMenu && <ContextMenu items={contextMenu.items} position={contextMenu.position} onClose={closeMenu} />}
     </div>
-  );
-}
-
-/** Edits a cell's text. Calls onDone with the new text (Enter, Tab, or clicking elsewhere), or null when you cancel
-    (Escape). `refocus`: give the focus back to the list. It keeps its keys and clicks from the list, which would
-    otherwise use them to move around or select */
-function TextEditor({ value, onDone }: { value: string; onDone: (value: string | null, refocus: boolean) => void }) {
-  const [text, setText] = useState(value);
-  const done = useRef(false);
-  function finish(result: string | null, refocus: boolean) {
-    if (!done.current) {
-      done.current = true;
-      onDone(result, refocus);
-    }
-  }
-  return (
-    <input className="grid__editor" autoFocus value={text} onChange={e => setText(e.target.value)} onFocus={e => e.target.select()}
-      onBlur={() => finish(text, false)}
-      onPointerDown={e => e.stopPropagation()}
-      onMouseDown={e => e.stopPropagation()}
-      onClick={e => e.stopPropagation()}
-      onDoubleClick={e => e.stopPropagation()}
-      onKeyDown={e => {
-        e.stopPropagation();
-        if (e.key === "Enter" || e.key === "Escape" || e.key === "Tab") {
-          e.preventDefault();
-          finish(e.key === "Escape" ? null : text, true);
-        }
-      }} />
   );
 }
 

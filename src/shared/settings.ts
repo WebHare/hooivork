@@ -13,6 +13,9 @@ export interface Settings {
   showThinking: boolean;
   /** Whether the message box suggests the next prompt (Claude Code's prompt suggestions). See doc/settings.md */
   promptSuggestions: boolean;
+  /** Whether Claude may keep a task list of its own work in a conversation (Claude Code's TaskCreate and TaskUpdate
+      tools), shown above the message box. See doc/settings.md */
+  claudeTasks: boolean;
   /** How many times a blocker is checked before it stops (since it was accepted or last resumed). Also how many
       checks of a blocker keep their full history */
   blockerMaxChecks: number;
@@ -65,6 +68,7 @@ export const defaultSettings: Settings = {
   collapseToolCalls: true,
   showThinking: true,
   promptSuggestions: true,
+  claudeTasks: false,
   blockerMaxChecks: 50,
   blockerMaxInterval: 240,
   blockerModel: "haiku",

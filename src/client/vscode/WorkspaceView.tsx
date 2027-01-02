@@ -1,5 +1,5 @@
-/* The UI in a VS Code webview: one workspace, with its conversations, its todo list and the selected conversation.
-   Built from the same parts as App.tsx (conversations.ts, ConversationList, ConversationPane, TodoPane). See
+/* The UI in a VS Code webview: one workspace, with its conversations and the selected conversation.
+   Built from the same parts as App.tsx (conversations.ts, ConversationList, ConversationPane). See
    doc/vscode-extension.md */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,8 +10,7 @@ import { clearMcpRequest, useMcpRequest } from "../mcp.ts";
 import { ConversationList } from "../components/ConversationList.tsx";
 import { ConversationPane } from "../components/ConversationPane.tsx";
 import { Layout } from "../components/Layout.tsx";
-import { TodoPane } from "../components/TodoPane.tsx";
-import { makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
+import { confirmArchive, makeNewRow, useBackendChanges, useConversations, useErrorBar, useReportView, type ConversationItem } from "../conversations.ts";
 import { addNewDraft, clearDraft, forgetEmptyDraft, hasDraft, isNewDraftId, useNewDraftRows } from "../drafts.ts";
 import { askConfirm } from "../confirm.ts";
 import { useStoredState } from "../storedstate.ts";
@@ -145,6 +144,8 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
   });
 
   const archiveConversation = (c: ConversationItem) => run(async () => {
+    if (!await confirmArchive(c))
+      return;
     await api.archiveConversation({ workspaceId, convId: c.id });
     if (!showArchived && c.id === convId)
       setConvId("");
@@ -172,7 +173,6 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
       onArchive={c => void archiveConversation(c)} onUnarchive={c => void unarchiveConversation(c)} onRemove={c => void removeConversation(c)}
       onReorder={canOrder ? reorder : undefined} onResetOrder={canOrder && conversations.some(c => c.ordered) ? resetOrder : undefined} run={run} />
   );
-  const todos = <TodoPane key="todos" workspaceId={workspaceId} refresh={refresh} run={run} />;
   const pane = (
     <ConversationPane key="conversation" workspaceId={workspaceId} workspaceAccount={workspaceDetails?.account ?? ""} hasWorkspace={Boolean(workspaceDetails)} conversation={conversation} draftId={draftId}
       focusRequest={focusRequest} onNewConversation={newConversation}
@@ -197,11 +197,8 @@ function WorkspaceContent({ workspaceId }: { workspaceId: string }) {
       {error && <div className="error error--bar" onClick={clearError}>{error}</div>}
 
       {narrow
-        ? <Layout key="narrow" id="vscode-narrow" orientation="vertical" sizes={[30, 15, 55]}>{[list, todos, pane]}</Layout>
-        : <Layout key="wide" id="vscode-wide" orientation="horizontal" sizes={[35, 65]}>{[
-          <Layout key="conversations" id="vscode-wide-conversations" orientation="vertical" sizes={[60, 40]}>{[list, todos]}</Layout>,
-          pane
-        ]}</Layout>}
+        ? <Layout key="narrow" id="vscode-narrow" orientation="vertical" sizes={[35, 65]}>{[list, pane]}</Layout>
+        : <Layout key="wide" id="vscode-wide" orientation="horizontal" sizes={[35, 65]}>{[list, pane]}</Layout>}
 
       {/* The settings are Hooivork's own UI's: here only the page /mcp opens */}
       {mcpRequest && <SettingsDialog initialPage="mcp" only mcp={mcpRequest} onClose={clearMcpRequest} />}

@@ -19,6 +19,8 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
 - **Unread markers** for conversations that finished while you were looking elsewhere, and **desktop
   notifications**, only when you aren't looking at Hooivork.
 - **Dismiss** a question you don't want to act on, so it stops asking for attention.
+- **Left for you.** Steps only you can do (store a secret, run a command on a server) are listed above the message
+  box when Claude finishes, to tick off or ignore. A short list per conversation, which doesn't nag.
 
 ### Park work that waits for someone else
 
@@ -38,13 +40,14 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
 
 ### And more
 
-- **Workspaces** with their own folders, conversations and todo list, and a git view of their commits,
+- **Workspaces** with their own folders and conversations, and a git view of their commits,
   changes and diffs, including the worktrees Claude makes.
 - **A chat for Claude** with questions and permission requests ("Always allow" included), messages while Claude
   works, model and permission mode, and forking from any of your messages.
+- **Claude's task list**: if you turn it on in the settings, Claude keeps a list of its own work and the conversation
+  shows its progress ("Tasks 3/7") above the message box.
 - **Drafts**: every conversation keeps its unsent message, and Claude can draft a new conversation for you, in any
   workspace, that you send when you like.
-- **Todo lists**: Claude puts the things you have to do yourself on the workspace's list.
 - **A browser per conversation**: Claude opens and drives a real Chrome page (clicks, console, network requests),
   and you see and use the same page in the conversation's Browser tab. Needs Google Chrome, see
   [doc/browser.md](doc/browser.md).

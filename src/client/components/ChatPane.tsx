@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatLiveMessage } from "../../shared/protocol.ts";
 import { groupToolCalls, isToolGroup, type ToolGroup } from "../../shared/toolgroups.ts";
-import { api, type ChatItem, type ContextStats, type TurnUsage } from "../api.ts";
+import { api, type ChatItem, type ClaudeTask, type ContextStats, type TurnUsage } from "../api.ts";
 import "../chat/chat.css";
 import { useBottomUp } from "../chat/bottomup.ts";
 import { createVersionedFetcher } from "../chat/versionedfetch.ts";
@@ -39,17 +39,18 @@ function describeActivity(activity: string) {
     `onChangeKey` gets a key that changes after each tool use (the transcript changed) and when Claude waits for the
     user (a question or a permission request, or the turn ends): then what changed in the files may have changed.
     `onContext` gets the conversation's context and prompt cache stats whenever they change (null before the first
-    response), and whether a turn runs. `findRequest` shows the find bar while it isn't 0; increase it to put the focus
+    response), and whether a turn runs. `onTasks` gets Claude's own task list whenever it changes (see TaskBar.tsx). `findRequest` shows the find bar while it isn't 0; increase it to put the focus
     in its field. `onFindClose`: the user closed it */
 /** Whether the page comes from a backend on this machine (the browser on localhost, or the Electron app): only then
     can it show a file in the file manager here */
 const backendIsLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 const revealLabel = /Mac/.test(navigator.platform) ? "Show in Finder" : /Win/.test(navigator.platform) ? "Show in Explorer" : "Show in folder";
 
-export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext }: { workspaceId: string; convId: string; findRequest?: number; onFindClose?: () => void; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void }) {
+export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, onSuggestion, onFork, onCancelQueued, onChangeKey, onContext, onTasks }: { workspaceId: string; convId: string; findRequest?: number; onFindClose?: () => void; onSuggestion?: (suggestion: string) => void; onFork?: (messageId: string) => void; onCancelQueued?: (messageId: string) => void; onChangeKey?: (key: string) => void; onContext?: (context: ContextStats | null, running: boolean) => void; onTasks?: (tasks: ClaudeTask[]) => void }) {
   const [items, setItems] = useState<ChatItem[]>([]);
   const [context, setContext] = useState<ContextStats | null>(null);
   const [turns, setTurns] = useState<TurnUsage[]>([]);
+  const [tasks, setTasks] = useState<ClaudeTask[]>([]);
   const [menu, setMenu] = useState<{ items: MenuItem[]; position: MenuPosition } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [live, setLive] = useState<ChatLiveMessage | null>(null);
@@ -88,6 +89,7 @@ export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, on
     setItems([]);
     setContext(null);
     setTurns([]);
+    setTasks([]);
     setLive(null);
     setError("");
     setMenu(null);
@@ -102,7 +104,7 @@ export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, on
     const fetcher = createVersionedFetcher({
       fetch: async () => {
         const chat = await api.getChat({ workspaceId, convId });
-        return { version: chat.transcriptVersion, items: chat.items, context: chat.context, turns: chat.turns };
+        return { version: chat.transcriptVersion, items: chat.items, context: chat.context, turns: chat.turns, tasks: chat.tasks };
       },
       onResult: chat => {
         if (first) {
@@ -113,6 +115,8 @@ export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, on
         setLoadedFor(convId);
         setContext(chat.context);
         setTurns(chat.turns ?? []); //a backend from before this change sends none
+        //The same list again (most fetches): keep it, so the bar isn't drawn again
+        setTasks(previous => JSON.stringify(previous) === JSON.stringify(chat.tasks ?? []) ? previous : chat.tasks ?? []);
         setError("");
       },
       onError: e => setError(e.message)
@@ -150,6 +154,11 @@ export function ChatPane({ workspaceId, convId, findRequest = 0, onFindClose, on
     onContext?.(context, running);
   }, [context, running, onContext]);
   useEffect(() => () => onContext?.(null, false), [onContext]);
+
+  useEffect(() => {
+    onTasks?.(tasks);
+  }, [tasks, onTasks]);
+  useEffect(() => () => onTasks?.([]), [onTasks]);
 
   //Put the file viewer back if React replaced the HTML of its message (or the message moved into a group)
   useLayoutEffect(() => {

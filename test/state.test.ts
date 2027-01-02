@@ -129,7 +129,7 @@ test("workspaces from before they had folders of their own get a copy of their w
   assert.ok(!existsSync(backup), "a current file gets no backup");
 });
 
-test("workspaces.yml lists the workspaces, their conversations and todos are in the workspace's folder", async () => {
+test("workspaces.yml lists the workspaces, their conversations are in the workspace's folder", async () => {
   const { readFile, writeFile, rm } = await import("node:fs/promises");
   const YAML = await import("yaml");
   const saved = await readFile(config.paths.workspacesFile, "utf8");
@@ -144,31 +144,28 @@ test("workspaces.yml lists the workspaces, their conversations and todos are in 
 
   const before = await state.readState();
   assert.deepEqual(before.workspaces.map(t => t.conversations.map(c => c.id)), [["c1", "c2"], []]);
-  assert.deepEqual(before.workspaces[0].todos, [todo]);
+  assert.ok(!("todos" in before.workspaces[0]), "workspaces no longer have a todo list");
 
   await state.updateState(() => { });
   assert.equal(await readFile(backup, "utf8"), old, "the old file is kept before it is first written");
   const main = YAML.parse(await readFile(config.paths.workspacesFile, "utf8"));
   assert.deepEqual(Object.keys(main), ["workspaces"]);
-  assert.deepEqual(main.workspaces[0], workspace(id1, {}), "without its conversations and todos");
+  assert.deepEqual(main.workspaces[0], workspace(id1, {}), "without its conversations, and the todo list of older versions");
   const partOf = async (id: string, file: string) => YAML.parse(await readFile(path.join(config.getWorkspaceDir(id), file), "utf8"));
   assert.deepEqual((await partOf(id1, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c1", "c2"]);
-  assert.deepEqual((await partOf(id1, "todos.yml")).todos, [todo]);
+  assert.ok(!existsSync(path.join(config.getWorkspaceDir(id1), "todos.yml")));
   assert.deepEqual(await state.readState(), before, "reading what was written gives the same");
 
   //What readState gives is a copy
   (await state.readState()).workspaces[0].title = "changed";
   assert.equal((await state.readState()).workspaces[0].title, id1);
 
-  //Moving a conversation rewrites both workspaces' conversations, not the todos
-  const todosFile = path.join(config.getWorkspaceDir(id1), "todos.yml");
-  await writeFile(todosFile, "todos: []\n"); //not read again: the backend is the only writer of these files
+  //Moving a conversation rewrites both workspaces' conversations
   await state.updateState(s => {
     s.workspaces[1].conversations.push(s.workspaces[0].conversations.pop()!);
   });
   assert.deepEqual((await partOf(id2, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c2"]);
   assert.deepEqual((await partOf(id1, "conversations.yml")).conversations.map((c: { id: string }) => c.id), ["c1"]);
-  assert.equal(await readFile(todosFile, "utf8"), "todos: []\n", "the todos didn't change, so they weren't written");
 
   //A change of workspaces.yml by someone else is noticed
   const edited = YAML.parse(await readFile(config.paths.workspacesFile, "utf8"));
@@ -239,6 +236,23 @@ test("the terminals of older versions are dropped, and their logs deleted", asyn
   assert.ok(!existsSync(path.join(config.getWorkspaceDir(id), "terminals")));
 
   await writeFile(config.paths.workspacesFile, saved);
+});
+
+test("the todo lists of older versions are deleted, and nothing else", async () => {
+  const { mkdir, writeFile, readFile } = await import("node:fs/promises");
+  //Also of a workspace that is no longer in workspaces.yml
+  const dirs = [state.newWorkspaceId(), state.newWorkspaceId()].map(id => config.getWorkspaceDir(id));
+  for (const dir of dirs) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "todos.yml"), "todos: []\n");
+    await writeFile(path.join(dir, "conversations.yml"), "conversations: []\n");
+  }
+  await state.removeTodoLists();
+  for (const dir of dirs) {
+    assert.ok(!existsSync(path.join(dir, "todos.yml")));
+    assert.equal(await readFile(path.join(dir, "conversations.yml"), "utf8"), "conversations: []\n");
+  }
+  await state.removeTodoLists(); //nothing left to delete
 });
 
 test("the YAML of conversations is the same as when it is made all at once", () => {

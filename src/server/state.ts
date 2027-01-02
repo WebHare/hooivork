@@ -1,6 +1,6 @@
 /* Hooivork state: ~/.hooivork/workspaces.yml lists the workspaces with their folders. Each
-   workspace's conversations and todo list are in its own folder (workspaces/<workspace id>/conversations.yml and todos.yml), as
-   is anything big (the readable logs of conversations). Claude keeps its transcripts itself in the projects folder of its configuration
+   workspace's conversations are in its own folder (workspaces/<workspace id>/conversations.yml), as is anything big
+   (the readable logs of conversations). Claude keeps its transcripts itself in the projects folder of its configuration
    folder (~/.claude/projects, see accounts.ts). The backend keeps the state in memory and only writes the files that
    changed, see readState and updateState */
 
@@ -71,6 +71,9 @@ export interface Conversation {
   /** What the conversation waits for (see blockers.ts), in the order they were added. Also the ones that are over
       (`handled`), for their history */
   blockers?: Blocker[];
+  /** The steps Claude left for you ("Left for you", see leftforuser.ts), in the order they were added. Also the ones
+      you marked done or ignored, so Claude can be told what is done and doesn't add them again */
+  leftForUser?: LeftItem[];
   /** The git checkouts Claude listed for the conversation, in the order they were listed (see worklocations.ts) */
   workLocations?: WorkLocation[];
   /** Each time the conversation went on in a new Claude session after a summary (/resume-after-summary, see
@@ -135,27 +138,23 @@ export interface Blocker {
   handled?: string;
 }
 
-/** Who added or completed a todo item: "you" (in the UI), or Claude in a conversation, with the id of its tool call
-    (to link to that spot in the chat). Not set for items from before this was recorded */
-export type TodoActor = "you" | {
-  convId: string;
-  /** The tool call's id (eg. "toolu_…"), if Claude Code passed it */
-  toolUseId?: string;
-};
-
-/** An item on a workspace's todo list */
-export interface Todo {
-  /** Random hex, see newTodoId */
+/** A step only you can do, that Claude left for you when it finished. See leftforuser.ts and "Left for you" in
+    doc/conversations.md */
+export interface LeftItem {
+  /** 12 hex digits */
   id: string;
-  title: string;
-  /** When it was added (ISO date) */
-  created: string;
-  /** When it was completed (ISO date). Not set while it's still to do */
-  done?: string;
-  /** Who added it */
-  createdBy?: TodoActor;
-  /** Who completed it. Not set while it's still to do */
-  doneBy?: TodoActor;
+  /** One line */
+  text: string;
+  /** When Claude added it (ISO date) */
+  added: string;
+  /** What you did with it: you did it, or you won't do it. Not set: it is open */
+  outcome?: "done" | "ignored";
+  /** When you did that (ISO date) */
+  handled?: string;
+  /** What Claude was last told you did with it, in a note with one of your messages. Not set: nothing, to Claude it
+      is open. "unknown": the message with the note was taken back before Claude read it, so it is told again. Claude
+      gets a note while this differs from `outcome`, but never about a step you ignored */
+  told?: "done" | "unknown";
 }
 
 /** A git checkout that Claude made for a conversation's work, eg. a git worktree (see worklocations.ts) */
@@ -168,7 +167,7 @@ export interface WorkLocation {
   added: string;
 }
 
-/** A workspace in the UI: a title, the folders it works in, and its conversations and todo list */
+/** A workspace in the UI: a title, the folders it works in, and its conversations */
 export interface Workspace {
   /** A random UUID, also the name of the workspace's folder in ~/.hooivork/workspaces/ */
   id: string;
@@ -183,8 +182,6 @@ export interface Workspace {
   /** The id of the Claude account (see accounts.ts) its new conversations run with. Not set: the default account */
   account?: string;
   conversations: Conversation[];
-  /** The workspace's todo list, in the order the items were added */
-  todos?: Todo[];
   /** When you archived the workspace (ISO date). It is then read-only, along with everything in it, and hidden from
       the list unless archived workspaces are shown. See archiveWorkspace in api.ts */
   archived?: string;
@@ -196,17 +193,17 @@ export interface HooivorkState {
   workspaces: Workspace[];
 }
 
-/** What workspaces.yml looked like before it was split up: the tasks with their conversations and todos, under
+/** What workspaces.yml looked like before it was split up: the tasks with their conversations, under
     `tasks`. Even older versions had shared `workspaces` (only their ids and folders matter), and tasks with a
     `workspace` or a single `workFolder` instead of folders of their own */
 interface OldState {
   workspaces?: Array<{ id: string; folders?: WorkFolder[] }>;
   /** `pr`: the URL of a linked pull request, which workspaces no longer have. `workLocations`: now kept per conversation,
-      the ones a workspace had are dropped */
-  tasks?: Array<Partial<Workspace> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[] }>;
+      the ones a workspace had are dropped. `todos`: workspaces had a todo list until January 2027, dropped too */
+  tasks?: Array<Partial<Workspace> & { workspace?: string; workFolder?: WorkFolder; pr?: string; workLocations?: WorkLocation[]; todos?: unknown }>;
 }
 
-/** What workspaces.yml holds now: the workspaces without their conversations and todos, which are in the workspace's folder
+/** What workspaces.yml holds now: the workspaces without their conversations, which are in the workspace's folder
     (see WorkspaceParts). A workspace whose id isn't valid (it can't have a folder) keeps them in here */
 interface StoredState {
   workspaces?: Array<Partial<Workspace>>;
@@ -215,8 +212,7 @@ interface StoredState {
 /** The parts of a workspace kept in files of their own in the workspace's folder, so workspaces.yml stays small and an update
     only rewrites what changed */
 const workspaceParts = {
-  conversations: "conversations.yml",
-  todos: "todos.yml"
+  conversations: "conversations.yml"
 } as const;
 type WorkspacePart = keyof typeof workspaceParts;
 
@@ -274,8 +270,8 @@ async function loadState(version: string): Promise<LoadedState> {
   if (!old)
     written.set(paths.workspacesFile, JSON.stringify(toStored(stored as Workspace[])));
   const workspaces = await Promise.all(stored.map(async t => {
-    const { workspace: sharedWorkspace, workFolder, pr, workLocations, ...workspace } = t; //work locations used to belong to the workspace
-    const parts: { conversations?: Conversation[]; todos?: Todo[] } = {};
+    const { workspace: sharedWorkspace, workFolder, pr, workLocations, todos, ...workspace } = t; //work locations used to belong to the workspace
+    const parts: { conversations?: Conversation[] } = {};
     for (const part of Object.keys(workspaceParts) as WorkspacePart[]) {
       if (old || !isValidWorkspaceId(workspace.id)) {
         parts[part] = workspace[part] as never;
@@ -290,8 +286,7 @@ async function loadState(version: string): Promise<LoadedState> {
       ...workspace,
       updated: t.updated ?? t.started,
       folders: workspace.folders ?? migrateFolders(parsed, sharedWorkspace, workFolder),
-      conversations: withoutTerminals(parts.conversations ?? []),
-      ...(parts.todos?.length ? { todos: parts.todos } : {})
+      conversations: withoutTerminals(parts.conversations ?? [])
     } as Workspace;
   }));
   return { state: { workspaces }, version, written, backup };
@@ -307,6 +302,12 @@ function withoutTerminals(conversations: Array<Conversation & { type?: string }>
 export async function removeTerminalLogs() {
   const workspaceIds = await readdir(paths.workspacesDir).catch(() => []);
   await Promise.all(workspaceIds.filter(isValidWorkspaceId).map(id => rm(path.join(getWorkspaceDir(id), "terminals"), { recursive: true, force: true })));
+}
+
+/** Delete the todo lists that workspaces had until January 2027 (`workspaces/<workspace id>/todos.yml`) */
+export async function removeTodoLists() {
+  const workspaceIds = await readdir(paths.workspacesDir).catch(() => []);
+  await Promise.all(workspaceIds.filter(isValidWorkspaceId).map(id => rm(path.join(getWorkspaceDir(id), "todos.yml"), { force: true })));
 }
 
 /** The folders of a workspace from before workspaces had folders of their own. First they had a single working folder
@@ -345,7 +346,7 @@ function toStored(workspaces: Workspace[]): StoredState {
     workspaces: workspaces.map(workspace => {
       if (!isValidWorkspaceId(workspace.id))
         return workspace;
-      const { conversations, todos, ...rest } = workspace;
+      const { conversations, ...rest } = workspace;
       return rest;
     })
   };
@@ -393,7 +394,7 @@ async function writeFileAtomic(file: string, text: string) {
 }
 
 /** Write the files whose content changed: first the workspace folders, then workspaces.yml. So a file from before the split
-    keeps the conversations and todos until they are in their own files. A conversation that moves to another workspace
+    keeps the conversations until they are in their own files. A conversation that moves to another workspace
     is written to that workspace first: a crash in between leaves it in both rather than in neither */
 async function writeState(state: HooivorkState, previous: LoadedState): Promise<LoadedState> {
   const written = new Map(previous.written);
@@ -474,17 +475,6 @@ export function newWorkspaceId() {
 
 export function newConversationId() {
   return randomBytes(6).toString("hex");
-}
-
-export function newTodoId() {
-  return randomBytes(6).toString("hex");
-}
-
-export function getTodo(workspace: Workspace, todoId: string): Todo {
-  const todo = workspace.todos?.find(t => t.id === todoId);
-  if (!todo)
-    throw new Error(`No such todo item '${todoId}'`);
-  return todo;
 }
 
 export function getConversation(state: HooivorkState, workspaceId: string, convId: string): Conversation {

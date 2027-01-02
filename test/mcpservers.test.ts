@@ -54,7 +54,7 @@ test("/mcp lists the servers of the running Claude Code, otherwise those of one 
     yield resultMessage(false, "Done");
   });
   claude.controls.mcpServers = [
-    { name: "hooivork", status: "connected", source: "sdk", tools: [{ name: "add_todo" }] },
+    { name: "hooivork", status: "connected", source: "sdk", tools: [{ name: "show_image" }] },
     { name: "GitLab", status: "pending" }
   ];
   const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, continueGraceMs: 10 });

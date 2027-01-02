@@ -30,6 +30,7 @@ function validate(input: Partial<Record<keyof Settings, unknown>>): Settings {
     collapseToolCalls: typeof input.collapseToolCalls === "boolean" ? input.collapseToolCalls : defaultSettings.collapseToolCalls,
     showThinking: typeof input.showThinking === "boolean" ? input.showThinking : defaultSettings.showThinking,
     promptSuggestions: typeof input.promptSuggestions === "boolean" ? input.promptSuggestions : defaultSettings.promptSuggestions,
+    claudeTasks: typeof input.claudeTasks === "boolean" ? input.claudeTasks : defaultSettings.claudeTasks,
     blockerMaxChecks: inRange(input.blockerMaxChecks, blockerMaxChecksRange) ?? defaultSettings.blockerMaxChecks,
     blockerMaxInterval: inRange(input.blockerMaxInterval, blockerMaxIntervalRange) ?? defaultSettings.blockerMaxInterval,
     blockerModel: blockerModels.some(([model]) => model === input.blockerModel) ? input.blockerModel as Settings["blockerModel"] : defaultSettings.blockerModel,

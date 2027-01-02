@@ -146,7 +146,7 @@ function GeneralSettings() {
     saveSettings({ sendKey }).catch((e: Error) => setError(e.message));
   }
 
-  function changeChat(changes: Partial<Pick<Settings, "collapseToolCalls" | "showThinking" | "promptSuggestions">>) {
+  function changeChat(changes: Partial<Pick<Settings, "collapseToolCalls" | "showThinking" | "promptSuggestions" | "claudeTasks">>) {
     setError("");
     saveSettings(changes).catch((e: Error) => setError(e.message));
   }
@@ -187,6 +187,11 @@ function GeneralSettings() {
         Suggest the next prompt in the message box (Tab to accept)
       </label>
       <div className="hint">Claude Code suggests one after most turns, from a conversation's next turn on. It stays off if you turned it off in Claude Code's own settings (promptSuggestionEnabled).</div>
+      <label className="checkbox">
+        <input type="checkbox" checked={settings.claudeTasks} onChange={e => changeChat({ claudeTasks: e.target.checked })} />
+        Let Claude keep a task list of its own work, shown above the message box
+      </label>
+      <div className="hint">Claude's progress on what it is doing, eg. "Tasks 3/7": you only read it. It applies from a conversation's next turn on (a turn that is running, or that background tasks keep going, doesn't change). Steps that are yours to do are under "Left for you", whatever this is set to.</div>
     </fieldset>
     <fieldset className="field">
       <legend className="field__label">New conversations</legend>
