@@ -111,6 +111,11 @@ export function useBackendChanges() {
       if (isConnected)
         setRefresh(r => r + 1);
     });
+    //It may have connected between the first render and this effect: the listener missed that
+    if (socket.connected && !connected) {
+      setConnected(true);
+      setRefresh(r => r + 1);
+    }
     return () => {
       unsubscribe();
       unlisten();
