@@ -36,7 +36,7 @@ export function countSteps(count: number) {
   return count === 1 ? "1 step" : `${count} steps`;
 }
 
-/** The steps Claude left for you in a conversation that you haven't done or dismissed (see "Left for you" in
+/** The steps Claude left for you in a conversation that you haven't done or ignored (see "Left for you" in
     doc/conversations.md) */
 export function openLeftForUser(c: Pick<ConversationItem, "leftForUser">) {
   return c.leftForUser.filter(item => !item.outcome);

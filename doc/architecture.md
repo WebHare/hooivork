@@ -196,7 +196,7 @@ entrypoints (see [commands.md](commands.md)).
 | `components/ChatPane.tsx`, `chat/chat.css` | A Claude conversation as a chat (inside `ConversationPane`) |
 | `components/BlockerBar.tsx`, `components/BlockerDialog.tsx` | The blockers of the selected conversation above its message box, and a blocker's properties and the history of its checks |
 | `components/TaskBar.tsx` | Claude's own task list in the selected conversation, above its message box: "Tasks 3/7", opened the list. Read-only (see "Claude's task list" in conversations.md) |
-| `components/LeftForYouBar.tsx` | The steps Claude left for you in the selected conversation, above its message box: Done, Dismiss, and the earlier ones (see "Left for you" in conversations.md) |
+| `components/LeftForYouBar.tsx` | The steps Claude left for you in the selected conversation, above its message box: Done, Ignore, and the earlier ones (see "Left for you" in conversations.md) |
 | `chat/bottomup.ts` | Which entries of a chat are drawn: from the bottom up, more as you scroll up (see "Showing it" in conversations.md) |
 | `chat/PageFrame.tsx` | A web page Claude embedded with `show_page`: the frame, its title bar, resizing and the page's messages (see "Web pages in the chat" in conversations.md) |
 | `chat/fileviewer.ts`, `editor.ts` | The inline viewer of a file reference in the chat (plain DOM code), and opening a file in the editor (see ui.md) |

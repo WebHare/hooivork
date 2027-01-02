@@ -1701,7 +1701,7 @@ is not Claude's own task list (above), which is Claude's progress on its own wor
 
 It replaces the todo lists workspaces had until January 2027. Those failed because Claude added far more items than
 anyone ticked off, so everything here is meant to keep the list short: it belongs to one conversation, strict
-instructions say what may go on it, it has a maximum, and what you dismissed is never added again.
+instructions say what may go on it, it has a maximum, and what you ignored is never added again.
 
 ### What Claude does
 
@@ -1716,8 +1716,8 @@ in `tools.ts`). They only work on the conversation itself, never on another one.
   that can be checked or a time to wait for. The paragraph about the list comes early in the server's instructions
   (`toolInstructions`): Claude Code was seen to pass on only their first 4096 characters, and a test keeps the
   paragraph within those.
-- **`list_left_for_user`** gives the list with the ids: the open steps, and the ones you marked done or dismissed
-  (with when).
+- **`list_left_for_user`** gives the list with the ids: the open steps, and the ones you marked done (with
+  when). Not the ones you ignored.
 - **`remove_left_for_user`** (`ids`) takes steps off the list: they are no longer needed, or you said in the chat
   that you did them. A removed step is gone, it isn't shown as an earlier item.
 
@@ -1726,7 +1726,8 @@ What the tools check (`leftforuser.ts`):
 - A step is one line (white space, also line breaks, becomes single spaces), not empty, and at most 200 characters.
   If one step of a call is refused, none of the call is added.
 - A step that says the same as one already on the list (ignoring case and punctuation) isn't added again: not when
-  it is open, and not when you did or dismissed it. The tool tells Claude which steps it skipped and why.
+  it is open, and not when you did or ignored it. The tool tells Claude which steps it skipped. For one you ignored it only
+  says that the step was on the list before.
 - A conversation has at most 10 open steps. A call that would go over that adds nothing and tells Claude to remove
   what is no longer needed and only leave what really matters.
 - Nothing can be added or removed in an archived conversation or workspace.
@@ -1734,9 +1735,9 @@ What the tools check (`leftforuser.ts`):
 ### What you do
 
 - Each open step is a row **Left for you: \<text\>** above the message box (`LeftForYouBar.tsx`), below the
-  blockers and above Claude's question, with two buttons: **Done** (you did it) and **Dismiss** (you won't do it).
-  A long text wraps; the rows scroll when there are many.
-- The steps you handled are behind **Show N earlier items**, as "Done:" (struck through) or "Dismissed:" with when.
+  blockers and above Claude's question, with two buttons: **Done** (you did it) and **Ignore** (it goes off the
+  list). A long text wraps; the rows scroll when there are many.
+- The steps you handled are behind **Show N earlier items**, as "Done:" (struck through) or "Ignored:" with when.
   **Put back** there makes a step open again, for a wrong click.
 - The conversation list shows **N left for you** next to the conversation's status, and the steps in the status'
   tooltip. Not for an archived conversation.
@@ -1746,23 +1747,24 @@ What the tools check (`leftforuser.ts`):
   (not the archived ones), only for the confirmation before archiving it.
 - It works the same in the VS Code view and on a phone: the same components.
 
-The API call is `setLeftForUser` (`outcome`: `done`, `dismissed`, or null to put it back). It checks the ids and
+The API call is `setLeftForUser` (`outcome`: `done`, `ignored`, or null to put it back). It checks the ids and
 refuses in an archived conversation or workspace, where the buttons are disabled too. At most the newest 30 handled
 steps are kept.
 
 ### Telling Claude
 
-A click **never starts a turn**. Claude is told with your next message in the conversation, in a block Hooivork
-adds below your text (like the note about sent messages, see "Messages between conversations"):
+A click **never starts a turn**, so it costs nothing, also when the prompt cache has expired. Claude is told which
+steps are done with your next message in the conversation, in a block Hooivork adds below your text (like the note
+about sent messages, see "Messages between conversations"):
 
 ```
 <hooivork-left-for-you-note>
 Hooivork: what the user did with steps you left for them with leave_for_user, since you were last told. ...
 - [4f1c0a9b2e7d] "Store the API token in 1Password": the user marked it done
-- [9a3e51c07b22] "Rotate the leaked key": the user dismissed it: they won't do it. Never add it again
 </hooivork-left-for-you-note>
 ```
 
+- **Not what you ignored.** Claude isn't told about that, in the note or by its tools: it would be noise for it.
 - **Once.** Each step remembers what Claude was last told (`told`): a note only has the steps whose state differs
   from that. A step you put back after Claude heard it was done is reported as open again; one you marked and put
   back before any message is not reported at all. A step Claude removed is never reported.

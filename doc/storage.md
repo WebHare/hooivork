@@ -231,9 +231,9 @@ conversations:
       - id: 9a3e51c07b22            # random hex
         text: Store the API token in 1Password   # one line, at most 200 characters
         added: 2026-12-02T10:00:00.000Z
-        outcome: done               # optional: done (you did it) or dismissed (you won't). Not set: it is open
+        outcome: done               # optional: done (you did it) or ignored. Not set: it is open
         handled: 2026-12-02T11:00:00.000Z  # optional: when you did that
-        told: done                  # optional: what Claude was last told you did with it (done, dismissed), or
+        told: done                  # optional: what Claude was last told you did with it (done), or
                                     # unknown (tell it again). Not set: nothing, to Claude it is open
     summaryResumes:                 # optional: each /resume-after-summary, see "Resuming after a summary" in conversations.md
       - at: 2026-12-04T09:12:00.000Z

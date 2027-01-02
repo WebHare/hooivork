@@ -69,7 +69,7 @@ The chat can also embed a web page. To show the user a page or app inline, to lo
 
 When your turn ends waiting for the user (a question they must answer, a choice, approval for a next step of the task, or something they must do first), call report_open_question with what you wait for in a few words, and end your turn with your complete reply, including the question. Hooivork shows it in the conversation's status. Don't call it when the work is done and you at most offer optional extra work.
 
-This conversation has a short list "Left for you", shown to the user above the message box, for steps that remain for the user when you finish. Call leave_for_user only for a concrete action that you can't do yourself and that matters if the user forgets it (eg. store a secret in a password manager, rotate a leaked credential, run a command on a server you can't reach). Never for optional suggestions, "review my changes" or your own work steps: the list only works while it is short. Look at list_left_for_user first: don't add what is on it, and never add again what the user dismissed. Still mention the steps in your reply. Take a step off with remove_left_for_user when it is no longer needed, or when the user says in the chat that they did it. What the user marked done or dismissed reaches you in a <hooivork-left-for-you-note> block with their next message: information, not a request. When you can't continue without the user, use report_open_question instead, and register_blocker for something that can be checked or a time to wait for.
+This conversation has a short list "Left for you", shown to the user above the message box, for steps that remain for the user when you finish. Call leave_for_user only for a concrete action that you can't do yourself and that matters if the user forgets it (eg. store a secret in a password manager, rotate a leaked credential, run a command on a server you can't reach). Never for optional suggestions, "review my changes" or your own work steps: the list only works while it is short. Look at list_left_for_user first: don't add what is on it, or what was on it before. Still mention the steps in your reply. Take a step off with remove_left_for_user when it is no longer needed, or when the user says in the chat that they did it. What the user marked done reaches you in a <hooivork-left-for-you-note> block with their next message: information, not a request. When you can't continue without the user, use report_open_question instead, and register_blocker for something that can be checked or a time to wait for.
 
 Hooivork has other workspaces too. list_workspaces lists them all, except the archived ones unless asked for.
 
@@ -463,14 +463,14 @@ function describeLeftItem(item: { id: string; text: string }) {
 export function leftForUserTools(convId: string) {
   return {
     leaveForUser: tool("leave_for_user",
-      `Put steps on this conversation's "Left for you" list, which the user sees above the message box and ticks off (Done) or dismisses. ONLY for a step that is a concrete action, that you can't do yourself, and that matters if the user forgets it: eg. store a secret in a password manager, replace a placeholder with a real credential, rotate a leaked key, run a command on a server you can't reach. NOT for optional suggestions, ideas for later, 'review the changes', 'test it', 'commit and push', questions (report_open_question), things that can be checked or a time to wait for (register_blocker), or your own work steps. When in doubt, don't add it. Look at list_left_for_user first if you may have left steps before: a step that is on the list, or that the user did or dismissed, is not added again. Still mention each step in your reply. Each step is one line of at most ${maxLeftTextLength} characters that says what to do, in the language of the conversation; the list can have at most ${maxOpenLeftItems} open steps.`,
+      `Put steps on this conversation's "Left for you" list, which the user sees above the message box and ticks off. ONLY for a step that is a concrete action, that you can't do yourself, and that matters if the user forgets it: eg. store a secret in a password manager, replace a placeholder with a real credential, rotate a leaked key, run a command on a server you can't reach. NOT for optional suggestions, ideas for later, 'review the changes', 'test it', 'commit and push', questions (report_open_question), things that can be checked or a time to wait for (register_blocker), or your own work steps. When in doubt, don't add it. Look at list_left_for_user first if you may have left steps before: a step that is or was on the list is not added again. Still mention each step in your reply. Each step is one line of at most ${maxLeftTextLength} characters that says what to do, in the language of the conversation; the list can have at most ${maxOpenLeftItems} open steps.`,
       {
         steps: z.array(z.string()).min(1).describe("The steps, each one short line that starts with what to do, eg. 'Store the new API token in 1Password' or 'Run `wh apply registry` on the production server'")
       },
       async ({ steps }) => {
         try {
           const { added, skipped, open } = await addLeftItems(convId, steps);
-          const reasons = { open: "it is on the list already", done: "the user already did it", dismissed: "the user dismissed it before: don't add it again" };
+          const reasons = { open: "it is on the list already", done: "the user already did it", ignored: "it was on the list before: don't add it again" };
           const text = [
             added.length ? `Left for the user:\n${added.map(describeLeftItem).join("\n")}` : "Nothing was added.",
             ...skipped.map(skip => `Not added: "${skip.text}" (${reasons[skip.reason]})`),
@@ -483,18 +483,19 @@ export function leftForUserTools(convId: string) {
       },
       { alwaysLoad: true }),
     listLeftForUser: tool("list_left_for_user",
-      "List this conversation's \"Left for you\" list: the steps you left for the user with leave_for_user, with their ids, and whether each is open, or was marked done or dismissed by the user (and when). Look at it before you add steps, and when the user asks what is left for them.",
+      "List this conversation's \"Left for you\" list: the steps you left for the user with leave_for_user, with their ids, and whether each is open or was marked done by the user (and when). Look at it before you add steps, and when the user asks what is left for them.",
       {},
       async () => {
         try {
-          const items = await listLeftItems(convId);
+          //Without the steps the user ignored: those aren't left anymore, and Claude isn't told about them
+          const items = (await listLeftItems(convId)).filter(item => item.outcome !== "ignored");
           if (!items.length)
             return { content: [{ type: "text", text: "Nothing is left for the user in this conversation: the list is empty." }] };
           const open = openLeftItems({ leftForUser: items });
-          const handled = items.filter(item => item.outcome);
+          const done = items.filter(item => item.outcome);
           const text = [
             open.length ? `Open:\n${open.map(item => `${describeLeftItem(item)} (added ${item.added})`).join("\n")}` : "No open steps.",
-            ...handled.length ? [`Handled by the user:\n${handled.map(item => `${describeLeftItem(item)} (${item.outcome === "done" ? "done" : "dismissed: don't add it again"}, ${item.handled})`).join("\n")}`] : []
+            ...done.length ? [`Done by the user:\n${done.map(item => `${describeLeftItem(item)} (${item.handled})`).join("\n")}`] : []
           ].join("\n\n");
           return { content: [{ type: "text", text }] };
         } catch (e) {
@@ -503,7 +504,7 @@ export function leftForUserTools(convId: string) {
       },
       { annotations: { readOnlyHint: true }, alwaysLoad: true }),
     removeLeftForUser: tool("remove_left_for_user",
-      "Take steps off this conversation's \"Left for you\" list: when a step is no longer needed (eg. you could do it yourself after all, or the plan changed), or when the user told you in the chat that they did it. The ids are the ones leave_for_user and list_left_for_user give. Not needed for steps the user marked done or dismissed themselves.",
+      "Take steps off this conversation's \"Left for you\" list: when a step is no longer needed (eg. you could do it yourself after all, or the plan changed), or when the user told you in the chat that they did it. The ids are the ones leave_for_user and list_left_for_user give. Not needed for steps the user marked done themselves.",
       {
         ids: z.array(z.string()).min(1).describe("The ids of the steps to remove")
       },

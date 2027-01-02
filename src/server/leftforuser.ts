@@ -1,10 +1,11 @@
 /* "Left for you": a short list, per conversation, of steps only the user can do, which Claude leaves when it finishes
    (eg. store a secret in a password manager, run a command on a server). It is shown as rows above the message box,
-   where the user marks a step Done or dismisses it.
+   where the user marks a step Done or ignores it.
 
    Claude adds steps with its leave_for_user tool, looks at the list with list_left_for_user and removes a step that
-   is no longer needed with remove_left_for_user (tools.ts). What the user did with the steps reaches Claude in a note
-   with the user's next message (getLeftNote), once: a click never starts a turn. The list doesn't change the
+   is no longer needed with remove_left_for_user (tools.ts). Which steps the user did reaches Claude in a note with the
+   user's next message (getLeftNote), once: a click never starts a turn. Claude isn't told about the steps the user
+   ignored: those only leave the list. The list doesn't change the
    conversation's status: a conversation with steps left is still Done.
 
    The steps are stored with their conversation (Conversation.leftForUser in state.ts), so they move along with it
@@ -30,7 +31,7 @@ export function isValidLeftItemId(id: unknown): id is string {
   return typeof id === "string" && /^[0-9a-f]{12}$/.test(id);
 }
 
-/** The steps of a conversation that the user hasn't done or dismissed */
+/** The steps of a conversation that the user hasn't done or ignored */
 export function openLeftItems(conv: Pick<Conversation, "leftForUser">): LeftItem[] {
   return (conv.leftForUser ?? []).filter(item => !item.outcome);
 }
@@ -76,7 +77,7 @@ function findLeftItem(conv: Conversation, itemId: unknown): LeftItem {
 /** Drop the oldest steps the user handled, once there are too many. Not the ones Claude still has to be told about */
 function prune(conv: Conversation) {
   const items = conv.leftForUser ?? [];
-  const droppable = items.filter(item => item.outcome && item.told === item.outcome);
+  const droppable = items.filter(item => item.outcome === "ignored" || (item.outcome && item.told === item.outcome));
   const drop = new Set(droppable.slice(0, Math.max(droppable.length - maxHandledLeftItems, 0)));
   if (drop.size)
     conv.leftForUser = items.filter(item => !drop.has(item));
@@ -87,12 +88,12 @@ function prune(conv: Conversation) {
 /** A step that wasn't added, and why */
 export interface SkippedLeftItem {
   text: string;
-  /** open: it is on the list already. done, dismissed: the user handled that same step before */
+  /** open: it is on the list already. done, ignored: the user handled that same step before */
   reason: "open" | LeftOutcome;
 }
 
 /** Add steps to a conversation's list (Claude's leave_for_user tool). A step that is open on the list already, or
-    that the user did or dismissed before, isn't added again (`skipped`). Throws, adding none, if a text isn't valid
+    that the user did or ignored before, isn't added again (`skipped`). Throws, adding none, if a text isn't valid
     or the list would get more than `maxOpenLeftItems` open steps */
 export async function addLeftItems(convId: string, texts: readonly unknown[]): Promise<{ added: LeftItem[]; skipped: SkippedLeftItem[]; open: number }> {
   if (!Array.isArray(texts) || !texts.length)
@@ -135,10 +136,10 @@ export async function removeLeftItems(convId: string, itemIds: readonly unknown[
   });
 }
 
-/** The user marks a step done or dismisses it, or puts it back on the list (`outcome` null). Never starts a turn:
-    Claude is told with the user's next message (getLeftNote) */
+/** The user marks a step done or ignores it, or puts it back on the list (`outcome` null). Never starts a turn:
+    Claude is told what is done with the user's next message (getLeftNote) */
 export async function setLeftOutcome(workspaceId: string, convId: string, itemId: unknown, outcome: LeftOutcome | null) {
-  if (outcome !== null && outcome !== "done" && outcome !== "dismissed")
+  if (outcome !== null && outcome !== "done" && outcome !== "ignored")
     throw new Error(`Invalid outcome '${String(outcome)}'`);
   await updateState(state => {
     const conv = getOpenConversation(state, convId);
@@ -172,15 +173,14 @@ export async function listLeftItems(convId: string): Promise<LeftItem[]> {
 
 export const leftNoteTag = "hooivork-left-for-you-note";
 
-/** What a note tells about a step: what the user did, or that they put it back ("open") */
-type ToldState = LeftOutcome | "open";
+/** What a note tells about a step: the user did it, or put it back ("open") */
+type ToldState = "done" | "open";
 
 /** What a note told about which steps, to record once it was sent (markLeftTold) */
 export type LeftNoteItems = Array<{ id: string; state: ToldState }>;
 
 const toldTexts: Record<ToldState, string> = {
   done: "the user marked it done",
-  dismissed: "the user dismissed it: they won't do it. Never add it again",
   open: "it is open on the list again: the user put it back"
 };
 
@@ -189,20 +189,23 @@ function escapeBody(text: string) {
 }
 
 /** The note for Claude about the steps whose state it wasn't told yet */
-export function formatLeftNote(items: readonly LeftItem[]) {
-  const lines = items.map(item => `- [${item.id}] "${item.text}": ${toldTexts[item.outcome ?? "open"]}`);
+function formatLeftNote(items: ReadonlyArray<{ id: string; text: string; state: ToldState }>) {
+  const lines = items.map(item => `- [${item.id}] "${item.text}": ${toldTexts[item.state]}`);
   return `<${leftNoteTag}>\nHooivork: what the user did with steps you left for them with leave_for_user, since you were last told. For your information only: it is not a request, so don't reply to it.\n${escapeBody(lines.join("\n"))}\n</${leftNoteTag}>`;
 }
 
-/** The note for the user's next message in conversation `convId`: what they did with steps since Claude was last
-    told. Null if there is nothing to tell. It doesn't count as told yet: call markLeftTold once the message was sent,
+/** The note for the user's next message in conversation `convId`: which steps they did (or put back) since Claude
+    was last told. Nothing about the steps they ignored. Null if there is nothing to tell. It doesn't count as told yet: call markLeftTold once the message was sent,
     so a message that fails to send doesn't lose it */
 export async function getLeftNote(convId: string): Promise<{ note: string; items: LeftNoteItems } | null> {
   const conv = findConversation(await readState(), convId);
-  const pending = (conv?.leftForUser ?? []).filter(item => (item.outcome ?? "open") !== (item.told ?? "open"));
+  const pending: Array<{ id: string; text: string; state: ToldState }> = [];
+  for (const { id, text, outcome, told } of conv?.leftForUser ?? [])
+    if (outcome !== "ignored" && (outcome ?? "open") !== (told ?? "open"))
+      pending.push({ id, text, state: outcome ?? "open" });
   if (!pending.length)
     return null;
-  return { note: formatLeftNote(pending), items: pending.map(item => ({ id: item.id, state: item.outcome ?? "open" })) };
+  return { note: formatLeftNote(pending), items: pending.map(({ id, state }) => ({ id, state })) };
 }
 
 /** The note went to Claude with a message: it was told about these steps */

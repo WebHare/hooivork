@@ -460,7 +460,7 @@ export function createAPI(services: Services) {
         ordered: conv.position !== undefined,
         /** What it waits for (see blockers.ts), also those that are over (`handled`) */
         blockers: (conv.blockers ?? []).map(blocker => toBlockerRow(blocker, services.blockers)),
-        /** The steps Claude left for you (see leftforuser.ts), also those you did or dismissed (`outcome`). They
+        /** The steps Claude left for you (see leftforuser.ts), also those you did or ignored (`outcome`). They
             don't change the status */
         leftForUser: (conv.leftForUser ?? []).map(item => ({ id: item.id, text: item.text, added: item.added, outcome: item.outcome ?? "" as const, handled: item.handled ?? "" }))
       };
@@ -1296,8 +1296,9 @@ export function createAPI(services: Services) {
 
     /* "Left for you" (see leftforuser.ts). The conversation's steps come with listConversations */
 
-    /** Mark a step Claude left for you as done ("done") or dismiss it ("dismissed": you won't do it), or put it back
-        on the list (null). It never starts a turn: Claude is told with your next message in the conversation */
+    /** Mark a step Claude left for you as done ("done") or ignore it ("ignored"), or put it back
+        on the list (null). It never starts a turn: Claude is told what is done with your next message in the
+        conversation, and nothing about what you ignored */
     async setLeftForUser({ workspaceId, convId, itemId, outcome }: { workspaceId: string; convId: string; itemId: string; outcome: LeftOutcome | null }) {
       getChangeableConversation(await readState(), workspaceId, convId);
       await setLeftOutcome(workspaceId, convId, itemId, outcome);

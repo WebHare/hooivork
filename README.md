@@ -20,7 +20,7 @@ and helps you stay within your usage limits. It runs in your browser, on your ex
   notifications**, only when you aren't looking at Hooivork.
 - **Dismiss** a question you don't want to act on, so it stops asking for attention.
 - **Left for you.** Steps only you can do (store a secret, run a command on a server) are listed above the message
-  box when Claude finishes, to tick off or dismiss. A short list per conversation, which doesn't nag.
+  box when Claude finishes, to tick off or ignore. A short list per conversation, which doesn't nag.
 
 ### Park work that waits for someone else
 

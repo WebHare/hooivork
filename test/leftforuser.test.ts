@@ -68,7 +68,7 @@ async function setup(title: string) {
   const remove = (...ids: string[]) => tools.removeLeftForUser.handler({ ids }, undefined);
   const row = async () => (await api.listConversations({ workspaceId })).find(c => c.id === convId)!;
   const items = async () => (await row()).leftForUser;
-  const set = async (itemId: string, outcome: "done" | "dismissed" | null) => await api.setLeftForUser({ workspaceId, convId, itemId, outcome });
+  const set = async (itemId: string, outcome: "done" | "ignored" | null) => await api.setLeftForUser({ workspaceId, convId, itemId, outcome });
   const send = async (message: string) => {
     await api.sendMessage({ workspaceId, convId, text: message });
     return startedTurns.at(-1)!.prompt;
@@ -115,7 +115,7 @@ test("Claude leaves steps for the user, lists them and removes them", async () =
   for (const name of ["leave_for_user", "list_left_for_user", "remove_left_for_user"])
     assert.ok(allowedTools.has(`mcp__hooivork__${name}`), name);
   assert.match(toolInstructions, /leave_for_user only for a concrete action that you can't do yourself/);
-  assert.match(toolInstructions, /never add again what the user dismissed/);
+  assert.match(toolInstructions, /don't add what is on it, or what was on it before/);
   assert.match(toolInstructions, /report_open_question instead, and register_blocker/);
   //Claude Code cuts a server's instructions off after this many characters
   assert.ok(toolInstructions.indexOf("register_blocker for something that can be checked") < 4096, "the instructions for the list reach Claude");
@@ -152,17 +152,17 @@ test("Claude is told once what the user did with the steps, with their next mess
   //A click never starts a turn, and doesn't change the status
   startedTurns.length = 0;
   await set(token.id, "done");
-  await set(rotate.id, "dismissed");
+  await set(rotate.id, "ignored");
   assert.equal(startedTurns.length, 0);
   assert.equal((await row()).status, "done");
-  const [doneRow, dismissedRow, openRow] = await items();
-  assert.deepEqual([doneRow.outcome, dismissedRow.outcome, openRow.outcome], ["done", "dismissed", ""]);
+  const [doneRow, ignoredRow, openRow] = await items();
+  assert.deepEqual([doneRow.outcome, ignoredRow.outcome, openRow.outcome], ["done", "ignored", ""]);
   assert.ok(Date.parse(doneRow.handled) > 0);
-  assert.match(await list(), new RegExp(`^Open:\\n- \\[${check.id}\\] Check the first deploy \\(added .*\\)\\n\\nHandled by the user:\\n- \\[${token.id}\\] Store the API token in 1Password \\(done, .*\\)\\n- \\[${rotate.id}\\] Rotate the leaked key \\(dismissed: don't add it again, .*\\)$`));
+  assert.match(await list(), new RegExp(`^Open:\\n- \\[${check.id}\\] Check the first deploy \\(added .*\\)\\n\\nDone by the user:\\n- \\[${token.id}\\] Store the API token in 1Password \\(.*\\)$`), "without the ignored step");
 
-  //What was dismissed (or done) isn't added again
+  //What was ignored (or done) isn't added again
   const again = await leave("Rotate the leaked key!", "Store the API token in 1password");
-  assert.equal(text(again), 'Nothing was added.\nNot added: "Rotate the leaked key!" (the user dismissed it before: don\'t add it again)\nNot added: "Store the API token in 1password" (the user already did it)\nThe list now has 1 open step.');
+  assert.equal(text(again), 'Nothing was added.\nNot added: "Rotate the leaked key!" (it was on the list before: don\'t add it again)\nNot added: "Store the API token in 1password" (the user already did it)\nThe list now has 1 open step.');
 
   //If sending fails, the note isn't lost
   failStart = "Claude is stopping";
@@ -172,7 +172,7 @@ test("Claude is told once what the user did with the steps, with their next mess
     failStart = "";
   }
   const prompt = await send("Go on");
-  assert.equal(prompt, `Go on\n\n<hooivork-left-for-you-note>\nHooivork: what the user did with steps you left for them with leave_for_user, since you were last told. For your information only: it is not a request, so don't reply to it.\n- [${token.id}] "Store the API token in 1Password": the user marked it done\n- [${rotate.id}] "Rotate the leaked key": the user dismissed it: they won't do it. Never add it again\n</hooivork-left-for-you-note>`);
+  assert.equal(prompt, `Go on\n\n<hooivork-left-for-you-note>\nHooivork: what the user did with steps you left for them with leave_for_user, since you were last told. For your information only: it is not a request, so don't reply to it.\n- [${token.id}] "Store the API token in 1Password": the user marked it done\n</hooivork-left-for-you-note>`);
   //Only once
   assert.equal(await send("And more"), "And more");
 
@@ -180,16 +180,16 @@ test("Claude is told once what the user did with the steps, with their next mess
   const chat = userTextItems(prompt, "k", "uuid");
   assert.deepEqual(chat.map(item => [item.role, item.messageId]), [["user", "uuid"], ["notice", undefined]]);
   assert.equal(chat[0].html, "Go on");
-  assert.equal(chat[1].html, '<details><summary><span class="tool__name">Hooivork</span> told Claude what you did with 2 steps left for you</summary><div>&#34;Store the API token in 1Password&#34;: the user marked it done</div><div>&#34;Rotate the leaked key&#34;: the user dismissed it: they won&#39;t do it. Never add it again</div></details>');
+  assert.equal(chat[1].html, '<details><summary><span class="tool__name">Hooivork</span> told Claude what you did with a step left for you</summary><div>&#34;Store the API token in 1Password&#34;: the user marked it done</div></details>');
   assert.equal(describeQueuedText(prompt), "Go on\n\n[What you did with the steps left for you]");
-  assert.deepEqual(splitLeftNote(prompt), { text: "Go on", ids: [token.id, rotate.id] });
+  assert.deepEqual(splitLeftNote(prompt), { text: "Go on", ids: [token.id] });
   assert.deepEqual(splitLeftNote("Just text "), { text: "Just text ", ids: [] });
 
   //Putting a step back that Claude heard was done: it is told that too. One it never heard about: nothing to tell
   await set(check.id, "done");
   await set(check.id, null);
   await set(token.id, null);
-  assert.deepEqual((await items()).map(item => item.outcome), ["", "dismissed", ""]);
+  assert.deepEqual((await items()).map(item => item.outcome), ["", "ignored", ""]);
   assert.equal(await send("Hm"), `Hm\n\n<hooivork-left-for-you-note>\nHooivork: what the user did with steps you left for them with leave_for_user, since you were last told. For your information only: it is not a request, so don't reply to it.\n- [${token.id}] "Store the API token in 1Password": it is open on the list again: the user put it back\n</hooivork-left-for-you-note>`);
   assert.equal(await send("Ok"), "Ok");
 
@@ -202,8 +202,14 @@ test("Claude is told once what the user did with the steps, with their next mess
   assert.equal(await send("/whbv:pr-review 12"), "/whbv:pr-review 12");
   assert.match(await send("/etc/hosts looks fine"), /"Check the first deploy": the user marked it done/);
 
+  //Ignoring a step, also one Claude was told about before, and putting it back: Claude isn't told
+  await set(rotate.id, null);
+  assert.equal(await send("Put back"), "Put back");
+  await set(rotate.id, "ignored");
+  assert.equal(await send("Ignored"), "Ignored");
+
   //A step Claude removed before it was told: nothing to tell anymore
-  await set(token.id, "dismissed");
+  await set(token.id, "done");
   await leftForUserTools(convId).removeLeftForUser.handler({ ids: [token.id] }, undefined);
   assert.equal(await send("Last"), "Last");
 });
@@ -277,7 +283,7 @@ test("Claude's archive_conversation asks first when steps are still left for the
   assert.match(text(await call({ conversation_id: otherConv, unarchive: true })), /^Unarchived/);
 
   //Without open steps it doesn't ask
-  await set((await items())[1].id, "dismissed");
+  await set((await items())[1].id, "ignored");
   assert.match(text(await call({})), /will be archived when this turn ends/);
 });
 
@@ -294,9 +300,9 @@ test("The list moves along with the conversation, and goes when it is removed", 
   assert.deepEqual([(await api.listWorkspaces()).find(w => w.id === workspaceId)!.leftForUser, (await api.listWorkspaces()).find(w => w.id === target)!.leftForUser], [0, 1]);
   //Claude's tools (made for the workspace it started in) and the API still reach it, and the note still comes
   assert.equal((await leftForUserTools(convId).leaveForUser.handler({ steps: ["Check the deploy"] }, undefined)).isError, undefined);
-  await api.setLeftForUser({ workspaceId: target, convId, itemId: before[1].id, outcome: "dismissed" });
+  await api.setLeftForUser({ workspaceId: target, convId, itemId: before[1].id, outcome: "ignored" });
   await api.sendMessage({ workspaceId: target, convId, text: "Moved" });
-  assert.match(startedTurns.at(-1)!.prompt, /"Store the token": the user marked it done\n- \[[0-9a-f]+\] "Rotate the key": the user dismissed it/);
+  assert.match(startedTurns.at(-1)!.prompt, /"Store the token": the user marked it done\n<\/hooivork/);
 
   await api.removeConversation({ workspaceId: target, convId });
   assert.doesNotMatch(readFileSync(path.join(getWorkspaceDir(target), "conversations.yml"), "utf8"), /leftForUser|Check the deploy/);
@@ -394,7 +400,7 @@ test("A cancelled message comes back without the note, and Claude is told with t
   await until(runner, convId, l => l.running, "the turn");
   await leftForUserTools(convId).leaveForUser.handler({ steps: ["Store the token"] }, undefined);
   const [item] = (await row()).leftForUser;
-  await api.setLeftForUser({ workspaceId, convId, itemId: item.id, outcome: "dismissed" });
+  await api.setLeftForUser({ workspaceId, convId, itemId: item.id, outcome: "done" });
 
   //Sent while Claude works: it waits, shown without the raw note
   await api.sendMessage({ workspaceId, convId, text: "Oops" });
@@ -404,7 +410,7 @@ test("A cancelled message comes back without the note, and Claude is told with t
   //Cancelled before Claude read it: your text comes back, and the news isn't lost
   assert.deepEqual(await api.cancelQueuedMessage({ workspaceId, convId, messageId: oops.id }), { text: "Oops", images: [], files: [] });
   await api.sendMessage({ workspaceId, convId, text: "Keep this" });
-  assert.match(runner.getLive(convId).queued[0].text, /^Keep this\n\n<hooivork-left-for-you-note>\n.*"Store the token": the user dismissed it/s);
+  assert.match(runner.getLive(convId).queued[0].text, /^Keep this\n\n<hooivork-left-for-you-note>\n.*"Store the token": the user marked it done/s);
 
   release();
   await until(runner, convId, ended, "the end of the turn");

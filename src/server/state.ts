@@ -72,7 +72,7 @@ export interface Conversation {
       (`handled`), for their history */
   blockers?: Blocker[];
   /** The steps Claude left for you ("Left for you", see leftforuser.ts), in the order they were added. Also the ones
-      you marked done or dismissed, so Claude can be told and doesn't add them again */
+      you marked done or ignored, so Claude can be told what is done and doesn't add them again */
   leftForUser?: LeftItem[];
   /** The git checkouts Claude listed for the conversation, in the order they were listed (see worklocations.ts) */
   workLocations?: WorkLocation[];
@@ -148,13 +148,13 @@ export interface LeftItem {
   /** When Claude added it (ISO date) */
   added: string;
   /** What you did with it: you did it, or you won't do it. Not set: it is open */
-  outcome?: "done" | "dismissed";
+  outcome?: "done" | "ignored";
   /** When you did that (ISO date) */
   handled?: string;
   /** What Claude was last told you did with it, in a note with one of your messages. Not set: nothing, to Claude it
       is open. "unknown": the message with the note was taken back before Claude read it, so it is told again. Claude
-      gets a note while this differs from `outcome` */
-  told?: "done" | "dismissed" | "unknown";
+      gets a note while this differs from `outcome`, but never about a step you ignored */
+  told?: "done" | "unknown";
 }
 
 /** A git checkout that Claude made for a conversation's work, eg. a git worktree (see worklocations.ts) */

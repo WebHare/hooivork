@@ -46,20 +46,19 @@ status either hides that you need the user, or asks for attention for nothing.
 ## Left for you
 
 Each conversation has a short list **Left for you**, shown as rows above its message box: steps that remain for the
-user when you finish. The user ticks a step off with **Done** or drops it with **Dismiss**; the conversation list
+user when you finish. The user ticks a step off with **Done** or drops it with **Ignore**; the conversation list
 shows "N left for you" next to the status. It doesn't change the status: the conversation is still Done.
 
 - Add a step with `leave_for_user` only when it is a concrete action, you can't do it yourself, and it matters if
   the user forgets it: store a secret in a password manager, rotate a leaked credential, run a command on a server
   you can't reach. Never optional suggestions, "review my changes", "test it", or your own work steps. The list
   only works while it is short (it holds at most 10 open steps of one line each).
-- Look at `list_left_for_user` before you add: what is on the list, or what the user did or dismissed, is not
-  added again. Never add again what the user dismissed.
+- Look at `list_left_for_user` before you add: what is on the list, or was on it before, is not added again.
 - Still mention the steps in your reply: the list is a reminder.
 - Remove a step with `remove_left_for_user` when it is no longer needed, or when the user says in the chat that
   they did it.
-- A click on Done or Dismiss never starts a turn. You hear about it in a `<hooivork-left-for-you-note>` block with
-  the user's next message: information, not a request.
+- A click on Done never starts a turn. You hear about it in a `<hooivork-left-for-you-note>` block with
+  the user's next message: information, not a request. You aren't told about steps the user ignored.
 - If you can't continue without the user, that is `report_open_question`; for a pipeline, a reply or a time to wait
   for, `register_blocker`.
 - The list is the conversation's own: you can't see or change another conversation's. Archiving a conversation with
