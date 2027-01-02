@@ -16,8 +16,8 @@ const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-left-"));
 process.env.HOOIVORK_HOME = home; //before config.ts is loaded
 process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded: the fork test writes a transcript there
 after(() => {
-  rmSync(home, { recursive: true, force: true });
-  rmSync(configDir, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  rmSync(configDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const { ConversationRunner } = await import("../src/server/conversations.ts");
@@ -26,8 +26,8 @@ const { getWorkspaceDir } = await import("../src/server/config.ts");
 const { updateState, readState, getWorkspace, getConversation, newConversationId } = await import("../src/server/state.ts");
 const { leftForUserTools, archiveTool, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
 const { userTextItems } = await import("../src/server/chatmodel.ts");
-const { describeQueuedText, parseConversationMessages } = await import("../src/server/inbox.ts");
-const { maxLeftTextLength, maxOpenLeftItems, splitLeftNote } = await import("../src/server/leftforuser.ts");
+const { describeQueuedText, parseConversationMessages, splitAddedBlocks } = await import("../src/server/inbox.ts");
+const { maxLeftTextLength, maxOpenLeftItems } = await import("../src/server/leftforuser.ts");
 
 const text = (result: { content: Array<{ type: string; text?: string }> }) => result.content.map(block => block.text ?? "").join("");
 const ended = (live: LiveState) => !live.running;
@@ -182,8 +182,8 @@ test("Claude is told once what the user did with the steps, with their next mess
   assert.equal(chat[0].html, "Go on");
   assert.equal(chat[1].html, '<details><summary><span class="tool__name">Hooivork</span> told Claude what you did with a step left for you</summary><div>&#34;Store the API token in 1Password&#34;: the user marked it done</div></details>');
   assert.equal(describeQueuedText(prompt), "Go on\n\n[What you did with the steps left for you]");
-  assert.deepEqual(splitLeftNote(prompt), { text: "Go on", ids: [token.id] });
-  assert.deepEqual(splitLeftNote("Just text "), { text: "Just text ", ids: [] });
+  assert.deepEqual(splitAddedBlocks(prompt), { text: "Go on", messages: [], leftIds: [token.id], noteIds: [] });
+  assert.deepEqual(splitAddedBlocks("Just text "), { text: "Just text ", messages: [], leftIds: [], noteIds: [] });
 
   //Putting a step back that Claude heard was done: it is told that too. One it never heard about: nothing to tell
   await set(check.id, "done");

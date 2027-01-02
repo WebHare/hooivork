@@ -15,8 +15,8 @@ import type { TranscriptMessage } from "../src/server/chatmodel.ts";
 const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
 const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-tasks-"));
 after(() => {
-  rmSync(home, { recursive: true, force: true });
-  rmSync(configDir, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  rmSync(configDir, { recursive: true, force: true, maxRetries: 5 });
 });
 process.env.HOOIVORK_HOME = home; //before config.ts is loaded
 process.env.CLAUDE_CONFIG_DIR = configDir; //before the SDK is loaded, as it may remember the folder

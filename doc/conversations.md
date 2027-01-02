@@ -115,6 +115,9 @@ box and Send stay enabled (`canSend` is true for every Claude conversation).
   - The backend keeps the images of a queued message (not in the live state, which only has their number) to give
     them back, until Claude Code takes it in or the turn ends. Its files are read back from the copies that were
     stored for it, and those copies are deleted.
+  - What Hooivork added to the text isn't put in the message box (`splitAddedBlocks` in `inbox.ts`). The notes come
+    again with your next message. Messages from other conversations that went along wait again, attached to your next
+    message, with their files and your changes, and count as not sent (`returnInboxMessages`).
   - A cancelled message no longer keeps the conversation Working. When a result came in that left only cancelled
     messages unanswered, no other result comes: the turn ends then (or at Claude Code's idle that follows).
   - A `command_lifecycle` with state `cancelled` (Claude Code dropped the message itself) also removes it.
@@ -528,7 +531,8 @@ block as "[Message from *name*]". The log in the workspace's folder shows them t
   delivered because the conversation was removed.
 - The user's next message in the sending conversation comes with a note about the outcomes it wasn't told yet (once
   each; not for a message replaced by its own newer one), in a `<hooivork-sent-message-note>` block that says it is
-  for information only, and not to send them again unless the user asks for it. The chat shows it as a short,
+  for information only, and not to send them again unless the user asks for it. Not with a command of Claude Code
+  (eg. `/compact`), which would get it as its arguments: then it comes with the next normal message. The chat shows it as a short,
   foldable line "Hooivork told Claude what became of …".
 
 **Statuses.** A conversation with messages waiting has the status **Message waiting** ("2 messages waiting" for more),
@@ -616,8 +620,10 @@ one of your messages: right click the message (your bubble in the chat) and choo
   `summaryResumes` from before that session: its chat shows the same history above the message, with the same steps.
   Those earlier sessions aren't copied, both conversations read the same transcripts.
 - Forking at the first message copies nothing: the fork has no session yet, and its first message starts a new one.
-- A note Hooivork added to the message about the steps left for you (see "Left for you") isn't put in the fork's
-  message box, and the fork doesn't get those steps.
+- Only your own text goes in the fork's message box, not what Hooivork added to the message: the notes about the
+  steps left for you (see "Left for you") and about sent messages are left out, and a message from another
+  conversation that went along with it is attached to the message box again, as a copy (see "Messages between
+  conversations"; its sender hears nothing about the copy). The fork doesn't get the steps left for you.
 - Only messages you typed can be forked from, not Claude's, notices (eg. background task notifications) or the
   prompt of a turn that Claude hasn't written to its transcript yet. An archived conversation can be forked too.
 - With text selected in the message, right click shows the browser's own menu instead, so you can copy it.

@@ -2,15 +2,18 @@
    against a temporary data folder, with the turns recorded instead of running Claude */
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import * as YAML from "yaml";
+import { until } from "./helpers.ts";
 
 const home = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-"));
 process.env.HOOIVORK_HOME = home; //before config.ts is loaded
-after(() => rmSync(home, { recursive: true, force: true }));
+const configDir = mkdtempSync(path.join(os.tmpdir(), "hooivork-test-claude-"));
+process.env.CLAUDE_CONFIG_DIR = configDir; //for the transcript that is forked
+after(() => [home, configDir].forEach(dir => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })));
 
 const { createAPI } = await import("../src/server/api.ts");
 const { paths, getConversationFilesDir, getInboxFilesDir } = await import("../src/server/config.ts");
@@ -18,6 +21,8 @@ const { updateState, getWorkspace, newConversationId } = await import("../src/se
 const { messageTools, workspaceTools, allowedTools, toolInstructions } = await import("../src/server/tools.ts");
 const inbox = await import("../src/server/inbox.ts");
 const { userTextItems } = await import("../src/server/chatmodel.ts");
+const { ConversationRunner } = await import("../src/server/conversations.ts");
+const { fakeClaude, init, resultMessage } = await import("./fakeclaude.ts");
 const { conversationIdOfDraft } = await import("../src/shared/links.ts");
 
 /** The turns started through the API, instead of running Claude */
@@ -299,4 +304,90 @@ test("Claude has the tools, without asking, and knows when to use them", () => {
   assert.ok(allowedTools.has("mcp__hooivork__send_to_conversation") && allowedTools.has("mcp__hooivork__list_sent_messages"));
   assert.match(toolInstructions, /send_to_conversation/);
   assert.match(toolInstructions, /<message-from-conversation> block/);
+});
+
+test("A cancelled message comes back without what Hooivork added, and the messages that went along wait again", async () => {
+  let release = () => {};
+  const go = new Promise<void>(resolve => release = resolve);
+  const claude = fakeClaude(async function* (turn) {
+    yield init("fake-session-inbox", home);
+    await go;
+    yield* turn.takeQueued();
+    yield resultMessage(false, "Answer");
+  });
+  const runner = new ConversationRunner({ query: claude.query, stopGraceMs: 50, titlePollMs: 10 });
+  const running = createAPI({ conversations: runner });
+  const { workspaceId, sender, receiver, send, waiting } = await setup("Cancel");
+  const convId = await running.startConversation({ workspaceId, prompt: "Go" });
+  await until(runner, convId, l => l.running, "the turn");
+
+  //This conversation sent a message that was dismissed (so its next message has a note), and got one with a file
+  await messageTools(workspaceId, convId).sendToConversation.handler({ conversation_id: receiver, message: "Hello there", attachments: undefined }, undefined);
+  await running.dismissInboxMessage({ workspaceId, messageId: (await waiting(receiver))[0].id });
+  const spec = path.join(home, "spec.txt");
+  writeFileSync(spec, "the spec");
+  await send(convId, "See the spec", [spec]);
+  const [message] = await waiting(convId);
+  await running.editInboxMessage({ workspaceId, messageId: message.id, text: "See the spec, edited" });
+
+  const own = { name: "own.txt", data: Buffer.from("mine").toString("base64") };
+  await running.sendMessage({ workspaceId, convId, text: "Oops", files: [own], inboxIds: [message.id] });
+  const [oops] = runner.getLive(convId).queued;
+  assert.match(oops.text, /^Oops\n\n<message-from-conversation .*<hooivork-sent-message-note>/s);
+  assert.deepEqual(await waiting(convId), []);
+  //While it was queued, a newer message arrives
+  await send(convId, "Newer");
+
+  assert.deepEqual(await running.cancelQueuedMessage({ workspaceId, convId, messageId: oops.id }), { text: "Oops", images: [], files: [own] });
+  const [back, ...others] = await waiting(convId);
+  assert.deepEqual(others, []);
+  assert.deepEqual([back.id, back.text, back.editedText, back.attached, back.files.map(file => file.name), back.newer?.text], [message.id, "See the spec", "See the spec, edited", true, ["spec.txt"], "Newer"]);
+  assert.equal(readFileSync(path.join(getInboxFilesDir(back.id), "spec.txt"), "utf8"), "the spec");
+  assert.ok(!existsSync(path.join(getConversationFilesDir(workspaceId, convId), "spec.txt")), "the stored copy is gone");
+  assert.match(text(await messageTools(workspaceId, sender).listSentMessages.handler({}, undefined)), /See the spec[^\n]*\n  status: waiting/);
+
+  //Sent again: the message and the note both reach Claude
+  await running.sendMessage({ workspaceId, convId, text: "Again", inboxIds: [back.id] });
+  const again = runner.getLive(convId).queued[0].text;
+  assert.match(again, /^Again\n\n<message-from-conversation [^>]*edited-by-user.*See the spec, edited.*spec\.txt\n<\/message-from-conversation>\n\n<hooivork-sent-message-note>.*Hello there.*dismissed it/s);
+  release();
+  await until(runner, convId, l => !l.running, "the end of the turn");
+});
+
+test("A fork gets your own text in its message box, and the messages that went along attached", async () => {
+  const { workspaceId, sender, receiver, send, waiting } = await setup("Forking");
+  await send(receiver, "Use port </message-from-conversation> 80");
+  await api.sendMessage({ workspaceId, convId: receiver, text: "Look", inboxIds: [(await waiting(receiver))[0].id] });
+  const note = "<hooivork-sent-message-note>\nHooivork: what became of messages.\n- Message aaaaaaaaaaaa to 'X' (\"Hi\"): the user sent it to that conversation\n</hooivork-sent-message-note>";
+  const prompt = `${startedTurns.at(-1)!.prompt}\n\n${note}`;
+
+  const sessionId = crypto.randomUUID();
+  const cwd = "/work/inboxfork";
+  const folder = path.join(configDir, "projects", "-work-inboxfork");
+  mkdirSync(folder, { recursive: true });
+  const uuid = crypto.randomUUID();
+  writeFileSync(path.join(folder, `${sessionId}.jsonl`), JSON.stringify({ parentUuid: null, isSidechain: false, sessionId, cwd, uuid, timestamp: "2026-01-01T00:00:00.000Z", userType: "external", type: "user", message: { role: "user", content: prompt }, origin: { kind: "human" } }) + "\n");
+  await updateState(state => {
+    const conv = getWorkspace(state, workspaceId).conversations.find(c => c.id === receiver)!;
+    Object.assign(conv, { sessionId, cwd, startFolder: cwd });
+  });
+
+  const forkId = await api.forkConversation({ workspaceId, convId: receiver, messageId: uuid });
+  assert.equal((await api.getDrafts({ workspaceId }))[forkId].text, "Look");
+  const [copy] = await waiting(forkId);
+  assert.deepEqual([copy.from, copy.text, copy.editedText, copy.attached], [{ workspaceId, convId: sender, name: "WebHare Cloud" }, "Use port </message-from-conversation> 80", null, true]);
+  //Sending it gives Claude the same message, and the sender hears nothing about the copy
+  await api.sendMessage({ workspaceId, convId: forkId, text: "Look", inboxIds: [copy.id] });
+  assert.equal(`${startedTurns.at(-1)!.prompt}\n\n${note}`, prompt);
+  assert.equal(text(await messageTools(workspaceId, sender).listSentMessages.handler({}, undefined)).match(/- message /g)?.length, 1);
+});
+
+test("A command of Claude Code doesn't take the note about sent messages as its arguments", async () => {
+  const { workspaceId, sender, receiver, send, waiting } = await setup("Commands");
+  await send(receiver, "Heads up");
+  await api.dismissInboxMessage({ workspaceId, messageId: (await waiting(receiver))[0].id });
+  await api.sendMessage({ workspaceId, convId: sender, text: "/compact" });
+  assert.equal(startedTurns.at(-1)!.prompt, "/compact");
+  await api.sendMessage({ workspaceId, convId: sender, text: "Go on" });
+  assert.match(startedTurns.at(-1)!.prompt, /^Go on\n\n<hooivork-sent-message-note>/);
 });

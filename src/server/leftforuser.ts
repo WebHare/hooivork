@@ -229,17 +229,9 @@ export async function markLeftTold(convId: string, items: LeftNoteItems) {
   });
 }
 
-const notePattern = new RegExp(`\\s*<${leftNoteTag}>\\n([\\s\\S]*?)\\n</${leftNoteTag}>`, "g");
-
-/** Take the notes about steps out of a text that was sent to Claude: what is left of the text, and the ids of the
-    steps the notes were about. For a message that goes back to the message box (a fork, a cancelled message) */
-export function splitLeftNote(text: string): { text: string; ids: string[] } {
-  const ids: string[] = [];
-  const rest = text.replace(notePattern, (_, body: string) => {
-    ids.push(...[...body.matchAll(/^- \[([0-9a-f]{12})\]/gm)].map(match => match[1]));
-    return "";
-  });
-  return { text: ids.length || rest !== text ? rest.trim() : text, ids };
+/** The ids of the steps a note is about, from its body */
+export function getLeftNoteIds(body: string): string[] {
+  return [...body.matchAll(/^- \[([0-9a-f]{12})\]/gm)].map(match => match[1]);
 }
 
 /** A message with a note about these steps was taken back before Claude read it: Claude is told about them again

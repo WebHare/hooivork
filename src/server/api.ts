@@ -28,7 +28,7 @@ import { checkPromptImages } from "./imagetool.ts";
 import type { PromptImage } from "../shared/images.ts";
 import type { PromptFile } from "../shared/files.ts";
 import { checkPromptFiles, describeSentFiles, removeSentFiles, savePromptFiles, takeBackSentFiles, type CheckedFile } from "./promptfiles.ts";
-import { dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, setInboxMessageAttached, setInboxMessageEditing, takeSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
+import { copyInboxMessages, dismissInboxMessage, dropInboxMessages, dropWorkspaceInboxMessages, editInboxMessage, formatConversationMessage, formatSenderNote, getInbox, getInboxSummary, getOutgoingInboxMessages, markInboxMessagesSent, resolveNewerInboxMessage, retargetInboxMessages, returnInboxMessages, setInboxMessageAttached, setInboxMessageEditing, splitAddedBlocks, takeSenderNotes, untellSenderNotes, type OutgoingInboxMessage } from "./inbox.ts";
 import type { SentFile } from "../shared/files.ts";
 import { getBaseUrl, getBlockersDir, getConversationBrowserDir, getConversationFilesDir, getConversationLogPath, getWorkspaceDir, isValidNewDraftId } from "./config.ts";
 import { getConversationFolders, getFileDiff, getFileWebLink, readFileView, revealFile, type FileDiff, type FileView } from "./filelinks.ts";
@@ -61,7 +61,7 @@ import type { RequestAnswer } from "./toolrequests.ts";
 import { browsers } from "./browser.ts";
 import type { BrowserState } from "../shared/browser.ts";
 import { archivable, archiveConversation, dismissable, getClaudeStatus, isWaiting, statusLabels, unarchiveConversation, withDraft, type StatusKey } from "./convstatus.ts";
-import { getLeftNote, markLeftTold, openLeftItems, setLeftOutcome, splitLeftNote, untellLeft, type LeftOutcome } from "./leftforuser.ts";
+import { getLeftNote, markLeftTold, openLeftItems, setLeftOutcome, untellLeft, type LeftOutcome } from "./leftforuser.ts";
 import { deriveTasks, type ClaudeTask } from "./claudetasks.ts";
 import { acceptBlocker, findBlocker, getContinueMessage, handleBlockers, listChecks, readCheck, removeBlocker, removeBlockerHistory, resumeBlocker, updateBlocker, type BlockerRunner } from "./blockers.ts";
 
@@ -985,7 +985,7 @@ export function createAPI(services: Services) {
       checkNotArchived(getWorkspace(state, workspaceId));
       if (!conv.sessionId)
         throw new Error("Only a conversation that has started can be forked");
-      const { text, sessionId: forkedSession, previousId, summaryResumes } = await findForkPoint(conv, messageId);
+      const { text, inbox, sessionId: forkedSession, previousId, summaryResumes } = await findForkPoint(conv, messageId);
       const name = `${conv.name} (fork)`;
       //Forking from the first message: there is no history to copy, the fork starts a new session when you send
       const sessionId = previousId ? (await forkSession(forkedSession, { dir: conv.cwd, upToMessageId: previousId, title: name }, conv.claudeConfigDir)).sessionId : "";
@@ -1012,6 +1012,7 @@ export function createAPI(services: Services) {
         touchWorkspace(workspace);
       });
       await setConversationDraft(workspaceId, newConvId, text);
+      await copyInboxMessages(workspaceId, newConvId, inbox);
       return newConvId;
     },
 
@@ -1058,16 +1059,17 @@ export function createAPI(services: Services) {
       //Before the additional folders are determined: the folder with the files is one of them once it exists
       const files = await savePromptFiles(workspaceId, convId, withOutgoingFiles(checkedFiles, outgoing));
       const additional = await getAdditionalFolders(workspaceId, convId, conv.cwd);
-      //What became of the messages this conversation sent to others, that it wasn't told yet (see takeSenderNotes)
-      const notes = command ? [] : await takeSenderNotes(convId);
+      //What became of the messages this conversation sent to others, that it wasn't told yet (see takeSenderNotes).
+      //Not with a command of Claude Code (eg. /compact, or a skill): the note would be its arguments
+      const notes = command || isSlashCommand(text) ? [] : await takeSenderNotes(convId);
       //What you did with the steps Claude left for you, that it wasn't told yet. It only counts as told once the
-      //message was sent. Not with a command of Claude Code (eg. /compact, or a skill): the note would be its arguments
+      //message was sent. Not with a command of Claude Code either
       const leftNote = command || isSlashCommand(text) ? null : await getLeftNote(convId);
       const prompt = command ? text : composeMessage(await readState(), text, outgoing, files, checkedFiles.length, notes.length ? formatSenderNote(notes) : "", leftNote?.note ?? "");
       //You take over: the resolved and stopped blockers are over. Before the turn starts: once it runs, the message
       //must go to Claude right away
       await handleBlockers(convId, false);
-      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt, images, files, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
+      const turn = { workspaceId, convId, sessionId: conv.sessionId, cwd: conv.cwd, claudeConfigDir: conv.claudeConfigDir, additionalDirectories: additional, prompt, images, files, inbox: outgoing, model: conv.model ?? "", permissionMode: conv.permissionMode ?? "" };
       try {
         if (command)
           await command.run(turn);
@@ -1127,14 +1129,21 @@ export function createAPI(services: Services) {
 
     /** Cancel a message sent while Claude works, that Claude hasn't read yet (one of `queued` in the live state).
         Returns its text, images and files, to put them back in the message box: the copies of the files that were
-        stored with the conversation are deleted. Fails once Claude has read it */
+        stored with the conversation are deleted. Messages from other conversations that went along with it wait again,
+        attached to your next message. Fails once Claude has read it */
     async cancelQueuedMessage({ workspaceId, convId, messageId }: { workspaceId: string; convId: string; messageId: string }) {
       getChangeableConversation(await readState(), workspaceId, convId); //also checks that it exists in this workspace
-      const { text: sent, images, files } = await conversations.cancelQueued(convId, String(messageId));
-      //Without the note about the steps left for you, which Hooivork added: Claude didn't read it, so it is told again
-      const { text, ids } = splitLeftNote(sent);
-      await untellLeft(convId, ids);
-      return { text, images, files: await takeBackSentFiles(files) };
+      const { text: sent, images, files, inbox } = await conversations.cancelQueued(convId, String(messageId));
+      //Without the notes Hooivork added: Claude didn't read them, so it is told again
+      const { text, leftIds, noteIds } = splitAddedBlocks(sent);
+      await untellLeft(convId, leftIds);
+      await untellSenderNotes(convId, noteIds);
+      //Your own files come first (see withOutgoingFiles). The others go back with the message they belong to
+      const ownFiles = files.length - inbox.reduce((count, message) => count + message.files.length, 0);
+      await returnInboxMessages(workspaceId, convId, inbox);
+      const back = await takeBackSentFiles(files.slice(0, ownFiles));
+      await removeSentFiles(files.slice(ownFiles));
+      return { text, images, files: back };
     },
 
     /** Interrupt Claude's turn */

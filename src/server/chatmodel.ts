@@ -14,8 +14,7 @@ import { getContextStats } from "./contextstats.ts";
 import { getPatchDiff, getToolDiff, renderDiffStat, renderToolDiff } from "./tooldiff.ts";
 import { readEditPatches, type EditPatches } from "./editpatches.ts";
 import { getCompactionSummary, joinHistory, readCompactedHistory, type Compaction } from "./compaction.ts";
-import { parseConversationMessages, type MessagePart } from "./inbox.ts";
-import { splitLeftNote } from "./leftforuser.ts";
+import { parseConversationMessages, splitAddedBlocks, type MessagePart, type SentConversationMessage } from "./inbox.ts";
 
 export interface ChatItem {
   key: string;
@@ -631,8 +630,9 @@ function getUserText(msg: TranscriptMessage) {
     transcript entry just before it (`previousId`, null if it is the first message: the fork then starts without
     history). `summaryResumes`: the summaries the conversation went on from before that session, for the fork to have
     the same history. Also a message from before a compaction: the fork then has the context Claude had at that point.
-    Throws if it isn't a message you typed in the conversation */
-export async function findForkPoint(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, messageId: string): Promise<{ text: string; sessionId: string; previousId: string | null; summaryResumes: SummaryResume[] }> {
+    `inbox`: the messages from other conversations that went along with it. Throws if it isn't a message you typed in
+    the conversation */
+export async function findForkPoint(conv: { sessionId: string; cwd: string; claudeConfigDir?: string; summaryResumes?: SummaryResume[] }, messageId: string): Promise<{ text: string; inbox: SentConversationMessage[]; sessionId: string; previousId: string | null; summaryResumes: SummaryResume[] }> {
   const sessions = getConversationSessions(conv);
   for (let sessionIdx = sessions.length - 1; sessionIdx >= 0; --sessionIdx) { //most likely a recent message
     const { sessionId } = sessions[sessionIdx];
@@ -641,13 +641,13 @@ export async function findForkPoint(conv: { sessionId: string; cwd: string; clau
     if (idx < 0)
       continue;
     const msg = messages[idx];
-    //Without the note about the steps left for the user: Hooivork added it, and adds one again when there is news
-    const text = splitLeftNote(getUserText(msg)).text;
+    //Without what Hooivork added. The notes aren't needed again, the messages from other conversations are
+    const { text, messages: inbox } = splitAddedBlocks(getUserText(msg));
     if (msg.type !== "user" || msg.compaction || isNotFromUser(msg) || parseResumePrompt(text) !== null)
       break;
-    if (!text)
+    if (!text && !inbox.length)
       throw new Error("This message has no text to send again");
-    return { text, sessionId, previousId: messages[idx - 1]?.uuid ?? null, summaryResumes: getAppliedResumes(conv).slice(0, sessionIdx) };
+    return { text, inbox, sessionId, previousId: messages[idx - 1]?.uuid ?? null, summaryResumes: getAppliedResumes(conv).slice(0, sessionIdx) };
   }
   throw new Error("This message can't be forked from: it isn't one you sent in this conversation");
 }

@@ -17,11 +17,12 @@ import { EventEmitter } from "node:events";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import * as YAML from "yaml";
+import { parseConversationHash } from "../shared/links.ts";
 import { getInboxFilesDir, isValidInboxMessageId, paths } from "./config.ts";
 import { checkAttachments, copyAttachments } from "./drafts.ts";
 import type { CheckedFile } from "./promptfiles.ts";
 import type { DraftFile } from "../shared/protocol.ts";
-import { leftNoteTag } from "./leftforuser.ts";
+import { getLeftNoteIds, leftNoteTag } from "./leftforuser.ts";
 
 /** A file attached to a message: its name in the message's folder, and its size */
 export type InboxFile = DraftFile;
@@ -400,6 +401,57 @@ export async function markInboxMessagesSent(messages: OutgoingInboxMessage[]) {
     await removeFiles(id);
 }
 
+/** A message of the user that these went along with was cancelled before Claude read it: they wait again in `target`,
+    attached to the user's next message, and count as not sent */
+export async function returnInboxMessages(workspaceId: string, target: string, messages: OutgoingInboxMessage[]) {
+  if (!messages.length)
+    return;
+  await updateInbox(async data => {
+    for (const { message, files } of messages) {
+      const { newer: _, ...back } = message; //the newer version was dropped when the user sent theirs
+      if (files.length) {
+        await mkdir(getInboxFilesDir(message.id), { recursive: true, mode: 0o700 });
+        for (const file of files)
+          await writeFile(path.join(getInboxFilesDir(message.id), file.name), file.bytes, { mode: 0o600 });
+      }
+      const record = data.history.find(r => r.id === message.id);
+      if (record) {
+        delete record.outcome;
+        delete record.handled;
+        delete record.reported;
+      }
+      const returned: InboxMessage = { ...back, workspaceId, target, attached: true };
+      //A newer one from the same conversation that arrived meanwhile waits next to it, as if this was never sent
+      const arrived = data.messages.findIndex(msg => msg.target === target && msg.from.convId === message.from.convId && msg.editedText === undefined && !msg.editing && !msg.attached && !msg.newer);
+      if (arrived >= 0) {
+        const { id, text, files: newerFiles, received } = data.messages[arrived];
+        returned.newer = { id, text, ...newerFiles?.length && { files: newerFiles }, received };
+        data.messages[arrived] = returned;
+      } else {
+        data.messages.push(returned);
+      }
+    }
+  });
+}
+
+/** The user forks a conversation from a message that these went along with: copies of them wait in the fork
+    (`target`), attached to the message the user sends again there. The senders don't hear about the copies */
+export async function copyInboxMessages(workspaceId: string, target: string, messages: SentConversationMessage[]) {
+  if (!messages.length)
+    return;
+  await updateInbox(data => {
+    for (const { from, convId, link, text, edited } of messages) {
+      const source = parseConversationHash(link.slice(Math.max(link.indexOf("#"), 0)));
+      data.messages.push({
+        id: newMessageId(), workspaceId, target,
+        from: { workspaceId: source?.workspaceId ?? workspaceId, convId, name: from },
+        text, ...edited && { editedText: text },
+        received: new Date().toISOString(), attached: true
+      });
+    }
+  });
+}
+
 /** The messages for `target` now go to `newTarget` in workspace `workspaceId`: a draft that became a conversation,
     or a conversation that moved to another workspace */
 export async function retargetInboxMessages(target: string, workspaceId: string, newTarget = target) {
@@ -459,6 +511,18 @@ export async function takeSenderNotes(convId: string): Promise<InboxRecord[]> {
     for (const record of records)
       record.reported = true;
     return structuredClone(records);
+  });
+}
+
+/** The user's message with the note about these messages was taken back before Claude read it: the note comes again
+    with the next one */
+export async function untellSenderNotes(convId: string, ids: readonly string[]) {
+  if (!ids.length)
+    return;
+  await updateInbox(data => {
+    for (const record of data.history)
+      if (record.from.convId === convId && ids.includes(record.id))
+        delete record.reported;
   });
 }
 
@@ -557,6 +621,22 @@ export function parseConversationMessages(text: string): MessagePart[] | null {
   if (after)
     parts.push({ kind: "text", text: after });
   return parts;
+}
+
+/** A message from another conversation, as it was in a message of the user */
+export type SentConversationMessage = Extract<MessagePart, { kind: "message" }>;
+
+/** Take the blocks Hooivork added out of a message the user sent, for when it goes back to the message box (a fork, a
+    cancelled message): the user's own text, the messages from other conversations, and the ids of the steps
+    (leftIds) and sent messages (noteIds) that the notes were about */
+export function splitAddedBlocks(text: string): { text: string; messages: SentConversationMessage[]; leftIds: string[]; noteIds: string[] } {
+  const parts = parseConversationMessages(text) ?? [{ kind: "text" as const, text }];
+  return {
+    text: parts.filter(part => part.kind === "text").map(part => part.text).join("\n\n"),
+    messages: parts.filter(part => part.kind === "message"),
+    leftIds: parts.flatMap(part => part.kind === "left-note" ? getLeftNoteIds(part.text) : []),
+    noteIds: parts.flatMap(part => part.kind === "note" ? [...part.text.matchAll(/^- Message ([0-9a-f]{12}) to /gm)].map(match => match[1]) : [])
+  };
 }
 
 /** A text the user sent, for the list of messages that wait for a running turn: the blocks Hooivork added to it as
